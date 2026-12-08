@@ -869,6 +869,57 @@ static void test_vdp1(void)
     saturn_destroy(sat);
 }
 
+#define FB_PX(sat, which, x, y) be_read(&(sat)->vdp1.fb[which][((y) * 512 + (x)) * 2], 2)
+
+/* Manual frame buffer control: an erase and a change asked in separate
+ * frames, the way a 30 frames per second program does it. */
+static void test_vdp1_manual(void)
+{
+    saturn_t *sat = idle_machine();
+    if (!sat) { fails++; puts("FAIL: saturn_create"); return; }
+
+    static const s16 clip[8] = { 0, 0, 0, 0, 319, 223, 0, 0 };
+    static const s16 quad[8] = { 0, 0, 3, 0, 3, 3, 0, 3 };
+
+    vdp1_cmd(sat, 0, 0x0009, 0, 0, 0, 0, clip);
+    vdp1_cmd(sat, 1, 0x0004, 0x00C0, 0x801F, 0, 0, quad);
+    saturn_write(sat, 0x05C00000 + 2 * 0x20, 0x8000, 2);
+    saturn_write(sat, 0x05D00006, 0x0000, 2);  /* erase colour */
+    saturn_write(sat, 0x05D00008, 0x0000, 2);  /* erase window, upper left */
+    saturn_write(sat, 0x05D0000A, 0x50DF, 2);  /* lower right: 320 x 224 */
+    saturn_write(sat, 0x05D00004, 2, 2);       /* PTMR: draw at frame change */
+
+    saturn_write(sat, 0x05D00002, 3, 2);       /* FBCR: change */
+    vdp1_frame_start(sat);
+    int drawn = sat->vdp1.draw;
+    CHECK_EQ(FB_PX(sat, drawn, 1, 1), 0x801F);
+
+    /* an erase on its own must not touch the frame that was just drawn,
+     * and the frame on screen stays until it has been shown */
+    be_write(&sat->vdp1.fb[drawn ^ 1][(100 * 512 + 100) * 2], 0x1234, 2);
+    saturn_write(sat, 0x05D00002, 2, 2);       /* FBCR: erase */
+    vdp1_frame_start(sat);
+    CHECK_EQ(sat->vdp1.draw, drawn);
+    CHECK_EQ(FB_PX(sat, drawn, 1, 1), 0x801F);
+    CHECK_EQ(FB_PX(sat, drawn ^ 1, 100, 100), 0x1234);
+
+    /* the change puts the drawn frame on screen and draws on the erased one */
+    saturn_write(sat, 0x05C00000, 0x8000, 2);  /* empty list from now on */
+    saturn_write(sat, 0x05D00002, 3, 2);
+    vdp1_frame_start(sat);
+    CHECK_EQ(sat->vdp1.draw, drawn ^ 1);
+    CHECK_EQ(FB_PX(sat, drawn, 1, 1), 0x801F);          /* on screen now */
+    CHECK_EQ(FB_PX(sat, drawn ^ 1, 100, 100), 0);       /* erased before drawing */
+
+    /* automatic mode erases and changes every frame */
+    saturn_write(sat, 0x05D00002, 0, 2);
+    vdp1_frame_start(sat);
+    CHECK_EQ(sat->vdp1.draw, drawn);
+    CHECK_EQ(FB_PX(sat, drawn, 1, 1), 0);
+
+    saturn_destroy(sat);
+}
+
 /* Compressed with a reference implementation; see the text in test_codecs. */
 static const u8 vec_deflate[84] = {
     0xCD, 0xC9, 0xD9, 0x15, 0x40, 0x30, 0x10, 0x05, 0xD0, 0x56, 0x5E, 0x05, 0x8E, 0x7D, 0xA9, 0x83,
@@ -1137,6 +1188,7 @@ int main(void)
     test_scu_and_timing();
     test_vdp2_render();
     test_vdp1();
+    test_vdp1_manual();
     test_codecs();
     test_dmac();
     test_scu_dsp();

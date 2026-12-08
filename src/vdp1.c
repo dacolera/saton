@@ -328,12 +328,12 @@ static void draw_list(saturn_t *sat)
     scu_dma_trigger(sat, SCU_DMA_SPRITE_END);
 }
 
-static void erase(saturn_t *sat)
+static void erase(saturn_t *sat, int which)
 {
     vdp1_t *v = &sat->vdp1;
     int x0 = ((v->reg[R_EWLR] >> 9) & 0x3F) * 8, y0 = v->reg[R_EWLR] & 0x1FF;
     int x1 = ((v->reg[R_EWRR] >> 9) & 0x7F) * 8, y1 = v->reg[R_EWRR] & 0x1FF;
-    u8 *fb = v->fb[v->draw];
+    u8 *fb = v->fb[which];
 
     if (x1 > FB_W) x1 = FB_W;
     if (y1 >= FB_H) y1 = FB_H - 1;
@@ -342,24 +342,33 @@ static void erase(saturn_t *sat)
             be_write(&fb[(y * FB_W + x) * 2], v->reg[R_EWDR], 2);
 }
 
+/* Called once per frame, at the start of the display period.
+ *
+ * The VDP1 erases the frame buffer that is on screen, as it is scanned
+ * out, and a frame buffer change then hands that clean buffer to the
+ * drawing side. In automatic mode both happen every frame. In manual mode
+ * the program asks for each one separately: a typical 30 frames per second
+ * loop asks for an erase in one frame and for a change in the next. An
+ * erase asked on its own must therefore wait until the frame it acts on
+ * has been shown. */
 void vdp1_frame_start(saturn_t *sat)
 {
     vdp1_t *v = &sat->vdp1;
     bool automatic = !(v->reg[R_FBCR] & 2);
+    bool change = automatic || v->manual_change;
 
-    if (automatic || v->manual_change) {
+    if (v->erase_pending || (change && (automatic || v->manual_erase)))
+        erase(sat, v->draw ^ 1); /* the buffer that was on screen until now */
+    v->erase_pending = !change && v->manual_erase;
+
+    if (change) {
         v->draw ^= 1;
         v->edsr = (u16)((v->edsr >> 1) & 1); /* CEF moves into BEF */
         v->lopr = v->copr;
-        if (automatic || v->manual_erase)
-            erase(sat);
-        v->manual_change = v->manual_erase = false;
         if ((v->reg[R_PTMR] & 3) == 2)
             draw_list(sat);
-    } else if (v->manual_erase) {
-        erase(sat);
-        v->manual_erase = false;
     }
+    v->manual_change = v->manual_erase = false;
 }
 
 static u16 reg_read(saturn_t *sat, unsigned idx)
