@@ -869,6 +869,71 @@ static void test_vdp1(void)
     saturn_destroy(sat);
 }
 
+/* Line scroll, vertical cell scroll and rectangular windows on NBG0. */
+static void test_vdp2_scroll_window(void)
+{
+    saturn_t *sat = idle_machine();
+    if (!sat) { fails++; puts("FAIL: saturn_create"); return; }
+    const u32 *fb = sat->vdp2.fb;
+    const u32 red = 0xF80000, blue = 0x0000F8;
+
+    saturn_write(sat, 0x05F80000, 0x8000, 2);     /* display on */
+    saturn_write(sat, 0x05F800AE, 0x1000, 2);     /* back screen colour at 0x2000 */
+    saturn_write(sat, 0x05E02000, 0x7C00, 2);     /* blue */
+    saturn_write(sat, 0x05F80028, 0x0012, 2);     /* NBG0: bitmap, 256 colours */
+    saturn_write(sat, 0x05F80020, 0x0001, 2);
+    saturn_write(sat, 0x05F800F8, 0x0001, 2);
+    saturn_write(sat, 0x05F80078, 0x0001, 2);
+    saturn_write(sat, 0x05F8007C, 0x0001, 2);
+    saturn_write(sat, 0x05F00002, 0x001F, 2);     /* colour 1: red */
+    saturn_write(sat, 0x05E00000, 0x01, 1);                 /* dot (0,0) */
+    saturn_write(sat, 0x05E00000 + 1 * 512 + 5, 0x01, 1);   /* dot (5,1) */
+    saturn_write(sat, 0x05E00000 + 3 * 512 + 40, 0x01, 1);  /* dot (40,3) */
+
+    /* window 0 covers x 0..9, y 0..10; shown only inside it */
+    saturn_write(sat, 0x05F800C0, 0, 2);
+    saturn_write(sat, 0x05F800C2, 0, 2);
+    saturn_write(sat, 0x05F800C4, 19, 2);         /* in high resolution units */
+    saturn_write(sat, 0x05F800C6, 10, 2);
+    saturn_write(sat, 0x05F800D0, 0x0003, 2);     /* enabled, transparent outside */
+    vdp2_render_line(sat, 1);
+    CHECK_EQ(fb[VDP2_MAX_W + 5], red);
+    saturn_write(sat, 0x05F800C4, 9, 2);          /* now x 0..4 */
+    vdp2_render_line(sat, 1);
+    CHECK_EQ(fb[VDP2_MAX_W + 5], blue);
+    vdp2_render_line(sat, 0);
+    CHECK_EQ(fb[0], red);
+    saturn_write(sat, 0x05F800D0, 0x0002, 2);     /* transparent inside */
+    vdp2_render_line(sat, 0);
+    CHECK_EQ(fb[0], blue);
+    vdp2_render_line(sat, 11);                    /* below the window: untouched */
+    saturn_write(sat, 0x05F800D0, 0, 2);
+
+    /* line scroll table at 0x4000 */
+    saturn_write(sat, 0x05F800A2, 0x2000, 2);
+    saturn_write(sat, 0x05E04004, 5 << 16, 4);    /* line 1: X + 5 */
+    saturn_write(sat, 0x05F8009A, 0x0002, 2);     /* X only */
+    vdp2_render_line(sat, 1);
+    CHECK_EQ(fb[VDP2_MAX_W + 0], red);
+    CHECK_EQ(fb[VDP2_MAX_W + 5], blue);
+    saturn_write(sat, 0x05E04000, 1 << 16, 4);    /* line 0: Y = 1 */
+    saturn_write(sat, 0x05F8009A, 0x0004, 2);     /* Y only */
+    vdp2_render_line(sat, 0);
+    CHECK_EQ(fb[5], red);
+    CHECK_EQ(fb[0], blue);
+
+    /* vertical cell scroll table at 0x6000: column 5 moves down 3 lines */
+    saturn_write(sat, 0x05F8009E, 0x3000, 2);
+    saturn_write(sat, 0x05E06000 + 5 * 4, 3 << 16, 4);
+    saturn_write(sat, 0x05F8009A, 0x0001, 2);
+    vdp2_render_line(sat, 0);
+    CHECK_EQ(fb[40], red);
+    CHECK_EQ(fb[39], blue);
+    CHECK_EQ(fb[0], red);
+
+    saturn_destroy(sat);
+}
+
 #define FB_PX(sat, which, x, y) be_read(&(sat)->vdp1.fb[which][((y) * 512 + (x)) * 2], 2)
 
 /* Manual frame buffer control: an erase and a change asked in separate
@@ -1212,6 +1277,7 @@ int main(void)
     test_smpc();
     test_scu_and_timing();
     test_vdp2_render();
+    test_vdp2_scroll_window();
     test_vdp1();
     test_vdp1_manual();
     test_codecs();

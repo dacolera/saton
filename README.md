@@ -11,7 +11,7 @@ Regra do projeto: nenhuma dependência de terceiros. Só o compilador C, a libc 
 A BIOS original inicializa, autentica o disco e entrega o controle ao jogo. Os
 primeiros jogos comerciais já executam seu próprio código e desenham na tela
 (Panzer Dragoon até o menu e o vídeo de introdução, Virtua Fighter 2 até a
-seleção de personagem, tela de memória do Burning Rangers) e
+seleção de personagem, Burning Rangers até o vídeo de abertura) e
 respondem ao controle em uma janela própria, com o som do SCSP ao vivo, mas
 nenhum é jogável ainda: falta boa parte do vídeo e o áudio de CD.
 
@@ -22,7 +22,7 @@ nenhum é jogável ainda: falta boa parte do vídeo e o áudio de CD.
 | Barramento do Saturn | BIOS, work RAM baixa e alta, backup RAM, VRAMs, espelhos |
 | SMPC | Comandos de sistema, INTBACK (status, relógio, um controle digital), SH-2 escravo, troca de clock |
 | SCU | Controlador de interrupções, DMA direto, timer 0, DSP |
-| VDP2 | Temporização NTSC, planos NBG0 a NBG3 (células e bitmap), camada de sprites, color RAM, prioridades, back screen, color offset |
+| VDP2 | Temporização NTSC, planos NBG0 a NBG3 (células e bitmap), camada de sprites, color RAM, prioridades, back screen, color offset, line scroll, vertical cell scroll, janelas retangulares |
 | VDP1 | Lista de comandos, sprites normais, escalados e distorcidos, polígonos, linhas, clipping, modos de cor, Gouraud, meia transparência, troca de framebuffer |
 | CD block | Emulado no nível dos comandos: status, TOC, play, seek, filtros, partições de buffer, transferência de setores, sistema de arquivos, autenticação |
 | Imagens de disco | CHD v5 (descompressores LZMA e deflate próprios, verificação por CRC), CUE/BIN e ISO |
@@ -35,8 +35,8 @@ nenhum é jogável ainda: falta boa parte do vídeo e o áudio de CD.
 
 Simplificações conhecidas: contagem de ciclos aproximada, sem emulação de cache,
 sem exceção de erro de endereço, WDT/SCI internos ausentes, DMA indireto da SCU
-ausente, DMA do DSP só no caso comum. No VDP2 faltam planos de rotação, janelas,
-color calculation, sombra de sprite, line scroll, mosaico e entrelaçado (modos de
+ausente, DMA do DSP só no caso comum. No VDP2 faltam planos de rotação, janela de
+sprite e janelas por linha, color calculation, sombra de sprite, mosaico e entrelaçado (modos de
 480 linhas saem com metade da altura). No VDP1 faltam framebuffer de 8 bits e de
 alta resolução e o tratamento exato de end codes. No CD block faltam áudio de CD,
 subcódigo, placa MPEG e a interrupção para o host. No CHD, as faixas de áudio em
