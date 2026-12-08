@@ -11,7 +11,7 @@ Regra do projeto: nenhuma dependência de terceiros. Só o compilador C, a libc 
 A BIOS original inicializa, autentica o disco e entrega o controle ao jogo. Os
 primeiros jogos comerciais já executam seu próprio código e desenham na tela
 (Panzer Dragoon e Virtua Fighter 2 entram na primeira fase e na primeira luta,
-Burning Rangers vai até a tela de carregamento da primeira missão) e
+Burning Rangers entra na missão de treino, com o cenário 3D) e
 respondem ao controle em uma janela própria, com o som do SCSP ao vivo, mas
 nenhum é jogável ainda: falta boa parte do vídeo e o áudio de CD.
 
@@ -22,10 +22,10 @@ nenhum é jogável ainda: falta boa parte do vídeo e o áudio de CD.
 | Barramento do Saturn | BIOS, work RAM baixa e alta, backup RAM, VRAMs, espelhos |
 | SMPC | Comandos de sistema, INTBACK (status, relógio, um controle digital), SH-2 escravo, troca de clock |
 | SCU | Controlador de interrupções, DMA direto e indireto, timer 0, DSP |
-| VDP2 | Temporização NTSC, planos NBG0 a NBG3 (células e bitmap), camada de sprites, color RAM, prioridades, back screen, color offset, line scroll, vertical cell scroll, janelas retangulares, entrelaçado de dupla densidade (os dois campos são entrelaçados numa imagem de 448 ou 480 linhas) |
+| VDP2 | Temporização NTSC, planos NBG0 a NBG3 (células e bitmap), camada de sprites, color RAM, prioridades, back screen, color offset, line scroll, vertical cell scroll, janelas retangulares, color calculation entre a tela de cima e a de baixo (por proporção ou por soma, por tela inteira e por sprite), entrelaçado de dupla densidade (os dois campos são entrelaçados numa imagem de 448 ou 480 linhas) |
 | VDP1 | Lista de comandos, sprites normais, escalados e distorcidos, polígonos, linhas, clipping, modos de cor, Gouraud, meia transparência, troca de framebuffer, modo de alta resolução (framebuffer de 1024x256 com 8 bits por pixel) e entrelaçado duplo |
 | CD block | Emulado no nível dos comandos: status, TOC, play, seek, filtros, partições de buffer, transferência de setores, sistema de arquivos, autenticação |
-| Imagens de disco | CHD v5 (descompressores LZMA e deflate próprios, verificação por CRC), CUE/BIN e ISO |
+| Imagens de disco | CHD v5 (descompressores LZMA, deflate e FLAC próprios, verificação por CRC), CUE/BIN e ISO |
 | Disassembler SH-2 | Completo, usado pelo `--trace` e pelo `--dasm` |
 | 68000 (CPU de som) | Conjunto de instruções completo, exceções, interrupções autovetoradas, STOP |
 | SCSP | Registradores, três timers, os dois controladores de interrupção (68000 e CPU principal) e os 32 slots PCM (afinação, laços, envelope, nível, pan) e o DSP de efeitos, mixados e gravados com `--wav`. A vinheta de abertura da BIOS já sai na gravação |
@@ -35,9 +35,8 @@ nenhum é jogável ainda: falta boa parte do vídeo e o áudio de CD.
 
 Simplificações conhecidas: contagem de ciclos aproximada, sem emulação de cache,
 sem exceção de erro de endereço, WDT/SCI internos ausentes, DMA do DSP só no caso comum. No VDP2 faltam planos de rotação, janela de
-sprite e janelas por linha, color calculation, sombra de sprite e mosaico. No VDP1 faltam os modos de rotação e HDTV do framebuffer e o tratamento exato de end codes. No CD block faltam áudio de CD,
-subcódigo, placa MPEG e a interrupção para o host. No CHD, as faixas de áudio em
-FLAC ainda não são decodificadas (leem como silêncio) e o CUE/BIN e o ISO só
+sprite e janelas por linha, sombra de sprite e mosaico, e no color calculation os modos por caractere e por ponto, a tela de line color, o modo estendido (três telas), a gradação e a janela de color calculation. No VDP1 faltam os modos de rotação e HDTV do framebuffer e o tratamento exato de end codes. No CD block faltam áudio de CD,
+subcódigo, placa MPEG e a interrupção para o host. As faixas de áudio dos CHD já são decodificadas, mas ainda não tocam. O CUE/BIN e o ISO só
 foram exercitados por testes sintéticos. No 68000 não há
 exceção de erro de endereço nem modo trace, e o tempo é aproximado em quatro
 ciclos por acesso ao barramento. No SCSP faltam FM entre slots, LFOs, DMA, MIDI e a entrada
@@ -106,6 +105,7 @@ src/core/disc.c         imagens de disco (CHD, CUE/BIN, ISO)
 src/core/chd.c          leitor de CHD
 src/core/inflate.c      descompressor deflate
 src/core/lzma.c         descompressor LZMA
+src/core/flac.c         decodificador FLAC
 src/hal/hal.h           interface entre o núcleo, o front end e a plataforma
 src/platform/linux/sys.c    arquivos, relógio e log
 src/platform/linux/x11.c    janela e teclado pelo protocolo X11
@@ -116,8 +116,8 @@ tests/                  testes do núcleo
 
 ## Próximos passos
 
-1. Restante do VDP2 (rotação, janelas, color calculation) e do VDP1 (modos de rotação do framebuffer).
-2. Decodificador FLAC para as faixas de áudio dos CHD e áudio de CD.
+1. Restante do VDP2 (rotação, janelas, o que falta do color calculation) e do VDP1 (modos de rotação do framebuffer).
+2. Áudio de CD.
 3. Backup RAM persistente em arquivo.
 
 ## Licença e créditos
