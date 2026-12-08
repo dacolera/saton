@@ -1,5 +1,6 @@
 /* Sega Saturn machine: memory map and CPU wiring. */
 #include "saturn.h"
+#include "hal.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -45,7 +46,7 @@ static void unmapped(saturn_t *sat, const char *what, u32 addr, unsigned size)
 {
     sat->unmapped_count++;
     if (sat->verbose && sat->unmapped_count <= 64)
-        fprintf(stderr, "[bus] unmapped %s%u at %08X (master pc=%08X)\n",
+        hal_log("[bus] unmapped %s%u at %08X (master pc=%08X)",
                 what, size * 8, (unsigned)addr, (unsigned)sat->master.pc);
 }
 
@@ -158,12 +159,13 @@ void saturn_destroy(saturn_t *sat)
 
 bool saturn_load_bios(saturn_t *sat, const char *path)
 {
-    FILE *f = fopen(path, "rb");
+    char err[160];
+    hal_file_t *f = hal_file_open(path, err, sizeof err);
     if (!f)
         return false;
-    size_t got = fread(sat->bios, 1, SAT_BIOS_SIZE, f);
-    fclose(f);
-    return got == SAT_BIOS_SIZE;
+    bool ok = hal_file_read(f, 0, sat->bios, SAT_BIOS_SIZE);
+    hal_file_close(f);
+    return ok;
 }
 
 void saturn_reset(saturn_t *sat)

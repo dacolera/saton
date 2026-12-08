@@ -9,7 +9,8 @@
  * counted, as a measure of how well that works. */
 #define _POSIX_C_SOURCE 200809L
 
-#include "audio.h"
+#include "hal.h"
+#include "types.h"
 
 #include <errno.h>
 #include <poll.h>
@@ -28,7 +29,7 @@ enum { CMD_ERROR = 0, CMD_REPLY = 2, CMD_CREATE_PLAYBACK_STREAM = 3, CMD_AUTH = 
 #define VOLUME_NORM      0x10000u
 #define TARGET_BYTES     (44100 * 4 / 10) /* aim for 100 ms in the server buffer */
 
-struct audio {
+struct hal_audio {
     int fd;
     u32 channel;
     u32 next_tag;
@@ -60,7 +61,7 @@ static void put_blob(packet_t *p, const u8 *data, u32 n)
     p->len += 4 + n;
 }
 
-static bool send_all(audio_t *a, const void *buf, size_t len)
+static bool send_all(hal_audio_t *a, const void *buf, size_t len)
 {
     const u8 *p = buf;
     while (len) {
@@ -73,7 +74,7 @@ static bool send_all(audio_t *a, const void *buf, size_t len)
     return true;
 }
 
-static bool recv_all(audio_t *a, void *buf, size_t len)
+static bool recv_all(hal_audio_t *a, void *buf, size_t len)
 {
     u8 *p = buf;
     while (len) {
@@ -86,7 +87,7 @@ static bool recv_all(audio_t *a, void *buf, size_t len)
     return true;
 }
 
-static bool send_packet(audio_t *a, u32 channel, const void *payload, size_t len)
+static bool send_packet(hal_audio_t *a, u32 channel, const void *payload, size_t len)
 {
     u8 desc[20] = { 0 };
     put_raw32(desc, (u32)len);
@@ -96,7 +97,7 @@ static bool send_packet(audio_t *a, u32 channel, const void *payload, size_t len
 
 /* Sends a command and waits for its reply. The reply payload after the
  * command and tag is copied to out (up to cap bytes). */
-static bool command(audio_t *a, packet_t *p, u8 *out, size_t cap, char *err, size_t errcap)
+static bool command(hal_audio_t *a, packet_t *p, u8 *out, size_t cap, char *err, size_t errcap)
 {
     u32 tag = get_raw32(p->data + 6);
 
@@ -134,21 +135,21 @@ static bool command(audio_t *a, packet_t *p, u8 *out, size_t cap, char *err, siz
     return false;
 }
 
-static void begin(audio_t *a, packet_t *p, u32 cmd)
+static void begin(hal_audio_t *a, packet_t *p, u32 cmd)
 {
     p->len = 0;
     put_u32(p, cmd);
     put_u32(p, a->next_tag++);
 }
 
-audio_t *audio_open(const char *name, int volume, char *err, size_t errcap)
+hal_audio_t *hal_audio_open(const char *name, int volume, char *err, size_t errcap)
 {
     const char *runtime = getenv("XDG_RUNTIME_DIR"), *home = getenv("HOME"), *cookie_env = getenv("PULSE_COOKIE");
     struct sockaddr_un addr;
     char path[512];
     u8 cookie[256] = { 0 }, reply[64] = { 0 };
     packet_t p;
-    audio_t *a = calloc(1, sizeof *a);
+    hal_audio_t *a = calloc(1, sizeof *a);
 
     if (!a) { snprintf(err, errcap, "out of memory"); return NULL; }
     a->fd = socket(AF_UNIX, SOCK_STREAM, 0);
@@ -157,7 +158,7 @@ audio_t *audio_open(const char *name, int volume, char *err, size_t errcap)
     snprintf(addr.sun_path, sizeof addr.sun_path, "%s/pulse/native", runtime ? runtime : "/run/user/0");
     if (a->fd < 0 || connect(a->fd, (struct sockaddr *)&addr, sizeof addr) < 0) {
         snprintf(err, errcap, "no sound server at %s", addr.sun_path);
-        audio_close(a);
+        hal_audio_close(a);
         return NULL;
     }
 
@@ -173,11 +174,11 @@ audio_t *audio_open(const char *name, int volume, char *err, size_t errcap)
     begin(a, &p, CMD_AUTH);
     put_u32(&p, PROTOCOL_VERSION);
     put_blob(&p, cookie, sizeof cookie);
-    if (!command(a, &p, NULL, 0, err, errcap)) { audio_close(a); return NULL; }
+    if (!command(a, &p, NULL, 0, err, errcap)) { hal_audio_close(a); return NULL; }
 
     begin(a, &p, CMD_SET_CLIENT_NAME);
     put_string(&p, name);
-    if (!command(a, &p, NULL, 0, err, errcap)) { audio_close(a); return NULL; }
+    if (!command(a, &p, NULL, 0, err, errcap)) { hal_audio_close(a); return NULL; }
 
     if (volume < 0) volume = 0;
     if (volume > 100) volume = 100;
@@ -207,10 +208,10 @@ audio_t *audio_open(const char *name, int volume, char *err, size_t errcap)
     put_raw32(p.data + p.len, vol); p.len += 4;
     for (int i = 0; i < 7; i++)         /* no remap, no remix, fix format/rate/channels, no move, variable rate */
         put_bool(&p, false);
-    if (!command(a, &p, reply, sizeof reply, err, errcap)) { audio_close(a); return NULL; }
+    if (!command(a, &p, reply, sizeof reply, err, errcap)) { hal_audio_close(a); return NULL; }
     if (reply[0] != 'L') {
         snprintf(err, errcap, "unexpected answer from the sound server");
-        audio_close(a);
+        hal_audio_close(a);
         return NULL;
     }
     a->channel = get_raw32(reply + 1);
@@ -218,11 +219,11 @@ audio_t *audio_open(const char *name, int volume, char *err, size_t errcap)
     /* start with some silence in the buffer, as slack against jitter */
     static const s16 silence[1024 * 2];
     for (int left = TARGET_BYTES / 4; left > 0; left -= 1024)
-        audio_write(a, silence, left > 1024 ? 1024 : left);
+        hal_audio_write(a, silence, left > 1024 ? 1024 : left);
     return a;
 }
 
-void audio_write(audio_t *a, const s16 *samples, int frames)
+void hal_audio_write(hal_audio_t *a, const s16 *samples, int frames)
 {
     u8 buf[4096];
 
@@ -262,12 +263,12 @@ void audio_write(audio_t *a, const s16 *samples, int frames)
     }
 }
 
-unsigned audio_underruns(const audio_t *a)
+unsigned hal_audio_underruns(const hal_audio_t *a)
 {
     return a ? a->underruns : 0;
 }
 
-void audio_close(audio_t *a)
+void hal_audio_close(hal_audio_t *a)
 {
     if (!a)
         return;

@@ -3,7 +3,8 @@
  * PutImage requests, scaled in software to the window size. */
 #define _POSIX_C_SOURCE 200809L
 
-#include "window.h"
+#include "hal.h"
+#include "types.h"
 
 #include <errno.h>
 #include <poll.h>
@@ -35,7 +36,7 @@ enum { ATOM_ATOM = 4, ATOM_STRING = 31, ATOM_WM_NAME = 39 };
 #define KEYSYM_RETURN 0xFF0D
 #define KEYSYM_ESCAPE 0xFF1B
 
-struct window {
+struct hal_video {
     int  fd;
     u32  id_base, id_next;
     u32  win, gc, root;
@@ -76,7 +77,7 @@ static void put32(u8 *p, u32 v) { p[0] = (u8)v; p[1] = (u8)(v >> 8); p[2] = (u8)
 static u32  get16(const u8 *p)  { return p[0] | ((u32)p[1] << 8); }
 static u32  get32(const u8 *p)  { return p[0] | ((u32)p[1] << 8) | ((u32)p[2] << 16) | ((u32)p[3] << 24); }
 
-static bool send_all(window_t *w, const void *buf, size_t len)
+static bool send_all(hal_video_t *w, const void *buf, size_t len)
 {
     const u8 *p = buf;
     while (len) {
@@ -97,7 +98,7 @@ static bool send_all(window_t *w, const void *buf, size_t len)
     return true;
 }
 
-static bool recv_all(window_t *w, void *buf, size_t len)
+static bool recv_all(hal_video_t *w, void *buf, size_t len)
 {
     u8 *p = buf;
     while (len) {
@@ -112,7 +113,7 @@ static bool recv_all(window_t *w, void *buf, size_t len)
 
 /* ---- events ----------------------------------------------------------------- */
 
-static void set_button(window_t *w, u32 keysym, bool down)
+static void set_button(hal_video_t *w, u32 keysym, bool down)
 {
     u16 bit = 0;
 
@@ -139,7 +140,7 @@ static void set_button(window_t *w, u32 keysym, bool down)
     else      w->pad |= bit;
 }
 
-static void handle_event(window_t *w, const u8 *ev)
+static void handle_event(hal_video_t *w, const u8 *ev)
 {
     switch (ev[0] & 0x7F) {
     case EV_ERROR:
@@ -162,7 +163,7 @@ static void handle_event(window_t *w, const u8 *ev)
 
 /* Waits for the reply to a request just sent; events that arrive first are
  * handled on the way. Returns a malloc'd buffer with the whole reply. */
-static u8 *wait_reply(window_t *w, u32 *len)
+static u8 *wait_reply(hal_video_t *w, u32 *len)
 {
     for (;;) {
         u8 head[32];
@@ -183,7 +184,7 @@ static u8 *wait_reply(window_t *w, u32 *len)
     }
 }
 
-static u32 intern_atom(window_t *w, const char *name)
+static u32 intern_atom(hal_video_t *w, const char *name)
 {
     u8 req[64] = { 0 };
     size_t n = strlen(name), total = 8 + ((n + 3) & ~(size_t)3);
@@ -243,7 +244,7 @@ static int read_cookie(int display, u8 cookie[16])
     return found;
 }
 
-static bool x_connect(window_t *w, char *err, size_t errcap)
+static bool x_connect(hal_video_t *w, char *err, size_t errcap)
 {
     const char *env = getenv("DISPLAY");
     const char *colon = env ? strchr(env, ':') : NULL;
@@ -333,7 +334,7 @@ static bool x_connect(window_t *w, char *err, size_t errcap)
 
 /* Looks for the RENDER extension and for the picture format that matches
  * the screen (24 bits deep, 8 bits per colour, no alpha). */
-static void render_setup(window_t *w)
+static void render_setup(hal_video_t *w)
 {
     static const char name[] = "RENDER";
     u8 req[16] = { 0 };
@@ -389,7 +390,7 @@ static void render_setup(window_t *w)
         w->render = major;
 }
 
-static void render_create_picture(window_t *w, u32 picture, u32 drawable)
+static void render_create_picture(hal_video_t *w, u32 picture, u32 drawable)
 {
     u8 req[20] = { 0 };
     req[0] = w->render;
@@ -405,9 +406,9 @@ static void *present_thread(void *arg);
 
 /* ---- public interface ------------------------------------------------------------ */
 
-window_t *window_open(const char *title, int width, int height, bool fullscreen, char *err, size_t errcap)
+hal_video_t *hal_video_open(const char *title, int width, int height, bool fullscreen, char *err, size_t errcap)
 {
-    window_t *w = calloc(1, sizeof *w);
+    hal_video_t *w = calloc(1, sizeof *w);
     u8 req[64];
     size_t n;
 
@@ -417,7 +418,7 @@ window_t *window_open(const char *title, int width, int height, bool fullscreen,
     w->width = width;
     w->height = height;
     if (!x_connect(w, err, errcap)) {
-        window_close(w);
+        hal_video_close(w);
         return NULL;
     }
     w->win = w->id_base | w->id_next++;
@@ -504,7 +505,7 @@ window_t *window_open(const char *title, int width, int height, bool fullscreen,
 
     if (w->quit) {
         snprintf(err, errcap, "lost the X server while creating the window");
-        window_close(w);
+        hal_video_close(w);
         return NULL;
     }
     clock_gettime(CLOCK_MONOTONIC, &w->next_frame);
@@ -525,7 +526,7 @@ window_t *window_open(const char *title, int width, int height, bool fullscreen,
     return w;
 }
 
-void window_close(window_t *w)
+void hal_video_close(hal_video_t *w)
 {
     if (!w)
         return;
@@ -546,7 +547,7 @@ void window_close(window_t *w)
     free(w);
 }
 
-bool window_poll(window_t *w, u16 *pad)
+bool hal_input_poll(hal_video_t *w, u16 *pad)
 {
     for (;;) {
         struct pollfd pfd = { w->fd, POLLIN, 0 };
@@ -568,7 +569,7 @@ bool window_poll(window_t *w, u16 *pad)
 }
 
 /* PutImage in strips that fit the server's request size limit. */
-static void put_image(window_t *w, u32 drawable, const u32 *pixels, int stride, int width, int height,
+static void put_image(hal_video_t *w, u32 drawable, const u32 *pixels, int stride, int width, int height,
                       int dx, int dy)
 {
     int rows_max = stride == width ? (int)((w->max_request - 24) / ((u32)width * 4)) : 1;
@@ -595,7 +596,7 @@ static void put_image(window_t *w, u32 drawable, const u32 *pixels, int stride, 
 
 /* The frame goes to a pixmap as it is and the server draws it on the
  * window through a transform that maps window pixels back to frame pixels. */
-static void present_scaled_by_server(window_t *w, const u32 *fb, int stride, int width, int height,
+static void present_scaled_by_server(hal_video_t *w, const u32 *fb, int stride, int width, int height,
                                      int ox, int oy, int ww, int wh)
 {
     u8 req[44];
@@ -653,7 +654,7 @@ static void present_scaled_by_server(window_t *w, const u32 *fb, int stride, int
     send_all(w, req, 36);
 }
 
-static void present_now(window_t *w, const u32 *fb, int stride, int width, int height)
+static void present_now(hal_video_t *w, const u32 *fb, int stride, int width, int height)
 {
     int ww = w->width, wh = w->height, ox = 0, oy = 0;
 
@@ -702,7 +703,7 @@ static void present_now(window_t *w, const u32 *fb, int stride, int width, int h
 
 static void *present_thread(void *arg)
 {
-    window_t *w = arg;
+    hal_video_t *w = arg;
 
     pthread_mutex_lock(&w->lock);
     while (!w->stop) {
@@ -721,7 +722,7 @@ static void *present_thread(void *arg)
     return NULL;
 }
 
-void window_present(window_t *w, const u32 *fb, int stride, int width, int height)
+void hal_video_present(hal_video_t *w, const u32 *fb, int stride, int width, int height)
 {
     if (!w->threaded || width <= 0 || height <= 0 || width * height > FRAME_MAX_PIXELS) {
         present_now(w, fb, stride, width, height);
@@ -738,7 +739,7 @@ void window_present(window_t *w, const u32 *fb, int stride, int width, int heigh
     pthread_mutex_unlock(&w->lock);
 }
 
-void window_wait_frame(window_t *w, long frame_ns)
+void hal_video_wait_frame(hal_video_t *w, long frame_ns)
 {
     struct timespec now;
 

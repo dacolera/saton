@@ -1,31 +1,56 @@
-CC      ?= gcc
-CFLAGS  ?= -O3 -flto -g
-CFLAGS  += -std=c11 -Wall -Wextra -Wpedantic -Isrc -pthread
+CC       ?= gcc
+CFLAGS   ?= -O3 -flto -g
+CFLAGS   += -std=c11 -Wall -Wextra -Wpedantic -Isrc/core -Isrc/hal -pthread
+PLATFORM ?= linux
 
-CORE := src/sh2.c src/sh2_dasm.c src/saturn.c src/smpc.c src/scu.c src/vdp1.c src/vdp2.c src/vdp2_render.c \
-        src/inflate.c src/lzma.c src/chd.c src/disc.c src/cdblock.c src/m68k.c src/scsp.c
+# The core: no operating system calls, only src/hal/hal.h.
+CORE := $(addprefix src/core/, sh2.c sh2_dasm.c saturn.c smpc.c scu.c vdp1.c vdp2.c vdp2_render.c \
+          inflate.c lzma.c chd.c disc.c cdblock.c m68k.c scsp.c)
 CORE_OBJ := $(CORE:%.c=build/%.o)
+
+# The platform: what the core needs (SYS) and what the front end needs.
+SYS_OBJ      := build/src/platform/$(PLATFORM)/sys.o
+PLATFORM_OBJ := $(SYS_OBJ) build/src/platform/$(PLATFORM)/x11.o build/src/platform/$(PLATFORM)/pulse.o
+
+HEADERS := $(wildcard src/core/*.h src/hal/*.h)
 
 all: build/saton
 
-build/%.o: %.c $(wildcard src/*.h)
+build/%.o: %.c $(HEADERS)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) -c $< -o $@
 
-build/saton: $(CORE_OBJ) build/src/main.o build/src/x11.o build/src/pulse.o
+build/saton: $(CORE_OBJ) $(PLATFORM_OBJ) build/src/main.o
 	$(CC) $(CFLAGS) $^ -o $@
 
-build/test_sh2: $(CORE_OBJ) build/tests/test_sh2.o
+build/test_sh2: $(CORE_OBJ) $(SYS_OBJ) build/tests/test_sh2.o
 	$(CC) $(CFLAGS) $^ -o $@
 
-build/test_m68k: $(CORE_OBJ) build/tests/test_m68k.o
+build/test_m68k: $(CORE_OBJ) $(SYS_OBJ) build/tests/test_m68k.o
 	$(CC) $(CFLAGS) $^ -o $@
 
-test: build/test_sh2 build/test_m68k
+# The core may only call the HAL and the parts of the C library that do
+# not touch the system: memory, strings, formatting into buffers.
+CORE_ALLOWED := hal_[a-z_]* mem[a-z]* str[a-z]* malloc calloc realloc free snprintf sscanf \
+                tolower toupper __ctype_[a-z_]* __isoc99_sscanf __stack_chk_fail \
+                __[a-z]*_chk _GLOBAL_OFFSET_TABLE_
+
+check-core:
+	@mkdir -p build/check
+	@for f in $(CORE); do \
+	    $(CC) -O1 -std=c11 -Isrc/core -Isrc/hal -c $$f -o build/check/$$(basename $$f .c).o || exit 1; \
+	done
+	@ld -r build/check/*.o -o build/check/core.o
+	@allowed=$$(echo '$(CORE_ALLOWED)' | sed 's/ /|/g'); \
+	bad=$$(nm -u build/check/core.o | awk '{print $$2}' | grep -Ev "^($$allowed)$$"); \
+	if [ -n "$$bad" ]; then echo "core calls outside the HAL:"; echo "$$bad"; exit 1; fi; \
+	echo "core check: only the HAL and plain C library calls"
+
+test: build/test_sh2 build/test_m68k check-core
 	./build/test_sh2
 	./build/test_m68k
 
 clean:
 	rm -rf build
 
-.PHONY: all test clean
+.PHONY: all test clean check-core
