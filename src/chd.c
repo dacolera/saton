@@ -5,6 +5,7 @@
 #include "disc.h"
 #include "codecs.h"
 
+#include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -456,7 +457,12 @@ chd_t *chd_open(const char *path, char *err, size_t errcap)
     if (!c) { snprintf(err, errcap, "out of memory"); return NULL; }
     c->cache_hunk = 0xFFFFFFFFu;
     c->f = fopen(path, "rb");
-    if (!c->f || fread(hdr, 1, sizeof hdr, c->f) != sizeof hdr || memcmp(hdr, "MComprHD", 8)) {
+    if (!c->f) {
+        snprintf(err, errcap, "cannot open the file (%s)", strerror(errno));
+        chd_close(c);
+        return NULL;
+    }
+    if (fread(hdr, 1, sizeof hdr, c->f) != sizeof hdr || memcmp(hdr, "MComprHD", 8)) {
         snprintf(err, errcap, "not a CHD file");
         chd_close(c);
         return NULL;

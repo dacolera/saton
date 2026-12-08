@@ -2,6 +2,7 @@
 #include "disc.h"
 
 #include <ctype.h>
+#include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -116,7 +117,7 @@ static bool open_chd(disc_t *d, const char *path, char *err, size_t errcap)
 static bool open_iso(disc_t *d, const char *path, char *err, size_t errcap)
 {
     FILE *f = fopen(path, "rb");
-    if (!f) { snprintf(err, errcap, "cannot open %s", path); return false; }
+    if (!f) { snprintf(err, errcap, "cannot open the file (%s)", strerror(errno)); return false; }
 
     long size = file_size(f);
     u8 head[16] = { 0 };
@@ -135,7 +136,7 @@ static bool open_iso(disc_t *d, const char *path, char *err, size_t errcap)
 static bool open_cue(disc_t *d, const char *path, char *err, size_t errcap)
 {
     FILE *cue = fopen(path, "r");
-    if (!cue) { snprintf(err, errcap, "cannot open %s", path); return false; }
+    if (!cue) { snprintf(err, errcap, "cannot open the file (%s)", strerror(errno)); return false; }
 
     char dir[1024] = "";
     const char *slash = strrchr(path, '/');
@@ -173,7 +174,7 @@ static bool open_cue(disc_t *d, const char *path, char *err, size_t errcap)
             snprintf(full, sizeof full, "%s%s", name[0] == '/' ? "" : dir, name);
             bin = fopen(full, "rb");
             if (!bin || d->nfiles >= DISC_MAX_TRACKS) {
-                snprintf(err, errcap, "cannot open %s", full);
+                snprintf(err, errcap, "cannot open %s (%s)", full, strerror(errno));
                 ok = false;
                 break;
             }
