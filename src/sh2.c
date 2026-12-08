@@ -1,0 +1,728 @@
+/* Hitachi SH-2 (SH7604) interpreter: CPU core plus on-chip peripherals. */
+#include "sh2.h"
+
+#include <string.h>
+
+#define SR_T SH2_SR_T
+#define SR_S SH2_SR_S
+#define SR_Q SH2_SR_Q
+#define SR_M SH2_SR_M
+
+static int exec(sh2_t *s, u16 op);
+
+/* ------------------------------------------------------------------------
+ * On-chip peripherals (0xFFFFFE00-0xFFFFFFFF)
+ * ---------------------------------------------------------------------- */
+
+enum {
+    IO_TIER  = 0x10, IO_FTCSR = 0x11, IO_FRCH = 0x12, IO_FRCL = 0x13,
+    IO_OCRH  = 0x14, IO_OCRL  = 0x15, IO_TCR  = 0x16, IO_TOCR = 0x17,
+    IO_FICRH = 0x18, IO_FICRL = 0x19,
+    IO_IPRB  = 0x60, IO_VCRC  = 0x66, IO_VCRD = 0x68,
+    IO_IPRA  = 0xE2,
+    IO_DIVU  = 0x100, IO_DIVU_END = 0x140,
+    IO_BCR1  = 0x1E0
+};
+
+static void divu_run(sh2_t *s)
+{
+    s64 dividend = (s64)(((u64)s->dvdnth << 32) | s->dvdntl);
+    s32 divisor = (s32)s->dvsr;
+
+    if (divisor != 0 && !(divisor == -1 && dividend == INT64_MIN)) {
+        s64 q = dividend / divisor;
+        if (q >= INT32_MIN && q <= INT32_MAX) {
+            s->dvdnt = s->dvdntl = (u32)q;
+            s->dvdnth = (u32)(dividend % divisor);
+            return;
+        }
+    }
+    /* Overflow or division by zero. The quotient saturates; the exact
+     * contents of DVDNTH after an overflow are not modelled yet. */
+    s->dvcr |= 1;
+    bool neg = divisor == 0 ? dividend < 0 : (dividend < 0) != (divisor < 0);
+    s->dvdnt = s->dvdntl = neg ? 0x80000000u : 0x7FFFFFFFu;
+}
+
+static u32 divu_read(const sh2_t *s, unsigned idx)
+{
+    switch (idx) {
+    case 0:  return s->dvsr;
+    case 1:  return s->dvdnt;
+    case 2:  return s->dvcr;
+    case 3:  return s->vcrdiv;
+    case 4: case 6: return s->dvdnth;
+    default: return s->dvdntl;
+    }
+}
+
+static void divu_write(sh2_t *s, unsigned idx, u32 v)
+{
+    switch (idx) {
+    case 0: s->dvsr = v; break;
+    case 1: /* 32 / 32 */
+        s->dvdnt = s->dvdntl = v;
+        s->dvdnth = (v & 0x80000000u) ? 0xFFFFFFFFu : 0;
+        divu_run(s);
+        break;
+    case 2: s->dvcr = v & 3; break;
+    case 3: s->vcrdiv = v & 0xFFFF; break;
+    case 4: case 6: s->dvdnth = v; break;
+    default: /* 64 / 32 */
+        s->dvdntl = v;
+        divu_run(s);
+        break;
+    }
+}
+
+static u8 onchip_read8(sh2_t *s, unsigned off)
+{
+    if (off >= IO_DIVU && off < IO_DIVU_END)
+        return (u8)(divu_read(s, (off >> 2) & 7) >> (8 * (3 - (off & 3))));
+
+    bool ocrb = (s->io[IO_TOCR] & 0x10) != 0;
+    switch (off) {
+    case IO_FRCH:  return (u8)(s->frc >> 8);
+    case IO_FRCL:  return (u8)s->frc;
+    case IO_OCRH:  return (u8)((ocrb ? s->ocrb : s->ocra) >> 8);
+    case IO_OCRL:  return (u8)(ocrb ? s->ocrb : s->ocra);
+    case IO_FICRH: return (u8)(s->ficr >> 8);
+    case IO_FICRL: return (u8)s->ficr;
+    default:       return s->io[off];
+    }
+}
+
+static void onchip_write8(sh2_t *s, unsigned off, u8 v)
+{
+    bool ocrb = (s->io[IO_TOCR] & 0x10) != 0;
+    u16 *ocr = ocrb ? &s->ocrb : &s->ocra;
+
+    switch (off) {
+    case IO_FTCSR: /* status flags can only be cleared by software */
+        s->io[off] = (u8)((s->io[off] & v & 0x8E) | (v & 0x01));
+        break;
+    case IO_FRCH:  s->frc = (u16)((s->frc & 0x00FF) | (v << 8)); break;
+    case IO_FRCL:  s->frc = (u16)((s->frc & 0xFF00) | v); break;
+    case IO_OCRH:  *ocr = (u16)((*ocr & 0x00FF) | (v << 8)); break;
+    case IO_OCRL:  *ocr = (u16)((*ocr & 0xFF00) | v); break;
+    case IO_FICRH: case IO_FICRL: break; /* read only */
+    case IO_BCR1 + 2: /* bit 15 is the MASTER pin: 0 = master, 1 = slave */
+        s->io[off] = (u8)((v & 0x7F) | (s->is_slave ? 0x80 : 0));
+        break;
+    default:
+        s->io[off] = v;
+        break;
+    }
+}
+
+static u32 onchip_read(sh2_t *s, unsigned off, unsigned size)
+{
+    u32 v = 0;
+    for (unsigned i = 0; i < size; i++)
+        v = (v << 8) | onchip_read8(s, off + i);
+    return v;
+}
+
+static void onchip_write(sh2_t *s, unsigned off, u32 v, unsigned size)
+{
+    if (off >= IO_DIVU && off < IO_DIVU_END) {
+        unsigned idx = (off >> 2) & 7;
+        if (size < 4) { /* partial write: merge into the 32-bit register */
+            unsigned shift = 8 * (4 - size - (off & 3));
+            u32 mask = (size == 2 ? 0xFFFFu : 0xFFu) << shift;
+            v = (divu_read(s, idx) & ~mask) | ((v << shift) & mask);
+        }
+        divu_write(s, idx, v);
+        return;
+    }
+    for (unsigned i = 0; i < size; i++)
+        onchip_write8(s, off + i, (u8)(v >> (8 * (size - 1 - i))));
+}
+
+static void frt_tick(sh2_t *s, unsigned cycles)
+{
+    unsigned sel = s->io[IO_TCR] & 3;
+    if (sel == 3)
+        return; /* external clock, not connected */
+
+    unsigned div = 8u << (2 * sel); /* 8, 32, 128 */
+    s->frt_acc += cycles;
+    while (s->frt_acc >= div) {
+        s->frt_acc -= div;
+        s->frc++;
+        if (s->frc == 0)
+            s->io[IO_FTCSR] |= 0x02; /* OVF */
+        if (s->frc == s->ocrb)
+            s->io[IO_FTCSR] |= 0x04; /* OCFB */
+        if (s->frc == s->ocra) {
+            s->io[IO_FTCSR] |= 0x08; /* OCFA */
+            if (s->io[IO_FTCSR] & 0x01) /* CCLRA */
+                s->frc = 0;
+        }
+    }
+}
+
+void sh2_frt_input_capture(sh2_t *s)
+{
+    s->ficr = s->frc;
+    s->io[IO_FTCSR] |= 0x80; /* ICF */
+}
+
+/* ------------------------------------------------------------------------
+ * Memory access
+ * ---------------------------------------------------------------------- */
+
+u32 sh2_mem_read(sh2_t *s, u32 addr, unsigned size)
+{
+    addr &= ~(u32)(size - 1);
+    switch (addr >> 29) {
+    case 0: case 1: /* cached and cache-through views of the same bus */
+        return s->bus.read(s->bus.ctx, addr & 0x07FFFFFF, size);
+    case 6:
+        return be_read(&s->cache_ram[addr & 0xFFF], size);
+    case 7:
+        if (addr >= 0xFFFFFE00u)
+            return onchip_read(s, addr & 0x1FF, size);
+        return 0;
+    default:
+        return 0;
+    }
+}
+
+void sh2_mem_write(sh2_t *s, u32 addr, u32 value, unsigned size)
+{
+    addr &= ~(u32)(size - 1);
+    switch (addr >> 29) {
+    case 0: case 1:
+        s->bus.write(s->bus.ctx, addr & 0x07FFFFFF, value, size);
+        break;
+    case 6:
+        be_write(&s->cache_ram[addr & 0xFFF], value, size);
+        break;
+    case 7:
+        if (addr >= 0xFFFFFE00u)
+            onchip_write(s, addr & 0x1FF, value, size);
+        break;
+    default:
+        break;
+    }
+}
+
+#define mr8(a)      sh2_mem_read(s, (a), 1)
+#define mr16(a)     sh2_mem_read(s, (a), 2)
+#define mr32(a)     sh2_mem_read(s, (a), 4)
+#define mw8(a, v)   sh2_mem_write(s, (a), (v), 1)
+#define mw16(a, v)  sh2_mem_write(s, (a), (v), 2)
+#define mw32(a, v)  sh2_mem_write(s, (a), (v), 4)
+
+/* ------------------------------------------------------------------------
+ * Exceptions and interrupts
+ * ---------------------------------------------------------------------- */
+
+static void exception(sh2_t *s, unsigned vector, u32 return_pc)
+{
+    s->r[15] -= 4; mw32(s->r[15], s->sr);
+    s->r[15] -= 4; mw32(s->r[15], return_pc);
+    s->pc = mr32(s->vbr + vector * 4);
+}
+
+void sh2_set_irl(sh2_t *s, unsigned level, unsigned vector)
+{
+    s->irl_level = (u8)(level & 0xF);
+    s->irl_vector = (u8)vector;
+}
+
+void sh2_nmi(sh2_t *s)
+{
+    s->nmi_pending = true;
+}
+
+/* Returns the cycles spent entering an interrupt, or 0 if none was taken. */
+static int check_interrupts(sh2_t *s)
+{
+    if (s->nmi_pending) {
+        s->nmi_pending = false;
+        exception(s, 11, s->pc);
+        s->sr |= 0xF0;
+        s->sleeping = false;
+        return 13;
+    }
+
+    unsigned level = s->irl_level, vector = s->irl_vector;
+    bool external = level > 0;
+    unsigned lv;
+
+    /* DIVU overflow: priority in IPRA[15:12] */
+    lv = s->io[IO_IPRA] >> 4;
+    if ((s->dvcr & 3) == 3 && lv > level) {
+        level = lv; vector = s->vcrdiv & 0x7F; external = false;
+    }
+
+    /* FRT: priority in IPRB[11:8] */
+    lv = s->io[IO_IPRB] & 0xF;
+    u8 flags = s->io[IO_FTCSR] & s->io[IO_TIER] & 0x8E;
+    if (flags && lv > level) {
+        level = lv; external = false;
+        if (flags & 0x80)      vector = s->io[IO_VCRC] & 0x7F;     /* ICI */
+        else if (flags & 0x0C) vector = s->io[IO_VCRC + 1] & 0x7F; /* OCI */
+        else                   vector = s->io[IO_VCRD] & 0x7F;     /* OVI */
+    }
+
+    if (level <= ((s->sr >> 4) & 0xF))
+        return 0;
+
+    exception(s, vector, s->pc);
+    s->sr = (s->sr & ~0xF0u) | (level << 4);
+    s->sleeping = false;
+    if (external && s->bus.irq_ack)
+        s->bus.irq_ack(s->bus.ctx, level);
+    return 13;
+}
+
+/* ------------------------------------------------------------------------
+ * Instruction execution
+ * ---------------------------------------------------------------------- */
+
+static inline void set_t(sh2_t *s, bool c)
+{
+    s->sr = (s->sr & ~SR_T) | (c ? SR_T : 0);
+}
+
+/* Instructions that change PC are not allowed in a delay slot. */
+static bool is_branch_op(u16 op)
+{
+    unsigned lo = op & 0xFF;
+    switch (op >> 12) {
+    case 0x0: return lo == 0x03 || lo == 0x23 || lo == 0x0B || lo == 0x2B;
+    case 0x4: return lo == 0x0B || lo == 0x2B;
+    case 0x8: { unsigned hi = (op >> 8) & 0xF; return hi == 0x9 || hi == 0xB || hi == 0xD || hi == 0xF; }
+    case 0xA: case 0xB: return true;
+    case 0xC: return (op >> 8) == 0xC3;
+    default:  return false;
+    }
+}
+
+/* Runs the delay slot instruction (at s->pc) and then jumps to target.
+ * The target is computed by the caller before the slot executes. */
+static int delay_branch(sh2_t *s, u32 target)
+{
+    u16 op = (u16)mr16(s->pc);
+    int cyc = 0;
+
+    if (!is_branch_op(op)) {
+        s->pc += 2;
+        cyc = exec(s, op);
+    }
+    if (cyc == 0) { /* slot illegal instruction */
+        exception(s, 6, target);
+        return 8;
+    }
+    s->pc = target;
+    return cyc;
+}
+
+static void div1(sh2_t *s, unsigned n, unsigned m)
+{
+    u32 *R = s->r;
+    u32 old_q = (s->sr & SR_Q) ? 1 : 0;
+    u32 mbit  = (s->sr & SR_M) ? 1 : 0;
+    u32 q     = R[n] >> 31;
+    u32 tmp0, carry;
+
+    R[n] = (R[n] << 1) | (s->sr & SR_T);
+    tmp0 = R[n];
+    if (old_q == mbit) { R[n] -= R[m]; carry = R[n] > tmp0; }
+    else               { R[n] += R[m]; carry = R[n] < tmp0; }
+
+    q = q ^ carry ^ mbit;
+    s->sr = (s->sr & ~(SR_Q | SR_T)) | (q ? SR_Q : 0) | (q == mbit ? SR_T : 0);
+}
+
+/* Executes one opcode. On entry s->pc already points past the opcode.
+ * Returns the cycle count, or 0 for an undefined opcode (nothing changed). */
+static int exec(sh2_t *s, u16 op)
+{
+    const unsigned n = (op >> 8) & 0xF;
+    const unsigned m = (op >> 4) & 0xF;
+    const u32 t = s->sr & SR_T;
+    u32 *R = s->r;
+
+    switch (op >> 12) {
+    case 0x0:
+        switch (op & 0xF) {
+        case 0x2: /* STC */
+            switch (m) {
+            case 0: R[n] = s->sr;  return 1;
+            case 1: R[n] = s->gbr; return 1;
+            case 2: R[n] = s->vbr; return 1;
+            }
+            return 0;
+        case 0x3:
+            if (m == 0) { /* BSRF */
+                u32 target = s->pc + 2 + R[n];
+                s->pr = s->pc + 2;
+                return 2 + delay_branch(s, target);
+            }
+            if (m == 2) /* BRAF */
+                return 2 + delay_branch(s, s->pc + 2 + R[n]);
+            return 0;
+        case 0x4: mw8(R[n] + R[0], R[m]);  return 1;
+        case 0x5: mw16(R[n] + R[0], R[m]); return 1;
+        case 0x6: mw32(R[n] + R[0], R[m]); return 1;
+        case 0x7: s->macl = R[n] * R[m];   return 2; /* MUL.L */
+        case 0x8:
+            switch (m) {
+            case 0: set_t(s, false); return 1;           /* CLRT */
+            case 1: set_t(s, true);  return 1;           /* SETT */
+            case 2: s->mach = s->macl = 0; return 1;     /* CLRMAC */
+            }
+            return 0;
+        case 0x9:
+            switch (m) {
+            case 0: return 1;                                       /* NOP */
+            case 1: s->sr &= ~(SR_M | SR_Q | SR_T); return 1;       /* DIV0U */
+            case 2: R[n] = t; return 1;                             /* MOVT */
+            }
+            return 0;
+        case 0xA: /* STS */
+            switch (m) {
+            case 0: R[n] = s->mach; return 1;
+            case 1: R[n] = s->macl; return 1;
+            case 2: R[n] = s->pr;   return 1;
+            }
+            return 0;
+        case 0xB:
+            switch (m) {
+            case 0: /* RTS */
+                return 2 + delay_branch(s, s->pr);
+            case 1: /* SLEEP */
+                s->sleeping = true;
+                return 3;
+            case 2: { /* RTE */
+                u32 target = mr32(R[15]); R[15] += 4;
+                s->sr = mr32(R[15]) & SH2_SR_MASK; R[15] += 4;
+                return 4 + delay_branch(s, target);
+            }
+            }
+            return 0;
+        case 0xC: R[n] = (u32)(s8)mr8(R[m] + R[0]);   return 1;
+        case 0xD: R[n] = (u32)(s16)mr16(R[m] + R[0]); return 1;
+        case 0xE: R[n] = mr32(R[m] + R[0]);           return 1;
+        case 0xF: { /* MAC.L */
+            s64 a = (s32)mr32(R[n]); R[n] += 4;
+            s64 b = (s32)mr32(R[m]); R[m] += 4;
+            s64 mac = (s64)((((u64)s->mach << 32) | s->macl) + (u64)(a * b));
+            if (s->sr & SR_S) { /* 48-bit saturation */
+                if (mac > 0x00007FFFFFFFFFFFll)  mac = 0x00007FFFFFFFFFFFll;
+                if (mac < -0x0000800000000000ll) mac = -0x0000800000000000ll;
+            }
+            s->mach = (u32)((u64)mac >> 32);
+            s->macl = (u32)mac;
+            return 3;
+        }
+        }
+        return 0;
+
+    case 0x1: /* MOV.L Rm,@(disp,Rn) */
+        mw32(R[n] + (op & 0xF) * 4, R[m]);
+        return 1;
+
+    case 0x2:
+        switch (op & 0xF) {
+        case 0x0: mw8(R[n], R[m]);  return 1;
+        case 0x1: mw16(R[n], R[m]); return 1;
+        case 0x2: mw32(R[n], R[m]); return 1;
+        case 0x4: { u32 v = R[m]; R[n] -= 1; mw8(R[n], v);  return 1; }
+        case 0x5: { u32 v = R[m]; R[n] -= 2; mw16(R[n], v); return 1; }
+        case 0x6: { u32 v = R[m]; R[n] -= 4; mw32(R[n], v); return 1; }
+        case 0x7: { /* DIV0S */
+            u32 q = R[n] >> 31, mm = R[m] >> 31;
+            s->sr = (s->sr & ~(SR_Q | SR_M | SR_T)) | (q ? SR_Q : 0) | (mm ? SR_M : 0) | (q ^ mm);
+            return 1;
+        }
+        case 0x8: set_t(s, (R[n] & R[m]) == 0); return 1; /* TST */
+        case 0x9: R[n] &= R[m]; return 1;
+        case 0xA: R[n] ^= R[m]; return 1;
+        case 0xB: R[n] |= R[m]; return 1;
+        case 0xC: { /* CMP/STR */
+            u32 x = R[n] ^ R[m];
+            set_t(s, !(x & 0xFF000000u) || !(x & 0x00FF0000u) || !(x & 0x0000FF00u) || !(x & 0x000000FFu));
+            return 1;
+        }
+        case 0xD: R[n] = (R[m] << 16) | (R[n] >> 16); return 1; /* XTRCT */
+        case 0xE: s->macl = (u32)(u16)R[n] * (u32)(u16)R[m]; return 2;               /* MULU.W */
+        case 0xF: s->macl = (u32)((s32)(s16)R[n] * (s32)(s16)R[m]); return 2;        /* MULS.W */
+        }
+        return 0;
+
+    case 0x3:
+        switch (op & 0xF) {
+        case 0x0: set_t(s, R[n] == R[m]); return 1;             /* CMP/EQ */
+        case 0x2: set_t(s, R[n] >= R[m]); return 1;             /* CMP/HS */
+        case 0x3: set_t(s, (s32)R[n] >= (s32)R[m]); return 1;   /* CMP/GE */
+        case 0x4: div1(s, n, m); return 1;
+        case 0x5: { /* DMULU.L */
+            u64 p = (u64)R[n] * (u64)R[m];
+            s->mach = (u32)(p >> 32); s->macl = (u32)p;
+            return 2;
+        }
+        case 0x6: set_t(s, R[n] > R[m]); return 1;              /* CMP/HI */
+        case 0x7: set_t(s, (s32)R[n] > (s32)R[m]); return 1;    /* CMP/GT */
+        case 0x8: R[n] -= R[m]; return 1;
+        case 0xA: { /* SUBC */
+            u32 tmp1 = R[n] - R[m], tmp0 = R[n];
+            R[n] = tmp1 - t;
+            set_t(s, tmp0 < tmp1 || tmp1 < R[n]);
+            return 1;
+        }
+        case 0xB: { /* SUBV */
+            u32 a = R[n], b = R[m], r = a - b;
+            R[n] = r;
+            set_t(s, ((a ^ b) & (a ^ r)) >> 31);
+            return 1;
+        }
+        case 0xC: R[n] += R[m]; return 1;
+        case 0xD: { /* DMULS.L */
+            s64 p = (s64)(s32)R[n] * (s64)(s32)R[m];
+            s->mach = (u32)((u64)p >> 32); s->macl = (u32)p;
+            return 2;
+        }
+        case 0xE: { /* ADDC */
+            u32 tmp1 = R[n] + R[m], tmp0 = R[n];
+            R[n] = tmp1 + t;
+            set_t(s, tmp0 > tmp1 || tmp1 > R[n]);
+            return 1;
+        }
+        case 0xF: { /* ADDV */
+            u32 a = R[n], b = R[m], r = a + b;
+            R[n] = r;
+            set_t(s, (~(a ^ b) & (a ^ r)) >> 31);
+            return 1;
+        }
+        }
+        return 0;
+
+    case 0x4:
+        switch (op & 0xFF) {
+        case 0x00: case 0x20: set_t(s, R[n] >> 31); R[n] <<= 1; return 1;       /* SHLL, SHAL */
+        case 0x10: R[n]--; set_t(s, R[n] == 0); return 1;                       /* DT */
+        case 0x01: set_t(s, R[n] & 1); R[n] >>= 1; return 1;                    /* SHLR */
+        case 0x11: set_t(s, (s32)R[n] >= 0); return 1;                          /* CMP/PZ */
+        case 0x21: set_t(s, R[n] & 1); R[n] = (u32)((s32)R[n] >> 1); return 1;  /* SHAR */
+        case 0x02: R[n] -= 4; mw32(R[n], s->mach); return 1;
+        case 0x12: R[n] -= 4; mw32(R[n], s->macl); return 1;
+        case 0x22: R[n] -= 4; mw32(R[n], s->pr);   return 1;
+        case 0x03: R[n] -= 4; mw32(R[n], s->sr);   return 2;
+        case 0x13: R[n] -= 4; mw32(R[n], s->gbr);  return 2;
+        case 0x23: R[n] -= 4; mw32(R[n], s->vbr);  return 2;
+        case 0x04: set_t(s, R[n] >> 31); R[n] = (R[n] << 1) | (R[n] >> 31); return 1;     /* ROTL */
+        case 0x24: { u32 c = R[n] >> 31; R[n] = (R[n] << 1) | t; set_t(s, c); return 1; } /* ROTCL */
+        case 0x05: set_t(s, R[n] & 1); R[n] = (R[n] >> 1) | (R[n] << 31); return 1;       /* ROTR */
+        case 0x15: set_t(s, (s32)R[n] > 0); return 1;                                     /* CMP/PL */
+        case 0x25: { u32 c = R[n] & 1; R[n] = (R[n] >> 1) | (t << 31); set_t(s, c); return 1; } /* ROTCR */
+        case 0x06: s->mach = mr32(R[n]); R[n] += 4; return 1;
+        case 0x16: s->macl = mr32(R[n]); R[n] += 4; return 1;
+        case 0x26: s->pr   = mr32(R[n]); R[n] += 4; return 1;
+        case 0x07: s->sr   = mr32(R[n]) & SH2_SR_MASK; R[n] += 4; return 3;
+        case 0x17: s->gbr  = mr32(R[n]); R[n] += 4; return 3;
+        case 0x27: s->vbr  = mr32(R[n]); R[n] += 4; return 3;
+        case 0x08: R[n] <<= 2;  return 1;
+        case 0x18: R[n] <<= 8;  return 1;
+        case 0x28: R[n] <<= 16; return 1;
+        case 0x09: R[n] >>= 2;  return 1;
+        case 0x19: R[n] >>= 8;  return 1;
+        case 0x29: R[n] >>= 16; return 1;
+        case 0x0A: s->mach = R[n]; return 1;
+        case 0x1A: s->macl = R[n]; return 1;
+        case 0x2A: s->pr   = R[n]; return 1;
+        case 0x0B: { /* JSR */
+            u32 target = R[n];
+            s->pr = s->pc + 2;
+            return 2 + delay_branch(s, target);
+        }
+        case 0x1B: { /* TAS.B */
+            u32 v = mr8(R[n]);
+            set_t(s, v == 0);
+            mw8(R[n], v | 0x80);
+            return 4;
+        }
+        case 0x2B: return 2 + delay_branch(s, R[n]); /* JMP */
+        case 0x0E: s->sr  = R[n] & SH2_SR_MASK; return 1;
+        case 0x1E: s->gbr = R[n]; return 1;
+        case 0x2E: s->vbr = R[n]; return 1;
+        }
+        if ((op & 0xF) == 0xF) { /* MAC.W */
+            s32 a = (s16)mr16(R[n]); R[n] += 2;
+            s32 b = (s16)mr16(R[m]); R[m] += 2;
+            s64 mul = (s64)a * b;
+            if (s->sr & SR_S) { /* 32-bit saturation, overflow noted in MACH bit 0 */
+                s64 r = (s64)(s32)s->macl + mul;
+                if (r > INT32_MAX)      { s->mach |= 1; s->macl = 0x7FFFFFFFu; }
+                else if (r < INT32_MIN) { s->mach |= 1; s->macl = 0x80000000u; }
+                else                    s->macl = (u32)r;
+            } else {
+                u64 mac = (((u64)s->mach << 32) | s->macl) + (u64)mul;
+                s->mach = (u32)(mac >> 32); s->macl = (u32)mac;
+            }
+            return 3;
+        }
+        return 0;
+
+    case 0x5: /* MOV.L @(disp,Rm),Rn */
+        R[n] = mr32(R[m] + (op & 0xF) * 4);
+        return 1;
+
+    case 0x6:
+        switch (op & 0xF) {
+        case 0x0: R[n] = (u32)(s8)mr8(R[m]);   return 1;
+        case 0x1: R[n] = (u32)(s16)mr16(R[m]); return 1;
+        case 0x2: R[n] = mr32(R[m]);           return 1;
+        case 0x3: R[n] = R[m];                 return 1;
+        case 0x4: { u32 v = (u32)(s8)mr8(R[m]);   if (n != m) R[m] += 1; R[n] = v; return 1; }
+        case 0x5: { u32 v = (u32)(s16)mr16(R[m]); if (n != m) R[m] += 2; R[n] = v; return 1; }
+        case 0x6: { u32 v = mr32(R[m]);           if (n != m) R[m] += 4; R[n] = v; return 1; }
+        case 0x7: R[n] = ~R[m]; return 1;
+        case 0x8: R[n] = (R[m] & 0xFFFF0000u) | ((R[m] & 0xFF) << 8) | ((R[m] >> 8) & 0xFF); return 1; /* SWAP.B */
+        case 0x9: R[n] = (R[m] << 16) | (R[m] >> 16); return 1;                                        /* SWAP.W */
+        case 0xA: { /* NEGC */
+            u32 tmp = 0 - R[m];
+            u32 r = tmp - t;
+            set_t(s, 0 < tmp || tmp < r);
+            R[n] = r;
+            return 1;
+        }
+        case 0xB: R[n] = 0 - R[m]; return 1;
+        case 0xC: R[n] = R[m] & 0xFF;   return 1;
+        case 0xD: R[n] = R[m] & 0xFFFF; return 1;
+        case 0xE: R[n] = (u32)(s8)R[m];  return 1;
+        case 0xF: R[n] = (u32)(s16)R[m]; return 1;
+        }
+        return 0;
+
+    case 0x7: /* ADD #imm,Rn */
+        R[n] += (u32)(s8)op;
+        return 1;
+
+    case 0x8: {
+        s32 disp = (s8)op;
+        switch (n) {
+        case 0x0: mw8(R[m] + (op & 0xF), R[0]);      return 1;
+        case 0x1: mw16(R[m] + (op & 0xF) * 2, R[0]); return 1;
+        case 0x4: R[0] = (u32)(s8)mr8(R[m] + (op & 0xF));        return 1;
+        case 0x5: R[0] = (u32)(s16)mr16(R[m] + (op & 0xF) * 2);  return 1;
+        case 0x8: set_t(s, R[0] == (u32)disp); return 1; /* CMP/EQ #imm,R0 */
+        case 0x9: /* BT */
+            if (t) { s->pc = s->pc + 2 + (u32)(disp * 2); return 3; }
+            return 1;
+        case 0xB: /* BF */
+            if (!t) { s->pc = s->pc + 2 + (u32)(disp * 2); return 3; }
+            return 1;
+        case 0xD: /* BT/S */
+            if (t) return 2 + delay_branch(s, s->pc + 2 + (u32)(disp * 2));
+            return 1;
+        case 0xF: /* BF/S */
+            if (!t) return 2 + delay_branch(s, s->pc + 2 + (u32)(disp * 2));
+            return 1;
+        }
+        return 0;
+    }
+
+    case 0x9: /* MOV.W @(disp,PC),Rn */
+        R[n] = (u32)(s16)mr16(s->pc + 2 + (op & 0xFF) * 2);
+        return 1;
+
+    case 0xA: case 0xB: { /* BRA, BSR */
+        s32 disp = (s32)((op & 0xFFF) ^ 0x800) - 0x800;
+        u32 target = s->pc + 2 + (u32)(disp * 2);
+        if ((op >> 12) == 0xB)
+            s->pr = s->pc + 2;
+        return 2 + delay_branch(s, target);
+    }
+
+    case 0xC: {
+        u32 imm = op & 0xFF;
+        switch (n) {
+        case 0x0: mw8(s->gbr + imm, R[0]);      return 1;
+        case 0x1: mw16(s->gbr + imm * 2, R[0]); return 1;
+        case 0x2: mw32(s->gbr + imm * 4, R[0]); return 1;
+        case 0x3: exception(s, imm, s->pc);     return 8; /* TRAPA */
+        case 0x4: R[0] = (u32)(s8)mr8(s->gbr + imm);        return 1;
+        case 0x5: R[0] = (u32)(s16)mr16(s->gbr + imm * 2);  return 1;
+        case 0x6: R[0] = mr32(s->gbr + imm * 4);            return 1;
+        case 0x7: R[0] = ((s->pc + 2) & ~3u) + imm * 4;     return 1; /* MOVA */
+        case 0x8: set_t(s, (R[0] & imm) == 0); return 1;
+        case 0x9: R[0] &= imm; return 1;
+        case 0xA: R[0] ^= imm; return 1;
+        case 0xB: R[0] |= imm; return 1;
+        case 0xC: set_t(s, (mr8(s->gbr + R[0]) & imm) == 0); return 3;
+        case 0xD: { u32 a = s->gbr + R[0]; mw8(a, mr8(a) & imm); return 3; }
+        case 0xE: { u32 a = s->gbr + R[0]; mw8(a, mr8(a) ^ imm); return 3; }
+        case 0xF: { u32 a = s->gbr + R[0]; mw8(a, mr8(a) | imm); return 3; }
+        }
+        return 0;
+    }
+
+    case 0xD: /* MOV.L @(disp,PC),Rn */
+        R[n] = mr32(((s->pc + 2) & ~3u) + (op & 0xFF) * 4);
+        return 1;
+
+    case 0xE: /* MOV #imm,Rn */
+        R[n] = (u32)(s8)op;
+        return 1;
+    }
+    return 0;
+}
+
+/* ------------------------------------------------------------------------
+ * Public interface
+ * ---------------------------------------------------------------------- */
+
+void sh2_init(sh2_t *s, const sh2_bus_t *bus, bool is_slave)
+{
+    memset(s, 0, sizeof(*s));
+    s->bus = *bus;
+    s->is_slave = is_slave;
+}
+
+void sh2_reset(sh2_t *s)
+{
+    memset(s->r, 0, sizeof(s->r));
+    memset(s->io, 0, sizeof(s->io));
+    s->gbr = s->vbr = s->mach = s->macl = s->pr = 0;
+    s->sr = 0xF0;
+    s->sleeping = false;
+    s->nmi_pending = false;
+    s->irl_level = s->irl_vector = 0;
+    s->dvsr = s->dvdnt = s->dvcr = s->vcrdiv = s->dvdnth = s->dvdntl = 0;
+    s->frc = 0; s->ficr = 0; s->frt_acc = 0;
+    s->ocra = s->ocrb = 0xFFFF;
+    s->io[IO_TIER] = 0x01;
+    s->io[IO_TOCR] = 0xE0;
+    s->io[IO_BCR1 + 2] = (u8)(0x03 | (s->is_slave ? 0x80 : 0));
+    s->io[IO_BCR1 + 3] = 0xF0;
+
+    s->pc = mr32(0);
+    s->r[15] = mr32(4);
+}
+
+int sh2_step(sh2_t *s)
+{
+    int cyc = check_interrupts(s);
+
+    if (cyc == 0) {
+        if (s->sleeping) {
+            cyc = 1;
+        } else {
+            u16 op = (u16)mr16(s->pc);
+            s->pc += 2;
+            cyc = exec(s, op);
+            if (cyc == 0) { /* general illegal instruction */
+                exception(s, 4, s->pc - 2);
+                cyc = 8;
+            }
+        }
+    }
+    frt_tick(s, (unsigned)cyc);
+    s->cycles += (u64)cyc;
+    return cyc;
+}

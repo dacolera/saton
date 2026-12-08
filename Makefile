@@ -1,0 +1,26 @@
+CC      ?= gcc
+CFLAGS  ?= -O2 -g
+CFLAGS  += -std=c11 -Wall -Wextra -Wpedantic -Isrc
+
+CORE := src/sh2.c src/sh2_dasm.c src/saturn.c
+CORE_OBJ := $(CORE:%.c=build/%.o)
+
+all: build/saton
+
+build/%.o: %.c $(wildcard src/*.h)
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS) -c $< -o $@
+
+build/saton: $(CORE_OBJ) build/src/main.o
+	$(CC) $(CFLAGS) $^ -o $@
+
+build/test_sh2: $(CORE_OBJ) build/tests/test_sh2.o
+	$(CC) $(CFLAGS) $^ -o $@
+
+test: build/test_sh2
+	./build/test_sh2
+
+clean:
+	rm -rf build
+
+.PHONY: all test clean

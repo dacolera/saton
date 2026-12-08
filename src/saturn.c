@@ -1,0 +1,142 @@
+/* Sega Saturn machine: memory map and CPU wiring. */
+#include "saturn.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+/* Finds the backing storage for a 27-bit bus address.
+ *
+ *   0000000-00FFFFF  BIOS ROM (512K)
+ *   0100000-017FFFF  SMPC
+ *   0180000-01FFFFF  backup RAM
+ *   0200000-02FFFFF  low work RAM (1M)
+ *   1000000-1FFFFFF  MINIT / SINIT (write only, handled apart)
+ *   5A00000-5AFFFFF  sound RAM        5B00000-5BFFFFF  SCSP registers
+ *   5C00000-5C7FFFF  VDP1 VRAM        5C80000-5CFFFFF  VDP1 framebuffer
+ *   5D00000-5D7FFFF  VDP1 registers
+ *   5E00000-5EFFFFF  VDP2 VRAM        5F00000-5F7FFFF  VDP2 colour RAM
+ *   5F80000-5FBFFFF  VDP2 registers   5FE0000-5FEFFFF  SCU registers
+ *   6000000-7FFFFFF  high work RAM (1M, mirrored)
+ *
+ * A-bus (cartridge, CD block) is not mapped yet. */
+static u8 *region(saturn_t *sat, u32 addr, u32 *mask, bool *read_only)
+{
+    *read_only = false;
+    if (addr >= 0x06000000) { *mask = SAT_WRAM_SIZE - 1; return sat->wram_hi; }
+    if (addr <  0x00100000) { *mask = SAT_BIOS_SIZE - 1; *read_only = true; return sat->bios; }
+    if (addr <  0x00180000) { *mask = 0x7F;    return sat->smpc_reg; }
+    if (addr <  0x00200000) { *mask = 0xFFFF;  return sat->backup; }
+    if (addr <  0x00300000) { *mask = SAT_WRAM_SIZE - 1; return sat->wram_lo; }
+    if (addr <  0x05A00000) return NULL;
+    if (addr <  0x05B00000) { *mask = 0x7FFFF; return sat->sound_ram; }
+    if (addr <  0x05C00000) { *mask = 0xFFF;   return sat->scsp_reg; }
+    if (addr <  0x05C80000) { *mask = 0x7FFFF; return sat->vdp1_vram; }
+    if (addr <  0x05D00000) { *mask = 0x3FFFF; return sat->vdp1_fb; }
+    if (addr <  0x05D80000) { *mask = 0x1F;    return sat->vdp1_reg; }
+    if (addr <  0x05E00000) return NULL;
+    if (addr <  0x05F00000) { *mask = 0x7FFFF; return sat->vdp2_vram; }
+    if (addr <  0x05F80000) { *mask = 0xFFF;   return sat->vdp2_cram; }
+    if (addr <  0x05FC0000) { *mask = 0x1FF;   return sat->vdp2_reg; }
+    if (addr >= 0x05FE0000 && addr < 0x05FF0000) { *mask = 0xFF; return sat->scu_reg; }
+    return NULL;
+}
+
+static void unmapped(saturn_t *sat, const char *what, u32 addr, unsigned size)
+{
+    sat->unmapped_count++;
+    if (sat->verbose && sat->unmapped_count <= 64)
+        fprintf(stderr, "[bus] unmapped %s%u at %08X (master pc=%08X)\n",
+                what, size * 8, (unsigned)addr, (unsigned)sat->master.pc);
+}
+
+u32 saturn_read(saturn_t *sat, u32 addr, unsigned size)
+{
+    u32 mask;
+    bool ro;
+    addr &= 0x07FFFFFF & ~(u32)(size - 1);
+
+    u8 *p = region(sat, addr, &mask, &ro);
+    if (!p) {
+        unmapped(sat, "read", addr, size);
+        return 0xFFFFFFFFu >> (32 - size * 8);
+    }
+    return be_read(p + (addr & mask), size);
+}
+
+void saturn_write(saturn_t *sat, u32 addr, u32 value, unsigned size)
+{
+    u32 mask;
+    bool ro;
+    addr &= 0x07FFFFFF & ~(u32)(size - 1);
+
+    /* MINIT / SINIT: each CPU pokes the other one's FRT input capture pin */
+    if (addr >= 0x01000000 && addr < 0x02000000) {
+        sh2_frt_input_capture(addr < 0x01800000 ? &sat->slave : &sat->master);
+        return;
+    }
+
+    u8 *p = region(sat, addr, &mask, &ro);
+    if (!p) {
+        unmapped(sat, "write", addr, size);
+        return;
+    }
+    if (!ro)
+        be_write(p + (addr & mask), value, size);
+}
+
+static u32 bus_read(void *ctx, u32 addr, unsigned size)
+{
+    return saturn_read(ctx, addr, size);
+}
+
+static void bus_write(void *ctx, u32 addr, u32 value, unsigned size)
+{
+    saturn_write(ctx, addr, value, size);
+}
+
+saturn_t *saturn_create(void)
+{
+    saturn_t *sat = calloc(1, sizeof(*sat));
+    if (!sat)
+        return NULL;
+
+    sh2_bus_t bus = { sat, bus_read, bus_write, NULL };
+    sh2_init(&sat->master, &bus, false);
+    sh2_init(&sat->slave, &bus, true);
+    return sat;
+}
+
+void saturn_destroy(saturn_t *sat)
+{
+    free(sat);
+}
+
+bool saturn_load_bios(saturn_t *sat, const char *path)
+{
+    FILE *f = fopen(path, "rb");
+    if (!f)
+        return false;
+    size_t got = fread(sat->bios, 1, SAT_BIOS_SIZE, f);
+    fclose(f);
+    return got == SAT_BIOS_SIZE;
+}
+
+void saturn_reset(saturn_t *sat)
+{
+    sat->slave_on = false; /* the slave stays off until SMPC turns it on */
+    sat->slave_debt = 0;
+    sh2_reset(&sat->master);
+    sh2_reset(&sat->slave);
+}
+
+int saturn_step(saturn_t *sat)
+{
+    int cyc = sh2_step(&sat->master);
+    if (sat->slave_on) {
+        sat->slave_debt += cyc;
+        while (sat->slave_debt > 0)
+            sat->slave_debt -= sh2_step(&sat->slave);
+    }
+    return cyc;
+}
