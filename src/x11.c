@@ -309,7 +309,7 @@ static bool x_connect(window_t *w, char *err, size_t errcap)
 
 /* ---- public interface ------------------------------------------------------------ */
 
-window_t *window_open(const char *title, int width, int height, char *err, size_t errcap)
+window_t *window_open(const char *title, int width, int height, bool fullscreen, char *err, size_t errcap)
 {
     window_t *w = calloc(1, sizeof *w);
     u8 req[64];
@@ -369,6 +369,22 @@ window_t *window_open(const char *title, int width, int height, char *err, size_
     put32(req + 24, w->wm_delete);
     send_all(w, req, 28);
 
+    /* full screen: a hint the window manager reads when the window is mapped */
+    if (fullscreen) {
+        u32 state = intern_atom(w, "_NET_WM_STATE");
+        u32 full = intern_atom(w, "_NET_WM_STATE_FULLSCREEN");
+        memset(req, 0, sizeof req);
+        req[0] = OP_CHANGE_PROPERTY;
+        put16(req + 2, 7);
+        put32(req + 4, w->win);
+        put32(req + 8, state);
+        put32(req + 12, ATOM_ATOM);
+        req[16] = 32;
+        put32(req + 20, 1);
+        put32(req + 24, full);
+        send_all(w, req, 28);
+    }
+
     memset(req, 0, sizeof req);
     req[0] = OP_CREATE_GC;
     put16(req + 2, 4);
@@ -424,9 +440,20 @@ bool window_poll(window_t *w, u16 *pad)
 
 void window_present(window_t *w, const u32 *fb, int stride, int width, int height)
 {
-    int ww = w->width, wh = w->height;
+    int ww = w->width, wh = w->height, ox = 0, oy = 0;
 
     if (w->quit || width <= 0 || height <= 0 || ww <= 0 || wh <= 0)
+        return;
+    /* the picture keeps the 4:3 shape of a television, centred; the rest
+     * of the window stays with its black background */
+    if (ww * 3 > wh * 4) {
+        ox = (ww - wh * 4 / 3) / 2;
+        ww = wh * 4 / 3;
+    } else {
+        oy = (wh - ww * 3 / 4) / 2;
+        wh = ww * 3 / 4;
+    }
+    if (ww <= 0 || wh <= 0)
         return;
     if (ww * wh > w->scaled_cap) {
         free(w->scaled);
@@ -437,11 +464,19 @@ void window_present(window_t *w, const u32 *fb, int stride, int width, int heigh
     }
 
     /* nearest neighbour scaling to the window size */
-    for (int y = 0; y < wh; y++) {
-        const u32 *src = fb + (size_t)(y * height / wh) * (size_t)stride;
+    for (int y = 0, last = -1; y < wh; y++) {
+        int sy = y * height / wh;
+        const u32 *src = fb + (size_t)sy * (size_t)stride;
         u32 *dst = w->scaled + (size_t)y * (size_t)ww;
-        for (int x = 0; x < ww; x++)
-            dst[x] = src[x * width / ww];
+        if (sy == last) { /* same source line as the row above */
+            memcpy(dst, dst - ww, (size_t)ww * 4);
+            continue;
+        }
+        last = sy;
+        /* 16.16 steps instead of a division for every pixel */
+        u32 step = (u32)(((u64)width << 16) / (u32)ww), pos = 0;
+        for (int x = 0; x < ww; x++, pos += step)
+            dst[x] = src[pos >> 16];
     }
 
     /* PutImage in strips that fit the server's request size limit */
@@ -458,7 +493,8 @@ void window_present(window_t *w, const u32 *fb, int stride, int width, int heigh
         put32(req + 8, w->gc);
         put16(req + 12, (u32)ww);
         put16(req + 14, (u32)rows);
-        put16(req + 18, (u32)y);
+        put16(req + 16, (u32)ox);
+        put16(req + 18, (u32)(oy + y));
         req[21] = 24; /* depth */
         send_all(w, req, 24);
         send_all(w, w->scaled + (size_t)y * (size_t)ww, (size_t)ww * (size_t)rows * 4);
