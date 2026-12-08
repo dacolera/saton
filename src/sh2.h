@@ -13,11 +13,13 @@
 
 /* External bus seen by the CPU. Addresses arrive already reduced to 27 bits
  * and aligned to the access size (1, 2 or 4 bytes). */
+struct sh2;
+
 typedef struct sh2_bus {
     void *ctx;
     u32  (*read)(void *ctx, u32 addr, unsigned size);
     void (*write)(void *ctx, u32 addr, u32 value, unsigned size);
-    void (*irq_ack)(void *ctx, unsigned level); /* optional */
+    void (*irq_ack)(void *ctx, struct sh2 *cpu, unsigned level); /* optional */
 } sh2_bus_t;
 
 typedef struct sh2 {

@@ -1,0 +1,307 @@
+/* VDP2 rendering: normal scroll screens NBG0-NBG3, one scanline at a time.
+ *
+ * Done: cell and bitmap formats, 16 / 256 / 2048 colours and RGB, 1x1 and
+ * 2x2 characters, one and two word pattern names, plane sizes, scroll,
+ * zoom (NBG0/1), colour RAM modes, priorities, back screen, colour offset.
+ * Not yet: rotation screens, sprites, windows, colour calculation, line and
+ * vertical cell scroll, mosaic, special priority, interlace. */
+#include "saturn.h"
+
+enum {
+    R_TVMD = 0x00 / 2, R_RAMCTL = 0x0E / 2, R_BGON = 0x20 / 2, R_CHCTLA = 0x28 / 2,
+    R_CHCTLB = 0x2A / 2, R_BMPNA = 0x2C / 2, R_PNCN0 = 0x30 / 2, R_PLSZ = 0x3A / 2,
+    R_MPOFN = 0x3C / 2, R_MPABN0 = 0x40 / 2, R_SCXIN0 = 0x70 / 2, R_SCXIN1 = 0x80 / 2,
+    R_SCXN2 = 0x90 / 2, R_BKTAU = 0xAC / 2, R_CRAOFA = 0xE4 / 2, R_PRINA = 0xF8 / 2,
+    R_PRINB = 0xFA / 2, R_CLOFEN = 0x110 / 2, R_CLOFSL = 0x112 / 2, R_COAR = 0x114 / 2
+};
+
+typedef struct {
+    bool on, bitmap, opaque;       /* opaque: dot 0 is drawn too */
+    int  prio;
+    int  depth;                    /* 0: 16, 1: 256, 2: 2048, 3: RGB555, 4: RGB888 */
+    int  cell_shift;               /* 3 = 8x8 characters, 4 = 16x16 */
+    int  pn_words;
+    u16  pncn;
+    int  plane_xs, plane_ys;       /* plane size in pages, as shifts */
+    u32  page_bytes;
+    u32  map[4];                   /* VRAM address of planes A-D */
+    u32  cram_off;
+    u32  scx, scy, zmx, zmy;       /* 16.16 fixed point */
+    u32  bm_base, bm_pal;
+    int  bm_ws, bm_hs;             /* bitmap size as shifts */
+    int  ofs[3];                   /* colour offset per channel */
+} layer_t;
+
+#define VRAM_MASK 0x7FFFFu
+
+static inline u32 rgb555(u32 c)
+{
+    return ((c & 0x1F) << 19) | ((c & 0x3E0) << 6) | ((c >> 7) & 0xF8);
+}
+
+static u32 cram_color(saturn_t *sat, u32 idx)
+{
+    switch ((sat->vdp2.reg[R_RAMCTL] >> 12) & 3) {
+    case 0:  return rgb555(be_read(&sat->vdp2_cram[(idx & 0x3FF) * 2], 2));
+    case 1:  return rgb555(be_read(&sat->vdp2_cram[(idx & 0x7FF) * 2], 2));
+    default: {
+        u32 c = be_read(&sat->vdp2_cram[(idx & 0x3FF) * 4], 4);
+        return ((c & 0xFF) << 16) | (c & 0xFF00) | ((c >> 16) & 0xFF);
+    }
+    }
+}
+
+/* Reads dot number index from pixel data starting at base. */
+static bool fetch_dot(saturn_t *sat, const layer_t *L, u32 base, u32 index, u32 pal, u32 *rgb)
+{
+    const u8 *vram = sat->vdp2_vram;
+    u32 dot;
+
+    switch (L->depth) {
+    case 0:
+        dot = vram[(base + (index >> 1)) & VRAM_MASK];
+        dot = (index & 1) ? (dot & 0xF) : (dot >> 4);
+        if (!dot && !L->opaque) return false;
+        *rgb = cram_color(sat, ((pal << 4) | dot) + L->cram_off);
+        return true;
+    case 1:
+        dot = vram[(base + index) & VRAM_MASK];
+        if (!dot && !L->opaque) return false;
+        *rgb = cram_color(sat, (((pal & 0x70) << 4) | dot) + L->cram_off);
+        return true;
+    case 2:
+        dot = be_read(&vram[(base + index * 2) & VRAM_MASK & ~1u], 2) & 0x7FF;
+        if (!dot && !L->opaque) return false;
+        *rgb = cram_color(sat, dot + L->cram_off);
+        return true;
+    case 3:
+        dot = be_read(&vram[(base + index * 2) & VRAM_MASK & ~1u], 2);
+        if (!(dot & 0x8000) && !L->opaque) return false;
+        *rgb = rgb555(dot);
+        return true;
+    default:
+        dot = be_read(&vram[(base + index * 4) & VRAM_MASK & ~3u], 4);
+        if (!(dot & 0x80000000u) && !L->opaque) return false;
+        *rgb = ((dot & 0xFF) << 16) | (dot & 0xFF00) | ((dot >> 16) & 0xFF);
+        return true;
+    }
+}
+
+static bool cell_pixel(saturn_t *sat, const layer_t *L, u32 x, u32 y, u32 *rgb)
+{
+    const u8 *vram = sat->vdp2_vram;
+    const unsigned pxs = 9 + (unsigned)L->plane_xs, pys = 9 + (unsigned)L->plane_ys;
+
+    x &= (2u << pxs) - 1;
+    y &= (2u << pys) - 1;
+    unsigned plane = ((y >> pys) << 1) | (x >> pxs);
+    u32 px = x & ((1u << pxs) - 1), py = y & ((1u << pys) - 1);
+    u32 page = ((py >> 9) << L->plane_xs) + (px >> 9);
+    u32 addr = L->map[plane] + page * L->page_bytes;
+
+    const unsigned cs = (unsigned)L->cell_shift;
+    const u32 cells = 512u >> cs;
+    u32 cx = (px & 511) >> cs, cy = (py & 511) >> cs;
+    u32 ch, pal;
+    bool xflip, yflip;
+
+    if (L->pn_words == 2) {
+        u32 pn = be_read(&vram[(addr + (cy * cells + cx) * 4) & VRAM_MASK], 4);
+        yflip = (pn >> 31) & 1;
+        xflip = (pn >> 30) & 1;
+        pal = (pn >> 16) & 0x7F;
+        ch = pn & 0x7FFF;
+    } else {
+        u32 pn = be_read(&vram[(addr + (cy * cells + cx) * 2) & VRAM_MASK], 2);
+        u32 scn = L->pncn & 0x1F, splt = (L->pncn >> 5) & 7;
+        bool wide = (L->pncn & 0x4000) != 0; /* 12-bit character number, no flip */
+
+        if (L->depth == 0) pal = (pn >> 12) | (splt << 4);
+        else               pal = ((pn >> 12) & 7) << 4;
+        yflip = !wide && (pn & 0x800);
+        xflip = !wide && (pn & 0x400);
+        if (cs == 3) {
+            ch = wide ? ((pn & 0xFFF) | ((scn & 0x1C) << 10))
+                      : ((pn & 0x3FF) | (scn << 10));
+        } else {
+            ch = wide ? (((pn & 0xFFF) << 2) | (scn & 3) | ((scn & 0x10) << 10))
+                      : (((pn & 0x3FF) << 2) | (scn & 3) | ((scn & 0x1C) << 10));
+        }
+    }
+
+    const u32 size = 1u << cs;
+    u32 dx = px & (size - 1), dy = py & (size - 1);
+    if (xflip) dx = size - 1 - dx;
+    if (yflip) dy = size - 1 - dy;
+
+    static const u32 cell_bytes[5] = { 32, 64, 128, 128, 256 };
+    u32 base = ch * 0x20;
+    if (cs == 4) {
+        base += (((dy >> 3) << 1) | (dx >> 3)) * cell_bytes[L->depth];
+        dx &= 7;
+        dy &= 7;
+    }
+    return fetch_dot(sat, L, base, dy * 8 + dx, pal, rgb);
+}
+
+static bool layer_pixel(saturn_t *sat, const layer_t *L, u32 x, u32 y, u32 *rgb)
+{
+    if (L->bitmap) {
+        x &= (1u << L->bm_ws) - 1;
+        y &= (1u << L->bm_hs) - 1;
+        return fetch_dot(sat, L, L->bm_base, (y << L->bm_ws) + x, L->bm_pal, rgb);
+    }
+    return cell_pixel(sat, L, x, y, rgb);
+}
+
+static int sext9(u32 v)
+{
+    return (int)((v & 0x1FF) ^ 0x100) - 0x100;
+}
+
+static void color_offset(const u16 *reg, unsigned bit, int ofs[3])
+{
+    ofs[0] = ofs[1] = ofs[2] = 0;
+    if (!((reg[R_CLOFEN] >> bit) & 1))
+        return;
+    const u16 *src = &reg[R_COAR + (((reg[R_CLOFSL] >> bit) & 1) ? 3 : 0)];
+    for (int i = 0; i < 3; i++)
+        ofs[i] = sext9(src[i]);
+}
+
+static inline u32 apply_offset(u32 rgb, const int ofs[3])
+{
+    int r = (int)(rgb >> 16) + ofs[0], g = (int)((rgb >> 8) & 0xFF) + ofs[1], b = (int)(rgb & 0xFF) + ofs[2];
+    r = r < 0 ? 0 : r > 255 ? 255 : r;
+    g = g < 0 ? 0 : g > 255 ? 255 : g;
+    b = b < 0 ? 0 : b > 255 ? 255 : b;
+    return ((u32)r << 16) | ((u32)g << 8) | (u32)b;
+}
+
+static void setup_layer(saturn_t *sat, int n, layer_t *L)
+{
+    const u16 *reg = sat->vdp2.reg;
+    u16 bgon = reg[R_BGON], cha = reg[R_CHCTLA], chb = reg[R_CHCTLB];
+    unsigned bmsz = 0, plsz;
+
+    L->on = (bgon >> n) & 1;
+    L->opaque = (bgon >> (8 + n)) & 1;
+    L->bitmap = false;
+    L->prio = n < 2 ? (reg[R_PRINA] >> (8 * n)) & 7 : (reg[R_PRINB] >> (8 * (n - 2))) & 7;
+    if (!L->on || !L->prio) {
+        L->on = false;
+        return;
+    }
+
+    switch (n) {
+    case 0:
+        L->cell_shift = (cha & 1) ? 4 : 3;
+        L->bitmap = (cha >> 1) & 1;
+        bmsz = (cha >> 2) & 3;
+        L->depth = (cha >> 4) & 7;
+        break;
+    case 1:
+        L->cell_shift = (cha & 0x100) ? 4 : 3;
+        L->bitmap = (cha >> 9) & 1;
+        bmsz = (cha >> 10) & 3;
+        L->depth = (cha >> 12) & 3;
+        break;
+    case 2:
+        L->cell_shift = (chb & 1) ? 4 : 3;
+        L->depth = (chb >> 1) & 1;
+        break;
+    default:
+        L->cell_shift = (chb & 0x10) ? 4 : 3;
+        L->depth = (chb >> 5) & 1;
+        break;
+    }
+    if (L->depth > 4)
+        L->depth = 4;
+
+    L->pncn = reg[R_PNCN0 + n];
+    L->pn_words = (L->pncn & 0x8000) ? 1 : 2;
+    plsz = (reg[R_PLSZ] >> (2 * n)) & 3;
+    L->plane_xs = plsz & 1;
+    L->plane_ys = (plsz >> 1) & 1;
+    L->page_bytes = (L->cell_shift == 3 ? 0x1000u : 0x400u) * (u32)L->pn_words * 2;
+    L->cram_off = ((reg[R_CRAOFA] >> (4 * n)) & 7u) << 8;
+
+    u32 mapoff = (reg[R_MPOFN] >> (4 * n)) & 7u;
+    u32 mask = ~(u32)((L->plane_xs ? 1 : 0) | (L->plane_ys ? 2 : 0));
+    for (int i = 0; i < 4; i++) {
+        u32 num = (reg[R_MPABN0 + n * 2 + (i >> 1)] >> ((i & 1) * 8)) & 0x3F;
+        L->map[i] = (((mapoff << 6) | num) & mask) * L->page_bytes;
+    }
+
+    if (L->bitmap) {
+        L->bm_ws = (bmsz & 2) ? 10 : 9;
+        L->bm_hs = (bmsz & 1) ? 9 : 8;
+        L->bm_base = mapoff * 0x20000u;
+        L->bm_pal = ((reg[R_BMPNA] >> (8 * n)) & 7u) << 4;
+    }
+
+    if (n < 2) {
+        const u16 *sc = &reg[n ? R_SCXIN1 : R_SCXIN0];
+        L->scx = ((u32)(sc[0] & 0x7FF) << 16) | (sc[1] & 0xFF00);
+        L->scy = ((u32)(sc[2] & 0x7FF) << 16) | (sc[3] & 0xFF00);
+        L->zmx = ((u32)(sc[4] & 7) << 16) | (sc[5] & 0xFF00);
+        L->zmy = ((u32)(sc[6] & 7) << 16) | (sc[7] & 0xFF00);
+    } else {
+        const u16 *sc = &reg[R_SCXN2 + (n - 2) * 2];
+        L->scx = (u32)(sc[0] & 0x7FF) << 16;
+        L->scy = (u32)(sc[1] & 0x7FF) << 16;
+        L->zmx = L->zmy = 0x10000;
+    }
+    color_offset(reg, (unsigned)n, L->ofs);
+}
+
+void vdp2_render_line(saturn_t *sat, int line)
+{
+    vdp2_t *v = &sat->vdp2;
+    const u16 *reg = v->reg;
+    static const int widths[4] = { 320, 352, 640, 704 };
+    int width = widths[reg[R_TVMD] & 3];
+    u32 *out;
+
+    if (line < 0 || line >= VDP2_MAX_H)
+        return;
+    out = &v->fb[line * VDP2_MAX_W];
+    v->fb_w = width;
+
+    if (!(reg[R_TVMD] & 0x8000)) { /* display off */
+        for (int x = 0; x < width; x++)
+            out[x] = 0;
+        return;
+    }
+
+    /* back screen: one colour for the screen or one per line */
+    u32 bk = (((u32)(reg[R_BKTAU] & 7) << 16) | reg[R_BKTAU + 1]) * 2;
+    if (reg[R_BKTAU] & 0x8000)
+        bk += (u32)line * 2;
+    int bofs[3];
+    color_offset(reg, 5, bofs);
+    u32 back = apply_offset(rgb555(be_read(&sat->vdp2_vram[bk & VRAM_MASK & ~1u], 2)), bofs);
+    for (int x = 0; x < width; x++)
+        out[x] = back;
+
+    layer_t layers[4];
+    for (int n = 0; n < 4; n++)
+        setup_layer(sat, n, &layers[n]);
+
+    /* lowest priority first; on a tie NBG0 ends up on top */
+    for (int prio = 1; prio <= 7; prio++) {
+        for (int n = 3; n >= 0; n--) {
+            const layer_t *L = &layers[n];
+            if (!L->on || L->prio != prio)
+                continue;
+            u32 y = (L->scy + (u32)line * L->zmy) >> 16;
+            u32 xf = L->scx;
+            bool has_ofs = L->ofs[0] || L->ofs[1] || L->ofs[2];
+            for (int x = 0; x < width; x++, xf += L->zmx) {
+                u32 rgb;
+                if (layer_pixel(sat, L, xf >> 16, y, &rgb))
+                    out[x] = has_ofs ? apply_offset(rgb, L->ofs) : rgb;
+            }
+        }
+    }
+}

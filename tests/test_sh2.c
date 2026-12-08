@@ -549,6 +549,224 @@ static void test_saturn_bus(void)
     saturn_destroy(sat);
 }
 
+/* Machine with a fake BIOS that just spins at 0x200. */
+static saturn_t *idle_machine(void)
+{
+    saturn_t *sat = saturn_create();
+    if (!sat)
+        return NULL;
+    be_write(&sat->bios[0], 0x00000200, 4);
+    be_write(&sat->bios[4], 0x06002000, 4);
+    be_write(&sat->bios[0x200], HALT, 2);
+    be_write(&sat->bios[0x202], NOP, 2);
+    saturn_reset(sat);
+    return sat;
+}
+
+static void spin(saturn_t *sat, int cycles)
+{
+    while (cycles > 0)
+        cycles -= saturn_step(sat);
+}
+
+static void test_smpc(void)
+{
+    saturn_t *sat = idle_machine();
+    if (!sat) { fails++; puts("FAIL: saturn_create"); return; }
+
+    /* INTBACK asking for the system status */
+    saturn_write(sat, 0x00100063, 1, 1);    /* SF */
+    saturn_write(sat, 0x00100001, 1, 1);    /* IREG0 */
+    saturn_write(sat, 0x00100003, 0, 1);    /* IREG1 */
+    saturn_write(sat, 0x00100005, 0xF0, 1); /* IREG2 */
+    saturn_write(sat, 0x0010001F, 0x10, 1); /* COMREG */
+    CHECK_EQ(saturn_read(sat, 0x00100063, 1), 1);
+    spin(sat, 100);
+    CHECK_EQ(saturn_read(sat, 0x00100063, 1), 1); /* still busy */
+    spin(sat, 5000);
+    CHECK_EQ(saturn_read(sat, 0x00100063, 1), 0);
+    CHECK_EQ(saturn_read(sat, 0x00100061, 1), 0x4F);          /* SR */
+    CHECK_EQ(saturn_read(sat, 0x0010005F, 1), 0x10);          /* OREG31 */
+    CHECK_EQ(saturn_read(sat, 0x00100021, 1) & 0x80, 0x80);   /* OREG0 */
+    CHECK_EQ(saturn_read(sat, 0x00100033, 1), 4);             /* OREG9: region */
+    CHECK_EQ(sat->scu.ist & (1u << SCU_INT_SMPC), 1u << SCU_INT_SMPC);
+
+    /* INTBACK asking for status and then peripheral data */
+    saturn_write(sat, 0x00100001, 1, 1);
+    saturn_write(sat, 0x00100003, 0x08, 1);
+    saturn_write(sat, 0x0010001F, 0x10, 1);
+    spin(sat, 5000);
+    CHECK_EQ(saturn_read(sat, 0x00100061, 1), 0x6F);
+    saturn_write(sat, 0x00100001, 0x80, 1); /* continue */
+    CHECK_EQ(saturn_read(sat, 0x00100063, 1), 1);
+    spin(sat, 5000);
+    CHECK_EQ(saturn_read(sat, 0x00100063, 1), 0);
+    CHECK_EQ(saturn_read(sat, 0x00100061, 1), 0xC0);
+    CHECK_EQ(saturn_read(sat, 0x00100021, 1), 0xF1);
+    CHECK_EQ(saturn_read(sat, 0x00100023, 1), 0x02);
+    CHECK_EQ(saturn_read(sat, 0x00100025, 1), 0xFF);
+    CHECK_EQ(saturn_read(sat, 0x00100029, 1), 0xF0);
+
+    /* slave on / off */
+    CHECK_EQ(sat->slave_on, 0);
+    saturn_write(sat, 0x0010001F, 0x02, 1);
+    spin(sat, 2000);
+    CHECK_EQ(sat->slave_on, 1);
+    CHECK_EQ(sat->slave.pc, 0x200);
+    saturn_write(sat, 0x0010001F, 0x03, 1);
+    spin(sat, 2000);
+    CHECK_EQ(sat->slave_on, 0);
+
+    /* SETSMEM is kept and reported back by INTBACK */
+    saturn_write(sat, 0x00100001, 0xAB, 1);
+    saturn_write(sat, 0x0010001F, 0x17, 1);
+    spin(sat, 2000);
+    saturn_write(sat, 0x00100001, 1, 1);
+    saturn_write(sat, 0x00100003, 0, 1);
+    saturn_write(sat, 0x0010001F, 0x10, 1);
+    spin(sat, 5000);
+    CHECK_EQ(saturn_read(sat, 0x00100039, 1), 0xAB); /* OREG12 */
+
+    /* clock change sends an NMI to the master */
+    be_write(&sat->bios[11 * 4], 0x00000300, 4);
+    be_write(&sat->bios[0x300], HALT, 2);
+    be_write(&sat->bios[0x302], NOP, 2);
+    saturn_write(sat, 0x0010001F, 0x0E, 1);
+    spin(sat, 2000);
+    CHECK_EQ(sat->master.pc, 0x300);
+    CHECK_EQ(sat->vdp2.cycles_per_line, 1820);
+
+    saturn_destroy(sat);
+}
+
+static void test_scu_and_timing(void)
+{
+    saturn_t *sat = idle_machine();
+    if (!sat) { fails++; puts("FAIL: saturn_create"); return; }
+
+    CHECK_EQ(saturn_read(sat, 0x05FE00A0, 4), 0xBFFF);
+    CHECK_EQ(saturn_read(sat, 0x05FE00C8, 4), 4);
+
+    /* line and frame counters */
+    spin(sat, 1708 * 10 + 20);
+    CHECK_EQ(sat->vdp2.line, 10);
+    CHECK_EQ(saturn_read(sat, 0x05F8000A, 2), 10);
+    CHECK_EQ(saturn_read(sat, 0x05F80004, 2) & 8, 8); /* display off reads as VBLANK */
+    saturn_write(sat, 0x05F80000, 0x8000, 2);
+    CHECK_EQ(saturn_read(sat, 0x05F80004, 2) & 8, 0);
+
+    /* VBLANK IN reaches the master once unmasked */
+    be_write(&sat->bios[0x40 * 4], 0x00000400, 4);
+    be_write(&sat->bios[0x400], HALT, 2);
+    be_write(&sat->bios[0x402], NOP, 2);
+    sat->master.sr = 0;
+    spin(sat, 1708 * 220);
+    CHECK_EQ(sat->scu.ist & 1, 1);        /* latched while masked */
+    CHECK_EQ(sat->master.pc, 0x200);
+    CHECK_EQ(saturn_read(sat, 0x05F80004, 2) & 8, 8);
+    saturn_write(sat, 0x05FE00A0, 0xBFFE, 4);
+    spin(sat, 40);
+    CHECK_EQ(sat->master.pc, 0x400);
+    CHECK_EQ((sat->master.sr >> 4) & 0xF, 15);
+    CHECK_EQ(sat->scu.ist & 1, 0);        /* acknowledged */
+
+    spin(sat, 1708 * 40);
+    CHECK_EQ(sat->vdp2.frame, 1);
+    CHECK_EQ(sat->vdp2.line, 7);
+
+    /* direct DMA, work RAM to work RAM */
+    for (u32 i = 0; i < 16; i++)
+        saturn_write(sat, 0x06001000 + i, 0xA0 + i, 1);
+    saturn_write(sat, 0x05FE0000, 0x06001000, 4); /* D0R */
+    saturn_write(sat, 0x05FE0004, 0x06003000, 4); /* D0W */
+    saturn_write(sat, 0x05FE0008, 16, 4);         /* D0C */
+    saturn_write(sat, 0x05FE000C, 0x101, 4);      /* D0AD */
+    saturn_write(sat, 0x05FE0014, 7, 4);          /* D0MD: direct */
+    saturn_write(sat, 0x05FE0010, 0x101, 4);      /* D0EN: enable + go */
+    CHECK_EQ(saturn_read(sat, 0x06003000, 4), 0xA0A1A2A3);
+    CHECK_EQ(saturn_read(sat, 0x0600300C, 4), 0xACADAEAF);
+    CHECK_EQ(saturn_read(sat, 0x06003010, 4), 0);
+    CHECK_EQ(sat->scu.ist & (1u << SCU_INT_DMA0_END), 1u << SCU_INT_DMA0_END);
+
+    /* direct DMA into VDP2 VRAM (B-bus, 16-bit steps) */
+    saturn_write(sat, 0x05FE0020, 0x06001000, 4); /* D1R */
+    saturn_write(sat, 0x05FE0024, 0x05E00100, 4); /* D1W */
+    saturn_write(sat, 0x05FE0028, 8, 4);
+    saturn_write(sat, 0x05FE002C, 0x101, 4);
+    saturn_write(sat, 0x05FE0034, 7, 4);
+    saturn_write(sat, 0x05FE0030, 0x101, 4);
+    CHECK_EQ(be_read(&sat->vdp2_vram[0x100], 4), 0xA0A1A2A3);
+    CHECK_EQ(be_read(&sat->vdp2_vram[0x104], 4), 0xA4A5A6A7);
+    CHECK_EQ(be_read(&sat->vdp2_vram[0x108], 4), 0);
+
+    saturn_destroy(sat);
+}
+
+static void test_vdp2_render(void)
+{
+    saturn_t *sat = idle_machine();
+    if (!sat) { fails++; puts("FAIL: saturn_create"); return; }
+    u32 *fb = sat->vdp2.fb;
+
+    /* display off renders black */
+    fb[0] = 0x123456;
+    vdp2_render_line(sat, 0);
+    CHECK_EQ(fb[0], 0);
+
+    /* back screen colour, table at VRAM 0x2000 */
+    saturn_write(sat, 0x05F80000, 0x8000, 2);     /* TVMD: display on */
+    saturn_write(sat, 0x05F800AE, 0x1000, 2);     /* BKTAL */
+    saturn_write(sat, 0x05E02000, 0x7C00, 2);     /* blue */
+    vdp2_render_line(sat, 0);
+    CHECK_EQ(fb[0], 0x0000F8);
+    CHECK_EQ(sat->vdp2.fb_w, 320);
+
+    /* NBG0 as a 256 colour bitmap */
+    saturn_write(sat, 0x05F80028, 0x0012, 2);     /* CHCTLA: bitmap, 256 colours */
+    saturn_write(sat, 0x05F80020, 0x0001, 2);     /* BGON */
+    saturn_write(sat, 0x05F800F8, 0x0001, 2);     /* PRINA */
+    saturn_write(sat, 0x05F80078, 0x0001, 2);     /* zoom x = 1.0 */
+    saturn_write(sat, 0x05F8007C, 0x0001, 2);     /* zoom y = 1.0 */
+    saturn_write(sat, 0x05F00002, 0x001F, 2);     /* CRAM 1: red */
+    saturn_write(sat, 0x05E00000, 0x01, 1);       /* pixel (0,0) */
+    saturn_write(sat, 0x05E00200 + 5, 0x01, 1);   /* pixel (5,1) */
+    vdp2_render_line(sat, 0);
+    CHECK_EQ(fb[0], 0xF80000);
+    CHECK_EQ(fb[1], 0x0000F8);                    /* dot 0 is transparent */
+    vdp2_render_line(sat, 1);
+    CHECK_EQ(fb[VDP2_MAX_W + 5], 0xF80000);
+    saturn_write(sat, 0x05F80070, 0x0005, 2);     /* scroll x = 5 */
+    vdp2_render_line(sat, 1);
+    CHECK_EQ(fb[VDP2_MAX_W + 0], 0xF80000);
+    saturn_write(sat, 0x05F80070, 0, 2);
+
+    /* colour offset A on NBG0: subtract from red */
+    saturn_write(sat, 0x05F80110, 0x0001, 2);     /* CLOFEN */
+    saturn_write(sat, 0x05F80114, 0x0180, 2);     /* COAR = -128 */
+    vdp2_render_line(sat, 0);
+    CHECK_EQ(fb[0], 0x780000);
+    saturn_write(sat, 0x05F80110, 0, 2);
+
+    /* NBG2 cells: 16 colours, two word pattern names, on top of NBG0 */
+    saturn_write(sat, 0x05F80020, 0x0005, 2);     /* BGON: NBG0 + NBG2 */
+    saturn_write(sat, 0x05F800FA, 0x0002, 2);     /* PRINB: NBG2 priority 2 */
+    saturn_write(sat, 0x05F80048, 0x0202, 2);     /* MPABN2: map 2 = 0x8000 */
+    saturn_write(sat, 0x05F8004A, 0x0202, 2);
+    saturn_write(sat, 0x05E08000, 0x00010010, 4); /* cell 0: palette 1, char 0x10 */
+    saturn_write(sat, 0x05E08004, 0x40010010, 4); /* cell 1: same, x flipped */
+    saturn_write(sat, 0x05E00200, 0x20, 1);       /* char 0x10: dot (0,0) = 2 */
+    saturn_write(sat, 0x05F00024, 0x03E0, 2);     /* CRAM 0x12: green */
+    vdp2_render_line(sat, 0);
+    CHECK_EQ(fb[0], 0x00F800);                    /* NBG2 wins over NBG0 */
+    CHECK_EQ(fb[1], 0x0000F8);
+    CHECK_EQ(fb[15], 0x00F800);                   /* flipped copy */
+    saturn_write(sat, 0x05F800FA, 0x0000, 2);     /* priority 0 hides the layer */
+    vdp2_render_line(sat, 0);
+    CHECK_EQ(fb[0], 0xF80000);
+
+    saturn_destroy(sat);
+}
+
 int main(void)
 {
     test_arith();
@@ -562,6 +780,9 @@ int main(void)
     test_onchip();
     test_dasm();
     test_saturn_bus();
+    test_smpc();
+    test_scu_and_timing();
+    test_vdp2_render();
 
     printf("%d checks, %d failures\n", checks, fails);
     return fails ? 1 : 0;

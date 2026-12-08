@@ -8,19 +8,24 @@ Regra do projeto: nenhuma dependência de terceiros. Só o compilador C, a libc 
 
 ## Estado atual
 
+A BIOS original já inicializa e mostra a tela do logo do console.
+
 | Componente | Situação |
 |---|---|
 | SH-2 (SH7604), interpretador | Conjunto de instruções completo, delay slots, exceções, interrupções, SLEEP |
-| DIVU (divisor interno) | 32/32 e 64/32, flag e interrupção de overflow |
-| FRT (timer interno) | Contador, OVF, OCFA/OCFB, input capture, interrupções |
+| DIVU e FRT (internos do SH-2) | Divisão 32/32 e 64/32, timer, input capture, interrupções |
 | Barramento do Saturn | BIOS, work RAM baixa e alta, backup RAM, VRAMs, espelhos |
+| SMPC | Comandos de sistema, INTBACK (status, relógio, um controle digital), liga e desliga do SH-2 escravo, troca de clock |
+| SCU | Controlador de interrupções, DMA direto, timer 0 |
+| VDP2 | Temporização de vídeo NTSC, planos NBG0 a NBG3 (células e bitmap), color RAM, prioridades, back screen, color offset |
 | Disassembler SH-2 | Completo, usado pelo `--trace` e pelo `--dasm` |
-| SMPC, SCU, VDP1, VDP2, SCSP | Só armazenamento de registradores (stub) |
-| CD block, cartucho, SH-2 escravo ligado, vídeo, áudio, controle | Ainda não |
+| VDP1, SCSP | Só armazenamento de registradores (stub) |
+| CD block, cartucho, janela, áudio, entrada de controle | Ainda não |
 
-Simplificações conhecidas no SH-2: contagem de ciclos aproximada, sem emulação de
-cache, sem exceção de erro de endereço, conteúdo de DVDNTH após overflow do DIVU
-não modelado, DMAC/WDT/SCI internos ausentes.
+Simplificações conhecidas: contagem de ciclos aproximada, sem emulação de cache,
+sem exceção de erro de endereço, DMAC/WDT/SCI internos ausentes, DMA indireto e
+DSP da SCU ausentes. No VDP2 faltam planos de rotação, sprites, janelas, color
+calculation, line scroll, mosaico e entrelaçado.
 
 ## Uso
 
@@ -28,14 +33,14 @@ não modelado, DMAC/WDT/SCI internos ausentes.
 make            # gera build/saton
 make test       # roda a suíte de testes
 
+build/saton --bios bios.bin --frames 300 --ppm quadro.ppm
 build/saton --bios bios.bin --steps 5000000 --trace --verbose
 build/saton --bin programa.bin@06004000
 build/saton --dasm programa.bin 06004000
 ```
 
 A BIOS não acompanha o projeto: é preciso extrair a do seu próprio console
-(imagem de 512 KB). Com os chips ainda em stub, a BIOS trava cedo esperando o
-SMPC; o `--trace` mostra exatamente onde.
+(imagem de 512 KB). O `--ppm` grava o último quadro completo em formato PPM.
 
 ## Estrutura
 
@@ -44,17 +49,21 @@ src/types.h      tipos e leitura/escrita big-endian
 src/sh2.c        CPU SH-2 e periféricos internos
 src/sh2_dasm.c   disassembler
 src/saturn.c     mapa de memória e ligação das duas CPUs
+src/smpc.c       SMPC
+src/scu.c        SCU
+src/vdp2.c       registradores e temporização do VDP2
+src/vdp2_render.c  renderização do VDP2
 src/main.c       linha de comando
 tests/           testes do núcleo
 ```
 
 ## Próximos passos
 
-1. SMPC (comandos de reset, relógio, liga/desliga do SH-2 escravo, região) para a BIOS avançar.
-2. SCU: controlador de interrupções, timers e DMA.
-3. Temporização de vídeo (VBLANK/HBLANK) e VDP2 em modo bitmap e tiles, com saída em arquivo PPM.
-4. Janela própria falando o protocolo X11 direto pelo socket, sem Xlib.
-5. VDP1 (sprites e polígonos), depois CD block e leitura de imagem de disco, depois SCSP e 68000.
+1. VDP1 (sprites e polígonos) e a camada de sprites no VDP2.
+2. CD block e leitura de imagem de disco (ISO e CUE/BIN), para a BIOS carregar um jogo.
+3. Janela própria falando o protocolo X11 direto pelo socket, sem Xlib, com entrada de controle.
+4. Restante do VDP2 (rotação, janelas, color calculation) e da SCU (DSP, DMA indireto).
+5. SCSP e 68000 para o áudio.
 
 ## Licença e créditos
 

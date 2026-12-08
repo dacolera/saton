@@ -25,7 +25,7 @@ static u8 *region(saturn_t *sat, u32 addr, u32 *mask, bool *read_only)
     *read_only = false;
     if (addr >= 0x06000000) { *mask = SAT_WRAM_SIZE - 1; return sat->wram_hi; }
     if (addr <  0x00100000) { *mask = SAT_BIOS_SIZE - 1; *read_only = true; return sat->bios; }
-    if (addr <  0x00180000) { *mask = 0x7F;    return sat->smpc_reg; }
+    if (addr <  0x00180000) return NULL; /* SMPC, handled apart */
     if (addr <  0x00200000) { *mask = 0xFFFF;  return sat->backup; }
     if (addr <  0x00300000) { *mask = SAT_WRAM_SIZE - 1; return sat->wram_lo; }
     if (addr <  0x05A00000) return NULL;
@@ -37,9 +37,7 @@ static u8 *region(saturn_t *sat, u32 addr, u32 *mask, bool *read_only)
     if (addr <  0x05E00000) return NULL;
     if (addr <  0x05F00000) { *mask = 0x7FFFF; return sat->vdp2_vram; }
     if (addr <  0x05F80000) { *mask = 0xFFF;   return sat->vdp2_cram; }
-    if (addr <  0x05FC0000) { *mask = 0x1FF;   return sat->vdp2_reg; }
-    if (addr >= 0x05FE0000 && addr < 0x05FF0000) { *mask = 0xFF; return sat->scu_reg; }
-    return NULL;
+    return NULL; /* VDP2 and SCU registers are handled apart */
 }
 
 static void unmapped(saturn_t *sat, const char *what, u32 addr, unsigned size)
@@ -55,6 +53,13 @@ u32 saturn_read(saturn_t *sat, u32 addr, unsigned size)
     u32 mask;
     bool ro;
     addr &= 0x07FFFFFF & ~(u32)(size - 1);
+
+    if (addr >= 0x00100000 && addr < 0x00180000)
+        return smpc_read(sat, addr);
+    if (addr >= 0x05F80000 && addr < 0x05FC0000)
+        return vdp2_reg_read(sat, addr, size);
+    if (addr >= 0x05FE0000 && addr < 0x05FF0000)
+        return scu_read(sat, addr, size);
 
     u8 *p = region(sat, addr, &mask, &ro);
     if (!p) {
@@ -73,6 +78,18 @@ void saturn_write(saturn_t *sat, u32 addr, u32 value, unsigned size)
     /* MINIT / SINIT: each CPU pokes the other one's FRT input capture pin */
     if (addr >= 0x01000000 && addr < 0x02000000) {
         sh2_frt_input_capture(addr < 0x01800000 ? &sat->slave : &sat->master);
+        return;
+    }
+    if (addr >= 0x00100000 && addr < 0x00180000) {
+        smpc_write(sat, addr, (u8)value);
+        return;
+    }
+    if (addr >= 0x05F80000 && addr < 0x05FC0000) {
+        vdp2_reg_write(sat, addr, value, size);
+        return;
+    }
+    if (addr >= 0x05FE0000 && addr < 0x05FF0000) {
+        scu_write(sat, addr, value, size);
         return;
     }
 
@@ -95,13 +112,19 @@ static void bus_write(void *ctx, u32 addr, u32 value, unsigned size)
     saturn_write(ctx, addr, value, size);
 }
 
+static void bus_irq_ack(void *ctx, sh2_t *cpu, unsigned level)
+{
+    (void)level;
+    scu_irq_ack(ctx, cpu);
+}
+
 saturn_t *saturn_create(void)
 {
     saturn_t *sat = calloc(1, sizeof(*sat));
     if (!sat)
         return NULL;
 
-    sh2_bus_t bus = { sat, bus_read, bus_write, NULL };
+    sh2_bus_t bus = { sat, bus_read, bus_write, bus_irq_ack };
     sh2_init(&sat->master, &bus, false);
     sh2_init(&sat->slave, &bus, true);
     return sat;
@@ -128,6 +151,9 @@ void saturn_reset(saturn_t *sat)
     sat->slave_debt = 0;
     sh2_reset(&sat->master);
     sh2_reset(&sat->slave);
+    smpc_reset(sat);
+    scu_reset(sat);
+    vdp2_reset(sat);
 }
 
 int saturn_step(saturn_t *sat)
@@ -138,5 +164,7 @@ int saturn_step(saturn_t *sat)
         while (sat->slave_debt > 0)
             sat->slave_debt -= sh2_step(&sat->slave);
     }
+    smpc_tick(sat, cyc);
+    vdp2_tick(sat, cyc);
     return cyc;
 }
