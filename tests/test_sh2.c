@@ -1009,6 +1009,110 @@ static void test_vdp2_interlace(void)
     saturn_destroy(sat);
 }
 
+/* Colour calculation: a screen mixed with the one under it. */
+static void test_vdp2_colour_calculation(void)
+{
+    saturn_t *sat = idle_machine();
+    if (!sat) { fails++; puts("FAIL: saturn_create"); return; }
+    const u32 *fb = sat->vdp2.fb;
+
+    saturn_write(sat, 0x05F80000, 0x8000, 2);     /* display on */
+    saturn_write(sat, 0x05F800AE, 0x1000, 2);     /* back screen colour at 0x2000 */
+    saturn_write(sat, 0x05E02000, 0x7C00, 2);     /* blue */
+    saturn_write(sat, 0x05F80028, 0x0012, 2);     /* NBG0: bitmap, 256 colours */
+    saturn_write(sat, 0x05F80020, 0x0001, 2);
+    saturn_write(sat, 0x05F800F8, 0x0001, 2);
+    saturn_write(sat, 0x05F80078, 0x0001, 2);
+    saturn_write(sat, 0x05F8007C, 0x0001, 2);
+    saturn_write(sat, 0x05F00002, 0x001F, 2);     /* colour 1: red */
+    saturn_write(sat, 0x05E00000 + 3 * 512, 0x01, 1);  /* dot (0,3) */
+
+    vdp2_render_line(sat, 3);
+    CHECK_EQ(fb[3 * VDP2_MAX_W], 0xF80000);       /* off: the top screen alone */
+
+    saturn_write(sat, 0x05F800EC, 0x0101, 2);     /* NBG0, by addition */
+    vdp2_render_line(sat, 3);
+    CHECK_EQ(fb[3 * VDP2_MAX_W], 0xF800F8);
+    CHECK_EQ(fb[3 * VDP2_MAX_W + 1], 0x0000F8);   /* nothing over the back screen there */
+
+    saturn_write(sat, 0x05F800EC, 0x0001, 2);     /* NBG0, by ratio */
+    saturn_write(sat, 0x05F80108, 0x000F, 2);     /* 16 parts of each in 32 */
+    vdp2_render_line(sat, 3);
+    CHECK_EQ(fb[3 * VDP2_MAX_W], 0x7C007C);
+    saturn_write(sat, 0x05F80108, 0x0000, 2);     /* 31 parts of the top one */
+    vdp2_render_line(sat, 3);
+    CHECK_EQ(fb[3 * VDP2_MAX_W], 0xF00007);
+
+    saturn_write(sat, 0x05F800EC, 0x0201, 2);     /* ratio taken from the screen below */
+    saturn_write(sat, 0x05F8010E, 0x0F00, 2);     /* back screen: 16 parts in 32 */
+    vdp2_render_line(sat, 3);
+    CHECK_EQ(fb[3 * VDP2_MAX_W], 0x7C007C);
+
+    saturn_destroy(sat);
+}
+
+/* FLAC frames built bit by bit. */
+static u8  flac_buf[64];
+static int flac_bits;
+
+static void flac_put(u32 value, int n)
+{
+    for (int i = n - 1; i >= 0; i--, flac_bits++)
+        if ((value >> i) & 1)
+            flac_buf[flac_bits >> 3] |= (u8)(0x80 >> (flac_bits & 7));
+}
+
+static void flac_header(unsigned channels)
+{
+    flac_put(0x7FFC, 15); flac_put(0, 1);         /* sync, fixed block size */
+    flac_put(6, 4); flac_put(0, 4);               /* block size in 8 bits, rate elsewhere */
+    flac_put(channels, 4); flac_put(4, 3); flac_put(0, 1);  /* 16 bit samples */
+    flac_put(0, 8);                               /* frame number */
+    flac_put(3, 8);                               /* 4 samples */
+    flac_put(0, 8);                               /* header CRC, not checked */
+}
+
+static void test_flac(void)
+{
+    s16 out[16];
+    size_t used = 0;
+
+    memset(flac_buf, 0, sizeof flac_buf);
+    flac_bits = 0;
+
+    /* frame 1: two independent channels */
+    flac_header(1);
+    flac_put(0, 1); flac_put(1, 6); flac_put(0, 1);        /* verbatim */
+    flac_put(1, 16); flac_put(0xFFFE, 16); flac_put(300, 16); flac_put(0x8000, 16);
+    flac_put(0, 1); flac_put(9, 6); flac_put(0, 1);        /* fixed predictor, order 1 */
+    flac_put(100, 16);                                     /* warm-up sample */
+    flac_put(0, 2); flac_put(0, 4); flac_put(2, 4);        /* Rice, one partition, parameter 2 */
+    flac_put(1, 1); flac_put(2, 2);                        /* +1 */
+    flac_put(1, 1); flac_put(1, 2);                        /* -1 */
+    flac_put(1, 3); flac_put(2, 2);                        /* +5 */
+    flac_bits = (flac_bits + 7) & ~7;
+    flac_put(0, 16);                                       /* frame CRC, not checked */
+
+    /* frame 2: middle and difference, both constant */
+    flac_header(10);
+    flac_put(0, 1); flac_put(0, 6); flac_put(0, 1); flac_put(5, 16);
+    flac_put(0, 1); flac_put(0, 6); flac_put(0, 1); flac_put(3, 17);
+    flac_bits = (flac_bits + 7) & ~7;
+    flac_put(0, 16);
+
+    CHECK_EQ(flac_decode_frames(flac_buf, (size_t)flac_bits / 8, out, 8, &used), true);
+    CHECK_EQ(used, (size_t)flac_bits / 8);
+    CHECK_EQ(out[0], 1);      CHECK_EQ(out[1], 100);
+    CHECK_EQ(out[2], -2);     CHECK_EQ(out[3], 101);
+    CHECK_EQ(out[4], 300);    CHECK_EQ(out[5], 100);
+    CHECK_EQ(out[6], -32768); CHECK_EQ(out[7], 105);
+    CHECK_EQ(out[8], 7);      CHECK_EQ(out[9], 4);
+    CHECK_EQ(out[14], 7);     CHECK_EQ(out[15], 4);
+
+    /* a stream cut short is refused */
+    CHECK_EQ(flac_decode_frames(flac_buf, 10, out, 8, &used), false);
+}
+
 /* VDP1 in high resolution: a 1024 x 256 frame buffer with one byte per
  * pixel, read by the VDP2 without doubling. */
 static void test_vdp1_hires(void)
@@ -1390,6 +1494,8 @@ int main(void)
     test_vdp1_manual();
     test_vdp1_hires();
     test_vdp2_interlace();
+    test_vdp2_colour_calculation();
+    test_flac();
     test_codecs();
     test_dmac();
     test_scu_dsp();

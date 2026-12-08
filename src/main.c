@@ -131,7 +131,7 @@ static int do_disc_info(const char *path, bool verify)
         if (bad < 0) {
             printf("verify: only CHD images carry checksums\n");
         } else {
-            printf("verify: %u hunks, %ld bad, %u skipped (audio codec not decoded yet)\n",
+            printf("verify: %u hunks, %ld bad, %u skipped (codec not known)\n",
                    (unsigned)hunks, bad, (unsigned)unsupported);
             rc = bad ? 1 : 0;
         }

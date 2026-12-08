@@ -5,9 +5,13 @@
  * zoom (NBG0/1), colour RAM modes, priorities, back screen, colour offset.
  * The sprite layer comes from the VDP1 frame buffer on display.
  * Line scroll, vertical cell scroll, rectangular windows and double
- * density interlace are also done.
- * Not yet: rotation screens, sprite and line windows, colour calculation,
- * sprite shadows, mosaic, special priority. */
+ * density interlace are also done. Colour calculation between the top
+ * screen and the one under it is done for whole screens and for sprites,
+ * by ratio or by addition.
+ * Not yet: rotation screens, sprite and line windows, sprite shadows,
+ * mosaic, special priority, and in colour calculation the per character
+ * and per dot modes, the line colour screen, the extended (three screen)
+ * mode, the gradation and the colour calculation window. */
 #include "saturn.h"
 
 enum {
@@ -16,6 +20,7 @@ enum {
     R_MPOFN = 0x3C / 2, R_MPABN0 = 0x40 / 2, R_SCXIN0 = 0x70 / 2, R_SCXIN1 = 0x80 / 2,
     R_SCXN2 = 0x90 / 2, R_SCRCTL = 0x9A / 2, R_VCSTAU = 0x9C / 2, R_LSTA0U = 0xA0 / 2,
     R_BKTAU = 0xAC / 2, R_WPSX0 = 0xC0 / 2, R_WCTLA = 0xD0 / 2, R_SPCTL = 0xE0 / 2, R_CRAOFA = 0xE4 / 2,
+    R_CCCTL = 0xEC / 2, R_SFCCMD = 0xEE / 2, R_CCRSA = 0x100 / 2, R_CCRNA = 0x108 / 2, R_CCRLB = 0x10E / 2,
     R_CRAOFB = 0xE6 / 2, R_PRISA = 0xF0 / 2, R_PRINA = 0xF8 / 2,
     R_PRINB = 0xFA / 2, R_CLOFEN = 0x110 / 2, R_CLOFSL = 0x112 / 2, R_COAR = 0x114 / 2
 };
@@ -294,10 +299,41 @@ static bool window_line(const u16 *reg, unsigned ctl, int line, int width, u8 *h
     return true;
 }
 
-/* Decodes one line of the VDP1 frame buffer into colours and priorities
- * (priority 0 = nothing to show). */
-static void sprite_line(saturn_t *sat, int line, int width, u32 *rgb, u8 *prio)
+/* Colour calculation of a top pixel with the one under it. By ratio the
+ * top takes 31 - ratio parts in 32 and the other one the rest; by addition
+ * the two are summed as they are and each channel stops at its maximum. */
+static inline u32 blend(u32 top, u32 under, unsigned ratio, bool add)
 {
+    if (add) {
+        u32 rb = (top & 0xFF00FF) + (under & 0xFF00FF);
+        u32 g = (top & 0x00FF00) + (under & 0x00FF00);
+        if (rb & 0x01000000) rb |= 0x00FF0000;
+        if (rb & 0x00000100) rb |= 0x000000FF;
+        if (g & 0x00010000)  g |= 0x0000FF00;
+        return (rb & 0xFF00FF) | (g & 0x00FF00);
+    }
+    unsigned a = 31 - ratio, b = ratio + 1;
+    u32 rb = ((top & 0xFF00FF) * a + (under & 0xFF00FF) * b) >> 5;
+    u32 g = ((top & 0x00FF00) * a + (under & 0x00FF00) * b) >> 5;
+    return (rb & 0xFF00FF) | (g & 0x00FF00);
+}
+
+/* The top bit of a colour RAM entry, one of the ways a sprite dot asks
+ * for colour calculation. */
+static bool cram_msb(saturn_t *sat, u32 idx)
+{
+    if (((sat->vdp2.reg[R_RAMCTL] >> 12) & 3) < 2)
+        return (sat->vdp2_cram[(idx & 0x7FF) * 2] & 0x80) != 0;
+    return (sat->vdp2_cram[(idx & 0x3FF) * 4] & 0x80) != 0;
+}
+
+/* Decodes one line of the VDP1 frame buffer into colours and priorities
+ * (priority 0 = nothing to show). cc[] gets 0 where the dot takes no part
+ * in colour calculation and 0x80 plus its ratio where it does. */
+static void sprite_line(saturn_t *sat, int line, int width, u32 *rgb, u8 *prio, u8 *cc)
+{
+    static const u8  cc_shift[16] = { 11, 11, 11, 11, 10, 11, 10, 9, 0, 6, 0, 6, 0, 6, 0, 6 };
+    static const u8  cc_mask[16]  = { 7, 3, 7, 3, 7, 1, 3, 7, 0, 1, 0, 3, 0, 1, 0, 3 };
     static const u8  pr_shift[16] = { 14, 13, 14, 13, 13, 12, 12, 12, 7, 7, 6, 0, 7, 7, 6, 0 };
     static const u8  pr_mask[16]  = { 3, 7, 1, 3, 3, 7, 7, 7, 1, 1, 3, 0, 1, 1, 3, 0 };
     static const u16 dc_mask[16]  = { 0x7FF, 0x7FF, 0x7FF, 0x7FF, 0x3FF, 0x7FF, 0x3FF, 0x1FF,
@@ -309,17 +345,17 @@ static void sprite_line(saturn_t *sat, int line, int width, u32 *rgb, u8 *prio)
     u32 cram_off = ((reg[R_CRAOFB] >> 4) & 7u) << 8;
     int shift = width > 352 ? 1 : 0;         /* low resolution sprites on a hi-res screen */
     bool fb8 = (sat->vdp1.reg[0] & 7) == 1;  /* VDP1 in high resolution: 1024 wide, 8 bits */
-    int ofs[3];
-
-    color_offset(reg, 6, ofs);
-    bool has_ofs = ofs[0] || ofs[1] || ofs[2];
+    bool cc_en = (reg[R_CCCTL] & 0x40) != 0;
+    unsigned cc_cond = (reg[R_SPCTL] >> 12) & 3, cc_num = (reg[R_SPCTL] >> 8) & 7;
 
     for (int x = 0; x < width; x++) {
         u32 pix = fb8 ? fb[(line & 255) * 1024 + ((shift ? x : x * 2) & 1023)]
                       : be_read(&fb[((line & 255) * 512 + ((x >> shift) & 511)) * 2], 2);
-        unsigned pr;
+        unsigned pr, ccn = 0;
+        bool msb = true;
 
         prio[x] = 0;
+        cc[x] = 0;
         if (!pix)
             continue;
         if (mixed && (pix & 0x8000)) {
@@ -332,11 +368,19 @@ static void sprite_line(saturn_t *sat, int line, int width, u32 *rgb, u8 *prio)
             if (!dc)
                 continue;
             pr = (pix >> pr_shift[type]) & pr_mask[type];
+            ccn = (pix >> cc_shift[type]) & cc_mask[type];
             rgb[x] = cram_color(sat, dc + cram_off);
+            if (cc_en && cc_cond == 3)
+                msb = cram_msb(sat, dc + cram_off);
         }
         prio[x] = (reg[R_PRISA + (pr >> 1)] >> ((pr & 1) * 8)) & 7;
-        if (has_ofs)
-            rgb[x] = apply_offset(rgb[x], ofs);
+        if (cc_en) {
+            /* which dots are calculated: by priority against a number, or by the top bit */
+            bool en = cc_cond == 0 ? prio[x] <= cc_num : cc_cond == 1 ? prio[x] == cc_num
+                    : cc_cond == 2 ? prio[x] >= cc_num : msb;
+            if (en)
+                cc[x] = (u8)(0x80 | ((reg[R_CCRSA + (ccn >> 1)] >> ((ccn & 1) * 8)) & 31));
+        }
     }
 }
 
@@ -374,17 +418,36 @@ void vdp2_render_line(saturn_t *sat, int line)
         bk += (u32)line * 2;
     int bofs[3];
     color_offset(reg, 5, bofs);
-    u32 back = apply_offset(rgb555(be_read(&sat->vdp2_vram[bk & VRAM_MASK & ~1u], 2)), bofs);
+    u32 back_raw = rgb555(be_read(&sat->vdp2_vram[bk & VRAM_MASK & ~1u], 2));
+    u32 back = apply_offset(back_raw, bofs);
     for (int x = 0; x < width; x++)
         out[x] = back;
+
+    /* Colour calculation: a screen that has it enabled is mixed with
+     * whatever is right under it at that dot. The screens are painted from
+     * the lowest priority up, so while any of them is enabled raw[] keeps
+     * the colour of the top one so far, before mixing and before the colour
+     * offset, and uratio[] its ratio. The offset goes on the result. */
+    bool cc_on = (reg[R_CCCTL] & 0x4F) != 0;
+    bool cc_add = (reg[R_CCCTL] & 0x100) != 0, cc_second = (reg[R_CCCTL] & 0x200) != 0;
+    u32 raw[VDP2_MAX_W];
+    u8  uratio[VDP2_MAX_W];
+    if (cc_on)
+        for (int x = 0; x < width; x++) {
+            raw[x] = back_raw;
+            uratio[x] = (reg[R_CCRLB] >> 8) & 31;
+        }
 
     layer_t layers[4];
     for (int n = 0; n < 4; n++)
         setup_layer(sat, n, &layers[n]);
 
     u32 srgb[VDP2_MAX_W];
-    u8  sprio[VDP2_MAX_W];
-    sprite_line(sat, line, width, srgb, sprio);
+    u8  sprio[VDP2_MAX_W], scc[VDP2_MAX_W];
+    int sofs[3];
+    sprite_line(sat, line, width, srgb, sprio, scc);
+    color_offset(reg, 6, sofs);
+    bool s_has_ofs = sofs[0] || sofs[1] || sofs[2];
 
     u8 hide[VDP2_MAX_W];
     if (window_line(reg, reg[R_WCTLA + 2] >> 8, row, width, hide))
@@ -402,6 +465,9 @@ void vdp2_render_line(saturn_t *sat, int line)
             const u8 *vcs = NULL;
             int vcs_step = 4;
             bool has_ofs = L->ofs[0] || L->ofs[1] || L->ofs[2];
+            /* only the whole screen mode of colour calculation is handled */
+            bool lcc = cc_on && ((reg[R_CCCTL] >> n) & 1) && !((reg[R_SFCCMD] >> (n * 2)) & 3);
+            unsigned lratio = (reg[R_CCRNA + (n >> 1)] >> ((n & 1) * 8)) & 31;
             bool windowed = window_line(reg, (reg[R_WCTLA + (n >> 1)] >> ((n & 1) * 8)) & 0xFF, row, width, hide);
 
             if (n < 2) {
@@ -431,12 +497,29 @@ void vdp2_render_line(saturn_t *sat, int line)
                     continue;
                 if (vcs)
                     y += be_read(vcs + (x >> 3) * vcs_step, 4) & 0x07FFFF00;
-                if (layer_pixel(sat, L, xf >> 16, y >> 16, &rgb))
-                    out[x] = has_ofs ? apply_offset(rgb, L->ofs) : rgb;
+                if (!layer_pixel(sat, L, xf >> 16, y >> 16, &rgb))
+                    continue;
+                if (cc_on) {
+                    u32 c = lcc ? blend(rgb, raw[x], cc_second ? uratio[x] : lratio, cc_add) : rgb;
+                    raw[x] = rgb;
+                    uratio[x] = (u8)lratio;
+                    rgb = c;
+                }
+                out[x] = has_ofs ? apply_offset(rgb, L->ofs) : rgb;
             }
         }
-        for (int x = 0; x < width; x++)
-            if (sprio[x] == prio)
-                out[x] = srgb[x];
+        for (int x = 0; x < width; x++) {
+            if (sprio[x] != prio)
+                continue;
+            u32 rgb = srgb[x];
+            if (cc_on) {
+                unsigned r = scc[x] & 31;
+                if (scc[x])
+                    rgb = blend(rgb, raw[x], cc_second ? uratio[x] : r, cc_add);
+                raw[x] = srgb[x];
+                uratio[x] = (u8)r;
+            }
+            out[x] = s_has_ofs ? apply_offset(rgb, sofs) : rgb;
+        }
     }
 }
