@@ -7,6 +7,7 @@
 
 #include <errno.h>
 #include <poll.h>
+#include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -45,6 +46,17 @@ struct window {
     u8   in[4096];          /* bytes read ahead of the event parser */
     int  in_len;
     struct timespec next_frame;
+
+    /* Scaling a frame and sending it to the server takes several
+     * milliseconds on a large screen, so a second thread does it. After
+     * the window is open that thread is the only one that writes to the
+     * socket; the main thread only reads events. */
+    pthread_t       thread;
+    pthread_mutex_t lock;
+    pthread_cond_t  cond;
+    bool threaded, stop, have;
+    u32 *frame, *work;      /* newest frame waiting; frame being sent */
+    int  frame_w, frame_h;
 };
 
 /* ---- little endian packing ---------------------------------------------- */
@@ -307,6 +319,10 @@ static bool x_connect(window_t *w, char *err, size_t errcap)
     return true;
 }
 
+#define FRAME_MAX_PIXELS (1024 * 1024)
+
+static void *present_thread(void *arg);
+
 /* ---- public interface ------------------------------------------------------------ */
 
 window_t *window_open(const char *title, int width, int height, bool fullscreen, char *err, size_t errcap)
@@ -404,6 +420,20 @@ window_t *window_open(const char *title, int width, int height, bool fullscreen,
         return NULL;
     }
     clock_gettime(CLOCK_MONOTONIC, &w->next_frame);
+
+    /* without the thread frames are simply sent from the caller */
+    w->frame = malloc((size_t)FRAME_MAX_PIXELS * 4);
+    w->work = malloc((size_t)FRAME_MAX_PIXELS * 4);
+    if (w->frame && w->work && !pthread_mutex_init(&w->lock, NULL)) {
+        if (!pthread_cond_init(&w->cond, NULL)) {
+            if (!pthread_create(&w->thread, NULL, present_thread, w))
+                w->threaded = true;
+            else
+                pthread_cond_destroy(&w->cond);
+        }
+        if (!w->threaded)
+            pthread_mutex_destroy(&w->lock);
+    }
     return w;
 }
 
@@ -411,8 +441,19 @@ void window_close(window_t *w)
 {
     if (!w)
         return;
+    if (w->threaded) {
+        pthread_mutex_lock(&w->lock);
+        w->stop = true;
+        pthread_cond_signal(&w->cond);
+        pthread_mutex_unlock(&w->lock);
+        pthread_join(w->thread, NULL);
+        pthread_mutex_destroy(&w->lock);
+        pthread_cond_destroy(&w->cond);
+    }
     if (w->fd >= 0)
         close(w->fd);
+    free(w->frame);
+    free(w->work);
     free(w->scaled);
     free(w);
 }
@@ -438,7 +479,7 @@ bool window_poll(window_t *w, u16 *pad)
     return !w->quit;
 }
 
-void window_present(window_t *w, const u32 *fb, int stride, int width, int height)
+static void present_now(window_t *w, const u32 *fb, int stride, int width, int height)
 {
     int ww = w->width, wh = w->height, ox = 0, oy = 0;
 
@@ -499,6 +540,44 @@ void window_present(window_t *w, const u32 *fb, int stride, int width, int heigh
         send_all(w, req, 24);
         send_all(w, w->scaled + (size_t)y * (size_t)ww, (size_t)ww * (size_t)rows * 4);
     }
+}
+
+static void *present_thread(void *arg)
+{
+    window_t *w = arg;
+
+    pthread_mutex_lock(&w->lock);
+    while (!w->stop) {
+        if (!w->have) {
+            pthread_cond_wait(&w->cond, &w->lock);
+            continue;
+        }
+        u32 *t = w->frame; w->frame = w->work; w->work = t;
+        int fw = w->frame_w, fh = w->frame_h;
+        w->have = false;
+        pthread_mutex_unlock(&w->lock);
+        present_now(w, w->work, fw, fw, fh);
+        pthread_mutex_lock(&w->lock);
+    }
+    pthread_mutex_unlock(&w->lock);
+    return NULL;
+}
+
+void window_present(window_t *w, const u32 *fb, int stride, int width, int height)
+{
+    if (!w->threaded || width <= 0 || height <= 0 || width * height > FRAME_MAX_PIXELS) {
+        present_now(w, fb, stride, width, height);
+        return;
+    }
+    /* hand the newest frame over; one that was still waiting is dropped */
+    pthread_mutex_lock(&w->lock);
+    for (int y = 0; y < height; y++)
+        memcpy(w->frame + (size_t)y * (size_t)width, fb + (size_t)y * (size_t)stride, (size_t)width * 4);
+    w->frame_w = width;
+    w->frame_h = height;
+    w->have = true;
+    pthread_cond_signal(&w->cond);
+    pthread_mutex_unlock(&w->lock);
 }
 
 void window_wait_frame(window_t *w, long frame_ns)

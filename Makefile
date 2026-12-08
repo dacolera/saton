@@ -1,6 +1,6 @@
 CC      ?= gcc
-CFLAGS  ?= -O2 -g
-CFLAGS  += -std=c11 -Wall -Wextra -Wpedantic -Isrc
+CFLAGS  ?= -O3 -flto -g
+CFLAGS  += -std=c11 -Wall -Wextra -Wpedantic -Isrc -pthread
 
 CORE := src/sh2.c src/sh2_dasm.c src/saturn.c src/smpc.c src/scu.c src/vdp1.c src/vdp2.c src/vdp2_render.c \
         src/inflate.c src/lzma.c src/chd.c src/disc.c src/cdblock.c src/m68k.c src/scsp.c

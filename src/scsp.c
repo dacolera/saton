@@ -479,7 +479,13 @@ void scsp_tick(saturn_t *sat, int cycles)
     scsp_t *s = &sat->scsp;
 
     /* 717.5 68000 cycles per video line, whatever the SH-2 clock is */
-    s->frac += (u32)cycles * (M68K_PER_LINE_16_16 / (u32)sat->vdp2.cycles_per_line);
+    /* runs once per main CPU instruction: the two known line lengths get
+     * constants instead of a division */
+    u32 per_line = (u32)sat->vdp2.cycles_per_line;
+    u32 rate = per_line == 1708 ? M68K_PER_LINE_16_16 / 1708
+             : per_line == 1820 ? M68K_PER_LINE_16_16 / 1820
+             : M68K_PER_LINE_16_16 / per_line;
+    s->frac += (u32)cycles * rate;
     s->debt += s->frac >> 16;
     s->frac &= 0xFFFF;
     while (s->debt > 0) {

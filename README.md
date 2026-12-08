@@ -23,7 +23,7 @@ nenhum é jogável ainda: falta boa parte do vídeo e o áudio de CD.
 | SMPC | Comandos de sistema, INTBACK (status, relógio, um controle digital), SH-2 escravo, troca de clock |
 | SCU | Controlador de interrupções, DMA direto e indireto, timer 0, DSP |
 | VDP2 | Temporização NTSC, planos NBG0 a NBG3 (células e bitmap), camada de sprites, color RAM, prioridades, back screen, color offset, line scroll, vertical cell scroll, janelas retangulares, entrelaçado de dupla densidade (os dois campos são entrelaçados numa imagem de 448 ou 480 linhas) |
-| VDP1 | Lista de comandos, sprites normais, escalados e distorcidos, polígonos, linhas, clipping, modos de cor, Gouraud, meia transparência, troca de framebuffer |
+| VDP1 | Lista de comandos, sprites normais, escalados e distorcidos, polígonos, linhas, clipping, modos de cor, Gouraud, meia transparência, troca de framebuffer, modo de alta resolução (framebuffer de 1024x256 com 8 bits por pixel) e entrelaçado duplo |
 | CD block | Emulado no nível dos comandos: status, TOC, play, seek, filtros, partições de buffer, transferência de setores, sistema de arquivos, autenticação |
 | Imagens de disco | CHD v5 (descompressores LZMA e deflate próprios, verificação por CRC), CUE/BIN e ISO |
 | Disassembler SH-2 | Completo, usado pelo `--trace` e pelo `--dasm` |
@@ -35,8 +35,7 @@ nenhum é jogável ainda: falta boa parte do vídeo e o áudio de CD.
 
 Simplificações conhecidas: contagem de ciclos aproximada, sem emulação de cache,
 sem exceção de erro de endereço, WDT/SCI internos ausentes, DMA do DSP só no caso comum. No VDP2 faltam planos de rotação, janela de
-sprite e janelas por linha, color calculation, sombra de sprite e mosaico. No VDP1 faltam framebuffer de 8 bits e de
-alta resolução e o tratamento exato de end codes. No CD block faltam áudio de CD,
+sprite e janelas por linha, color calculation, sombra de sprite e mosaico. No VDP1 faltam os modos de rotação e HDTV do framebuffer e o tratamento exato de end codes. No CD block faltam áudio de CD,
 subcódigo, placa MPEG e a interrupção para o host. No CHD, as faixas de áudio em
 FLAC ainda não são decodificadas (leem como silêncio) e o CUE/BIN e o ISO só
 foram exercitados por testes sintéticos. No 68000 não há
@@ -111,7 +110,7 @@ tests/           testes do núcleo
 
 ## Próximos passos
 
-1. Restante do VDP2 (rotação, janelas, color calculation) e do VDP1 (framebuffer de 8 bits).
+1. Restante do VDP2 (rotação, janelas, color calculation) e do VDP1 (modos de rotação do framebuffer).
 2. Decodificador FLAC para as faixas de áudio dos CHD e áudio de CD.
 3. Backup RAM persistente em arquivo.
 
