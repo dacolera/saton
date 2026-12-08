@@ -10,8 +10,8 @@ Regra do projeto: nenhuma dependência de terceiros. Só o compilador C, a libc 
 
 A BIOS original inicializa, autentica o disco e entrega o controle ao jogo. Os
 primeiros jogos comerciais já executam seu próprio código e desenham na tela
-(Panzer Dragoon até o menu e o vídeo de introdução, Virtua Fighter 2 até o
-início de uma luta, Burning Rangers até o vídeo de abertura) e
+(Panzer Dragoon e Virtua Fighter 2 entram na primeira fase e na primeira luta,
+Burning Rangers vai até a tela de carregamento da primeira missão) e
 respondem ao controle em uma janela própria, com o som do SCSP ao vivo, mas
 nenhum é jogável ainda: falta boa parte do vídeo e o áudio de CD.
 
@@ -79,7 +79,8 @@ Q W em L R, Esc para sair.
 4:3. `--autoplay` aperta botões sozinho (A e C alternados, Start de tempos em
 tempos e quando a imagem para), junto com o teclado, e `--stall-exit N` encerra
 quando a imagem fica N segundos sem mudar. Os dois juntos servem para ver até
-onde um jogo chega sem ninguém no controle.
+onde um jogo chega sem ninguém no controle. Funcionam também sem janela, o
+que permite reproduzir um travamento sempre no mesmo quadro.
 
 ## Estrutura
 

@@ -26,7 +26,7 @@ static void usage(void)
         "  --window     open a window and play (Esc quits)\n"
         "               arrows, Enter = Start, Z X C = A B C, A S D = X Y Z, Q W = L R\n"
         "  --fullscreen like --window, covering the whole screen\n"
-        "  --stall-exit N  with a window, quit when the picture has not changed for N seconds\n"
+        "  --stall-exit N  quit when the picture has not changed for N seconds\n"
         "  --autoplay   press buttons without anyone at the keyboard: A and C in turns, Start\n"
         "               now and then during the first 90 seconds and whenever the picture stops\n"
         "  --volume N   sound volume with --window, 0 to 100 (default 100, 0 = no sound)\n"
@@ -186,7 +186,7 @@ int main(int argc, char **argv)
     saturn_t *sat = saturn_create();
     if (!sat) { fputs("out of memory\n", stderr); return 1; }
     sat->verbose = verbose;
-    sat->vdp2.render = ppm != NULL || use_window;
+    sat->vdp2.render = ppm != NULL || use_window || autoplay || stall_exit;
     sat->smpc.region = (u8)(region & 0xF);
 
     if (disc) {
@@ -290,37 +290,38 @@ int main(int argc, char **argv)
         sat->scsp.audio_len = 0;
         while (script_pos < nscript && script[script_pos].frame <= shown)
             sat->smpc.pad1 = script_pad = script[script_pos++].pad;
+        /* the keyboard works together with a scripted pad (active low) */
+        u16 keys = 0xFFFF;
         if (win) {
             window_present(win, sat->vdp2.out, VDP2_MAX_W, sat->vdp2.out_w, sat->vdp2.out_h);
-            u16 keys;
             if (!window_poll(win, &keys))
                 break;
-            /* the keyboard works together with a scripted pad (active low) */
-            sat->smpc.pad1 = nscript ? (u16)(keys & script_pad) : keys;
-            if (autoplay) {
-                u64 still = shown - stall_since;
-                u16 pad = 0xFFFF;
-                if (shown % 120 < 8)        pad &= 0xFBFF; /* A */
-                if ((shown + 60) % 120 < 8) pad &= 0xFDFF; /* C */
-                if ((shown < 5400 && shown % 300 >= 150 && shown % 300 < 158) ||
-                    (still >= 480 && still % 480 < 8))
-                    pad &= 0xF7FF;                         /* Start */
-                sat->smpc.pad1 &= pad;
-            }
-            if (stall_exit || autoplay) {
-                u32 h = 2166136261u;
-                for (int y = 0; y < sat->vdp2.out_h; y += 4)
-                    for (int x = 0; x < sat->vdp2.out_w; x += 4)
-                        h = (h ^ sat->vdp2.out[y * VDP2_MAX_W + x]) * 16777619u;
-                if (h != stall_hash) { stall_hash = h; stall_since = shown; }
-                if (stall_exit && shown - stall_since > (u64)stall_exit * 60) {
-                    printf("picture unchanged for %d seconds, stopping at frame %llu\n",
-                           stall_exit, (unsigned long long)shown);
-                    break;
-                }
-            }
-            window_wait_frame(win, 16715200L); /* 263 lines at 15734.26 Hz: 59.83 frames per second */
         }
+        sat->smpc.pad1 = (u16)(keys & script_pad);
+        if (autoplay) {
+            u64 still = shown - stall_since;
+            u16 pad = 0xFFFF;
+            if (shown % 120 < 8)        pad &= 0xFBFF; /* A */
+            if ((shown + 60) % 120 < 8) pad &= 0xFDFF; /* C */
+            if ((shown < 5400 && shown % 300 >= 150 && shown % 300 < 158) ||
+                (still >= 480 && still % 480 < 8))
+                pad &= 0xF7FF;                         /* Start */
+            sat->smpc.pad1 &= pad;
+        }
+        if (stall_exit || autoplay) {
+            u32 h = 2166136261u;
+            for (int y = 0; y < sat->vdp2.out_h; y += 4)
+                for (int x = 0; x < sat->vdp2.out_w; x += 4)
+                    h = (h ^ sat->vdp2.out[y * VDP2_MAX_W + x]) * 16777619u;
+            if (h != stall_hash) { stall_hash = h; stall_since = shown; }
+            if (stall_exit && shown - stall_since > (u64)stall_exit * 60) {
+                printf("picture unchanged for %d seconds, stopping at frame %llu\n",
+                       stall_exit, (unsigned long long)shown);
+                break;
+            }
+        }
+        if (win)
+            window_wait_frame(win, 16715200L); /* 263 lines at 15734.26 Hz: 59.83 frames per second */
     }
     window_close(win);
     if (audio)
