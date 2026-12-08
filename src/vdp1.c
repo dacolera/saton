@@ -352,13 +352,18 @@ static void erase(saturn_t *sat, int which)
  *
  * Whether a frame gets erased is settled when its display starts, so the
  * erase itself is carried out here one frame later, on the buffer that
- * has just left the screen. */
+ * has just left the screen. Programs that cannot wait a frame set VBE and
+ * get the erase done inside the vertical blanking instead. */
 void vdp1_frame_start(saturn_t *sat)
 {
     vdp1_t *v = &sat->vdp1;
     bool automatic = !(v->reg[R_FBCR] & 2);
 
-    if (v->erase_pending)
+    /* VBE: in manual mode, erase during the vertical blanking that just
+     * ended, without waiting for a frame of display */
+    bool vblank_erase = !automatic && (v->reg[R_TVMR] & 8);
+
+    if (v->erase_pending || vblank_erase)
         erase(sat, v->draw ^ 1);
 
     if (automatic || v->manual_change) {

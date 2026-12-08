@@ -932,6 +932,16 @@ static void test_vdp1_manual(void)
     vdp1_frame_start(sat);
     CHECK_EQ(FB_PX(sat, sat->vdp1.draw ^ 1, 50, 50), 0);
 
+    /* VBE: erase inside the vertical blanking, together with a change */
+    int shown = sat->vdp1.draw ^ 1;
+    be_write(&sat->vdp1.fb[shown][(60 * 512 + 60) * 2], 0x1234, 2);
+    saturn_write(sat, 0x05D00000, 8, 2);       /* TVMR: VBE */
+    saturn_write(sat, 0x05D00002, 3, 2);
+    vdp1_frame_start(sat);
+    saturn_write(sat, 0x05D00000, 0, 2);
+    CHECK_EQ(sat->vdp1.draw, shown);
+    CHECK_EQ(FB_PX(sat, shown, 60, 60), 0);
+
     saturn_destroy(sat);
 }
 
