@@ -700,6 +700,28 @@ static void test_scu_and_timing(void)
     CHECK_EQ(be_read(&sat->vdp2_vram[0x104], 4), 0xA4A5A6A7);
     CHECK_EQ(be_read(&sat->vdp2_vram[0x108], 4), 0);
 
+    /* indirect DMA: a table of two blocks, the second one marked as last */
+    saturn_write(sat, 0x06002000, 4, 4);                   /* size */
+    saturn_write(sat, 0x06002004, 0x05E00200, 4);          /* destination */
+    saturn_write(sat, 0x06002008, 0x06001000, 4);          /* source */
+    saturn_write(sat, 0x0600200C, 2, 4);
+    saturn_write(sat, 0x06002010, 0x05E00300, 4);
+    saturn_write(sat, 0x06002014, 0x86001008, 4);
+    saturn_write(sat, 0x06002018, 4, 4);                   /* past the end: not run */
+    saturn_write(sat, 0x0600201C, 0x05E00400, 4);
+    saturn_write(sat, 0x06002020, 0x86001000, 4);
+    sat->scu.ist &= ~(1u << SCU_INT_DMA1_END);
+    saturn_write(sat, 0x05FE0024, 0x06002000, 4);          /* D1W: the table */
+    saturn_write(sat, 0x05FE002C, 0x101, 4);
+    saturn_write(sat, 0x05FE0034, 0x01000107, 4);          /* indirect, write update */
+    saturn_write(sat, 0x05FE0030, 0x101, 4);
+    CHECK_EQ(be_read(&sat->vdp2_vram[0x200], 4), 0xA0A1A2A3);
+    CHECK_EQ(be_read(&sat->vdp2_vram[0x204], 4), 0);
+    CHECK_EQ(be_read(&sat->vdp2_vram[0x300], 4), 0xA8A90000);
+    CHECK_EQ(be_read(&sat->vdp2_vram[0x400], 4), 0);
+    CHECK_EQ(sat->scu.ist & (1u << SCU_INT_DMA1_END), 1u << SCU_INT_DMA1_END);
+    CHECK_EQ(saturn_read(sat, 0x05FE0024, 4), 0x06002018);
+
     saturn_destroy(sat);
 }
 
