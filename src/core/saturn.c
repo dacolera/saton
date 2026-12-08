@@ -50,11 +50,73 @@ static void unmapped(saturn_t *sat, const char *what, u32 addr, unsigned size)
                 what, size * 8, (unsigned)addr, (unsigned)sat->master.pc);
 }
 
+/* ---- device time -------------------------------------------------------------
+ *
+ * The devices do not have to be advanced after every CPU instruction. The
+ * cycles the master CPU runs are added up and handed to them in one go,
+ * no later than the next moment one of them has something to do: the start
+ * of the horizontal blanking or the end of the line, the next sector of
+ * the drive, the end of an SMPC command. The sound side gets a short
+ * slice of its own so that the 68000 never falls far behind.
+ *
+ * Whenever a CPU touches a device the cycles owed are paid first, so the
+ * device is seen exactly where it would be, and the next instruction
+ * settles again, since the access may have changed what comes next. */
+
+#define SOUND_SLICE 256 /* master CPU cycles */
+
+void saturn_sync(saturn_t *sat)
+{
+    int c = sat->pending;
+
+    sat->pending = 0;
+    if (c) {
+        smpc_tick(sat, c);
+        if (sat->scu.dsp.ex)
+            scu_dsp_run(sat, c);
+        cdblock_tick(sat, c);
+        scsp_tick(sat, c);
+        vdp2_tick(sat, c);
+    }
+
+    const vdp2_t *v = &sat->vdp2;
+    s64 next = (v->hblank ? v->cycles_per_line : v->cycles_per_line * 3 / 4) - v->line_cycles;
+    if (next > SOUND_SLICE)
+        next = SOUND_SLICE;
+    if (sat->cd.timer < next)
+        next = sat->cd.timer;
+    if (sat->smpc.pending_cmd >= 0 && sat->smpc.timer < next)
+        next = sat->smpc.timer;
+    if (sat->scu.dsp.ex) /* the DSP runs alongside the CPU, instruction by instruction */
+        next = 1;
+    sat->deadline = next < 1 ? 1 : (int)next;
+}
+
+/* A CPU is about to touch a device. */
+static inline void device_access(saturn_t *sat)
+{
+    if (sat->pending)
+        saturn_sync(sat);
+    sat->deadline = 0;
+}
+
+/* Everything that is not plain memory: the SMPC, and from the CD block up
+ * all but the video memories, which nothing looks at between events. */
+static inline bool is_device(u32 addr)
+{
+    if (addr >= 0x05800000)
+        return !(addr >= 0x05C00000 && addr < 0x05D00000) && !(addr >= 0x05E00000 && addr < 0x05F80000);
+    return addr >= 0x00100000 && addr < 0x00180000;
+}
+
 u32 saturn_read(saturn_t *sat, u32 addr, unsigned size)
 {
     u32 mask;
     bool ro;
     addr &= 0x07FFFFFF & ~(u32)(size - 1);
+
+    if (addr < 0x06000000 && is_device(addr))
+        device_access(sat);
 
     if (addr >= 0x00100000 && addr < 0x00180000)
         return smpc_read(sat, addr);
@@ -82,6 +144,9 @@ void saturn_write(saturn_t *sat, u32 addr, u32 value, unsigned size)
     u32 mask;
     bool ro;
     addr &= 0x07FFFFFF & ~(u32)(size - 1);
+
+    if (addr < 0x06000000 && is_device(addr))
+        device_access(sat);
 
     /* MINIT / SINIT: each CPU pokes the other one's FRT input capture pin */
     if (addr >= 0x01000000 && addr < 0x02000000) {
@@ -144,7 +209,16 @@ saturn_t *saturn_create(void)
     if (!sat)
         return NULL;
 
-    sh2_bus_t bus = { sat, bus_read, bus_write, bus_irq_ack };
+    sh2_bus_t bus = { sat, bus_read, bus_write, bus_irq_ack, { 0 }, { 0 } };
+
+    /* plain memory the CPUs reach without going through the bus functions:
+     * the BIOS (512K, read only), low work RAM and high work RAM with its
+     * mirrors up to the end of the space */
+    bus.rpage[0] = bus.rpage[1] = sat->bios;
+    for (int i = 0; i < 2; i++)
+        bus.rpage[4 + i] = bus.wpage[4 + i] = sat->wram_lo + i * 0x80000;
+    for (int i = 0xC0; i < 0x100; i++)
+        bus.rpage[i] = bus.wpage[i] = sat->wram_hi + (i & 1) * 0x80000;
     sh2_init(&sat->master, &bus, false);
     sh2_init(&sat->slave, &bus, true);
     return sat;
@@ -172,6 +246,7 @@ void saturn_reset(saturn_t *sat)
 {
     sat->slave_on = false; /* the slave stays off until SMPC turns it on */
     sat->slave_debt = 0;
+    sat->pending = sat->deadline = 0;
     sh2_reset(&sat->master);
     sh2_reset(&sat->slave);
     smpc_reset(sat);
@@ -190,11 +265,8 @@ int saturn_step(saturn_t *sat)
         while (sat->slave_debt > 0)
             sat->slave_debt -= sh2_step(&sat->slave);
     }
-    smpc_tick(sat, cyc);
-    if (sat->scu.dsp.ex)
-        scu_dsp_run(sat, cyc);
-    cdblock_tick(sat, cyc);
-    scsp_tick(sat, cyc);
-    vdp2_tick(sat, cyc);
+    sat->pending += cyc;
+    if (sat->pending >= sat->deadline)
+        saturn_sync(sat);
     return cyc;
 }
