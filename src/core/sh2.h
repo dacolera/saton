@@ -20,6 +20,12 @@ typedef struct sh2_bus {
     u32  (*read)(void *ctx, u32 addr, unsigned size);
     void (*write)(void *ctx, u32 addr, u32 value, unsigned size);
     void (*irq_ack)(void *ctx, struct sh2 *cpu, unsigned level); /* optional */
+
+    /* Optional short cut for plain memory: the 27 bit space in pages of
+     * 512K, each one either a pointer to that much memory or NULL, in which
+     * case the access goes through read and write above. */
+    const u8 *rpage[256];
+    u8       *wpage[256];
 } sh2_bus_t;
 
 typedef struct sh2 {
