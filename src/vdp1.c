@@ -84,7 +84,7 @@ static void plot(const cmd_t *c, int x, int y, u16 pix, int gu, int gv)
 {
     vdp1_t *v = &c->sat->vdp1;
 
-    if (x < 0 || y < 0 || x > v->sys_x || y > v->sys_y || x >= FB_W || y >= FB_H)
+    if (x < 0 || y < 0 || x > v->sys_x || y > v->sys_y || x >= FB_W)
         return;
     if (c->pmod & 0x400) { /* user clipping */
         bool inside = x >= v->user_x0 && x <= v->user_x1 && y >= v->user_y0 && y <= v->user_y1;
@@ -92,6 +92,13 @@ static void plot(const cmd_t *c, int x, int y, u16 pix, int gu, int gv)
             return;
     }
     if ((c->pmod & 0x100) && ((x ^ y) & 1)) /* mesh */
+        return;
+    if (v->reg[R_FBCR] & 8) { /* double interlace: only the lines of one field are drawn */
+        if ((y & 1) != ((v->reg[R_FBCR] >> 2) & 1))
+            return;
+        y >>= 1;
+    }
+    if (y >= FB_H)
         return;
 
     u8 *p = &v->fb[v->draw][(y * FB_W + x) * 2];

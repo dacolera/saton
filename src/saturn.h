@@ -60,7 +60,7 @@ typedef struct scu {
 } scu_t;
 
 #define VDP2_MAX_W 704
-#define VDP2_MAX_H 256
+#define VDP2_MAX_H 512 /* two interlaced fields of up to 256 lines */
 
 typedef struct vdp2 {
     u16  reg[0x100];

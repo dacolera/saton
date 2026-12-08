@@ -934,7 +934,58 @@ static void test_vdp2_scroll_window(void)
     saturn_destroy(sat);
 }
 
+
 #define FB_PX(sat, which, x, y) be_read(&(sat)->vdp1.fb[which][((y) * 512 + (x)) * 2], 2)
+
+/* Double density interlace: the scroll screens count the lines of the
+ * whole picture and each field fills every other row of the output. */
+static void test_vdp2_interlace(void)
+{
+    saturn_t *sat = idle_machine();
+    if (!sat) { fails++; puts("FAIL: saturn_create"); return; }
+    const u32 *fb = sat->vdp2.fb;
+    const u32 red = 0xF80000, blue = 0x0000F8;
+
+    saturn_write(sat, 0x05F80000, 0x80C0, 2);     /* display on, double density */
+    saturn_write(sat, 0x05F800AE, 0x1000, 2);     /* back screen colour at 0x2000 */
+    saturn_write(sat, 0x05E02000, 0x7C00, 2);     /* blue */
+    saturn_write(sat, 0x05F80028, 0x0012, 2);     /* NBG0: bitmap, 256 colours */
+    saturn_write(sat, 0x05F80020, 0x0001, 2);
+    saturn_write(sat, 0x05F800F8, 0x0001, 2);
+    saturn_write(sat, 0x05F80078, 0x0001, 2);
+    saturn_write(sat, 0x05F8007C, 0x0001, 2);
+    saturn_write(sat, 0x05F00002, 0x001F, 2);     /* colour 1: red */
+    saturn_write(sat, 0x05E00000 + 3 * 512, 0x01, 1);  /* dot (0,3) */
+
+    sat->vdp2.odd = false;
+    vdp2_render_line(sat, 1);                     /* picture line 2 */
+    CHECK_EQ(fb[2 * VDP2_MAX_W], blue);
+    sat->vdp2.odd = true;
+    vdp2_render_line(sat, 1);                     /* picture line 3 */
+    CHECK_EQ(fb[3 * VDP2_MAX_W], red);
+    CHECK_EQ(fb[2 * VDP2_MAX_W], blue);           /* the other field stays */
+
+    /* single density: both fields show the same lines */
+    saturn_write(sat, 0x05F80000, 0x8080, 2);
+    vdp2_render_line(sat, 3);
+    CHECK_EQ(fb[3 * VDP2_MAX_W], red);
+
+    /* VDP1 with double interlace draws the lines of one field only */
+    static const s16 clip[8] = { 0, 0, 0, 0, 319, 447, 0, 0 };
+    static const s16 quad[8] = { 0, 300, 3, 300, 3, 303, 0, 303 };
+    vdp1_cmd(sat, 0, 0x0009, 0, 0, 0, 0, clip);
+    vdp1_cmd(sat, 1, 0x0004, 0x00C0, 0x801F, 0, 0, quad);
+    saturn_write(sat, 0x05C00000 + 2 * 0x20, 0x8000, 2);
+    saturn_write(sat, 0x05D00004, 2, 2);          /* PTMR: draw at frame change */
+    saturn_write(sat, 0x05D00002, 0x000C, 2);     /* FBCR: DIE, odd lines */
+    vdp1_frame_start(sat);
+    CHECK_EQ(FB_PX(sat, sat->vdp1.draw, 1, 150), 0x801F);  /* lines 301 and 303 */
+    CHECK_EQ(FB_PX(sat, sat->vdp1.draw, 1, 151), 0x801F);
+    CHECK_EQ(FB_PX(sat, sat->vdp1.draw, 1, 152), 0);
+    CHECK_EQ(FB_PX(sat, sat->vdp1.draw, 1, 149), 0);
+
+    saturn_destroy(sat);
+}
 
 /* Manual frame buffer control: an erase and a change asked in separate
  * frames, the way a 30 frames per second program does it. */
@@ -1280,6 +1331,7 @@ int main(void)
     test_vdp2_scroll_window();
     test_vdp1();
     test_vdp1_manual();
+    test_vdp2_interlace();
     test_codecs();
     test_dmac();
     test_scu_dsp();
