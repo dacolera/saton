@@ -212,8 +212,12 @@ u32 sh2_mem_read(sh2_t *s, u32 addr, unsigned size)
 {
     addr &= ~(u32)(size - 1);
     switch (addr >> 29) {
-    case 0: case 1: /* cached and cache-through views of the same bus */
+    case 0: case 1: { /* cached and cache-through views of the same bus */
+        const u8 *page = s->bus.rpage[(addr >> 19) & 0xFF];
+        if (page)
+            return be_read(page + (addr & 0x7FFFF), size);
         return s->bus.read(s->bus.ctx, addr & 0x07FFFFFF, size);
+    }
     case 6:
         return be_read(&s->cache_ram[addr & 0xFFF], size);
     case 7:
@@ -229,9 +233,14 @@ void sh2_mem_write(sh2_t *s, u32 addr, u32 value, unsigned size)
 {
     addr &= ~(u32)(size - 1);
     switch (addr >> 29) {
-    case 0: case 1:
-        s->bus.write(s->bus.ctx, addr & 0x07FFFFFF, value, size);
+    case 0: case 1: {
+        u8 *page = s->bus.wpage[(addr >> 19) & 0xFF];
+        if (page)
+            be_write(page + (addr & 0x7FFFF), value, size);
+        else
+            s->bus.write(s->bus.ctx, addr & 0x07FFFFFF, value, size);
         break;
+    }
     case 6:
         be_write(&s->cache_ram[addr & 0xFFF], value, size);
         break;

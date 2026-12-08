@@ -187,6 +187,8 @@ typedef struct saturn {
     sh2_t master, slave;
     bool  slave_on;
     s64   slave_debt;
+    int   pending;         /* master CPU cycles the devices have not seen yet */
+    int   deadline;        /* how many of them may pile up before they must */
 
     smpc_t smpc;
     scu_t  scu;
@@ -216,6 +218,8 @@ bool saturn_load_bios(saturn_t *sat, const char *path);
 void saturn_reset(saturn_t *sat);
 int  saturn_step(saturn_t *sat); /* one master instruction, returns cycles */
 
+/* hands the devices the cycles they are owed; saturn_step does it when due */
+void saturn_sync(saturn_t *sat);
 u32  saturn_read(saturn_t *sat, u32 addr, unsigned size);
 void saturn_write(saturn_t *sat, u32 addr, u32 value, unsigned size);
 
