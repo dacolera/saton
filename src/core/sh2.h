@@ -47,6 +47,13 @@ typedef struct sh2 {
     u32 dvsr, dvdnt, dvcr, vcrdiv, dvdnth, dvdntl; /* DIVU */
     u16 frc, ocra, ocrb, ficr;                     /* FRT */
     u32 frt_acc;
+    u32 frt_div;               /* CPU cycles per count, 0 = not counting */
+
+    /* The strongest interrupt request, worked out again only after
+     * something it depends on has changed. */
+    bool irq_stale;
+    bool irq_external;
+    u8   irq_level, irq_vector;
 
     /* Wait loop detection, see sh2_idle_cycles */
     struct {
@@ -62,7 +69,7 @@ typedef struct sh2 {
         int  countdown;        /* register a DT in the loop counts down to its end, or -1 */
         int  cycles;           /* length of one turn */
         u64  start;            /* cycle count at the top */
-        bool tracking, dirty;  /* a turn is being watched; it did something a wait loop does not */
+        bool tracking;         /* a turn is being watched and has done nothing a wait loop does not */
         bool at_top;           /* the CPU sits at the top of a loop known to be waiting */
     } idle;
 } sh2_t;
@@ -80,7 +87,11 @@ int  sh2_step(sh2_t *s); /* runs one instruction, returns cycles spent */
  * one turn when the CPU is at the top of such a loop right now and nothing
  * it reads has changed (1 for a CPU halted by SLEEP), and 0 otherwise.
  * sh2_idle_skip lets that many turns go by without running them. */
-int  sh2_idle_cycles(sh2_t *s);
+int  sh2_idle_check(sh2_t *s);
+static inline int sh2_idle_cycles(sh2_t *s)
+{
+    return s->sleeping || s->idle.at_top ? sh2_idle_check(s) : 0;
+}
 void sh2_idle_skip(sh2_t *s, unsigned turns);
 /* how many turns may be skipped at most: a delay loop that counts down
  * has to run its last turn for real */

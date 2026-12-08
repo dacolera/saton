@@ -272,7 +272,7 @@ int saturn_step(saturn_t *sat)
 
     unsigned turns = turn && room >= turn ? (unsigned)(room / turn) : 0;
 
-    if (turns > sh2_idle_limit(&sat->master))
+    if (turns && turns > sh2_idle_limit(&sat->master))
         turns = sh2_idle_limit(&sat->master);
     if (turns) {
         cyc = (int)turns * turn;
@@ -285,7 +285,7 @@ int saturn_step(saturn_t *sat)
         while (sat->slave_debt > 0) {
             turn = sh2_idle_cycles(&sat->slave);
             unsigned n = turn ? (unsigned)((sat->slave_debt + turn - 1) / turn) : 0;
-            if (n > sh2_idle_limit(&sat->slave))
+            if (n && n > sh2_idle_limit(&sat->slave))
                 n = sh2_idle_limit(&sat->slave);
             if (n) {
                 sh2_idle_skip(&sat->slave, n);
