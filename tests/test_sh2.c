@@ -1,0 +1,568 @@
+/* Tests for the SH-2 core and the Saturn bus. Programs are hand assembled. */
+#include "saturn.h"
+
+#include <stdio.h>
+#include <string.h>
+
+static int checks, fails;
+
+#define CHECK_EQ(a, b) do { \
+    unsigned long long a_ = (unsigned long long)(a), b_ = (unsigned long long)(b); \
+    checks++; \
+    if (a_ != b_) { \
+        fails++; \
+        printf("FAIL %s:%d: %s = 0x%llX, expected 0x%llX\n", __FILE__, __LINE__, #a, a_, b_); \
+    } \
+} while (0)
+
+#define CHECK_STR(a, b) do { \
+    checks++; \
+    if (strcmp((a), (b)) != 0) { \
+        fails++; \
+        printf("FAIL %s:%d: \"%s\", expected \"%s\"\n", __FILE__, __LINE__, (a), (b)); \
+    } \
+} while (0)
+
+/* ---- flat 1M test machine ------------------------------------------- */
+
+static u8 ram[0x100000];
+static sh2_t cpu;
+static u32 org;
+
+static u32 flat_read(void *ctx, u32 addr, unsigned size)
+{
+    (void)ctx;
+    return be_read(&ram[addr & 0xFFFFF], size);
+}
+
+static void flat_write(void *ctx, u32 addr, u32 value, unsigned size)
+{
+    (void)ctx;
+    be_write(&ram[addr & 0xFFFFF], value, size);
+}
+
+#define CODE  0x1000u
+#define STACK 0x8000u
+#define NOP   0x0009
+#define HALT  0xAFFE /* bra to itself */
+
+static void begin(void)
+{
+    sh2_bus_t bus = { NULL, flat_read, flat_write, NULL };
+    memset(ram, 0, sizeof ram);
+    be_write(&ram[0], CODE, 4);
+    be_write(&ram[4], STACK, 4);
+    sh2_init(&cpu, &bus, false);
+    sh2_reset(&cpu);
+    org = CODE;
+}
+
+static void emit(u16 op)        { be_write(&ram[org], op, 2); org += 2; }
+static void emit32(u32 v)       { be_write(&ram[org], v, 4); org += 4; }
+static void halt(void)          { emit(HALT); emit(NOP); }
+static void vector(unsigned v, u32 addr) { be_write(&ram[v * 4], addr, 4); }
+static void step(int n)         { while (n-- > 0) sh2_step(&cpu); }
+static unsigned T(void)         { return cpu.sr & SH2_SR_T; }
+
+static void run(void)
+{
+    for (int i = 0; i < 100000; i++) {
+        if (be_read(&ram[cpu.pc & 0xFFFFF], 2) == HALT)
+            return;
+        sh2_step(&cpu);
+    }
+    fails++;
+    printf("FAIL: program did not halt (pc=%08X)\n", (unsigned)cpu.pc);
+}
+
+/* ---- tests ----------------------------------------------------------- */
+
+static void test_arith(void)
+{
+    begin();
+    emit(0xE1FF); /* mov #-1,r1 */
+    emit(0xE27F); /* mov #127,r2 */
+    emit(0x312C); /* add r2,r1 */
+    emit(0x7180); /* add #-128,r1 */
+    halt();
+    step(1); CHECK_EQ(cpu.r[1], 0xFFFFFFFF);
+    step(2); CHECK_EQ(cpu.r[1], 0x7E);
+    run();   CHECK_EQ(cpu.r[1], 0xFFFFFFFE);
+
+    begin();
+    cpu.r[1] = 0xFFFFFFFF; cpu.r[2] = 1;
+    emit(0x0008); /* clrt */
+    emit(0x312E); /* addc r2,r1 */
+    emit(0x332E); /* addc r2,r3 */
+    step(2); CHECK_EQ(cpu.r[1], 0); CHECK_EQ(T(), 1);
+    step(1); CHECK_EQ(cpu.r[3], 2); CHECK_EQ(T(), 0);
+
+    begin();
+    cpu.r[5] = 1; cpu.r[6] = 0x7FFFFFFF; cpu.r[7] = 1; cpu.r[8] = 0x80000000;
+    emit(0x0008); /* clrt */
+    emit(0x345A); /* subc r5,r4 */
+    emit(0x367F); /* addv r7,r6 */
+    emit(0x387B); /* subv r7,r8 */
+    emit(0x621A); /* negc r1,r2 */
+    step(2); CHECK_EQ(cpu.r[4], 0xFFFFFFFF); CHECK_EQ(T(), 1);
+    step(1); CHECK_EQ(cpu.r[6], 0x80000000); CHECK_EQ(T(), 1);
+    step(1); CHECK_EQ(cpu.r[8], 0x7FFFFFFF); CHECK_EQ(T(), 1);
+    cpu.r[1] = 1; cpu.sr &= ~SH2_SR_T;
+    step(1); CHECK_EQ(cpu.r[2], 0xFFFFFFFF); CHECK_EQ(T(), 1);
+}
+
+static void test_branches(void)
+{
+    /* bra executes its delay slot */
+    begin();
+    emit(0xE101); /* 1000 mov #1,r1 */
+    emit(0xA002); /* 1002 bra 0x100A */
+    emit(0x7101); /* 1004 add #1,r1 (slot) */
+    emit(0x710A); /* 1006 add #10,r1 (skipped) */
+    emit(0x710A); /* 1008 add #10,r1 (skipped) */
+    emit(0x7101); /* 100A add #1,r1 */
+    halt();
+    run(); CHECK_EQ(cpu.r[1], 3);
+
+    /* bsr / rts */
+    begin();
+    emit(0xB003); /* 1000 bsr 0x100A */
+    emit(0xE105); /* 1002 mov #5,r1 (slot) */
+    emit(0x7101); /* 1004 add #1,r1 */
+    halt();       /* 1006 */
+    emit(0x7110); /* 100A add #16,r1 */
+    emit(0x000B); /* 100C rts */
+    emit(0x7120); /* 100E add #32,r1 (slot) */
+    run(); CHECK_EQ(cpu.r[1], 54); CHECK_EQ(cpu.pr, 0x1004); CHECK_EQ(cpu.pc, 0x1006);
+
+    /* jmp reads its target before the slot runs */
+    begin();
+    emit(0xD205); /* 1000 mov.l @(0x1018),r2 */
+    emit(0x422B); /* 1002 jmp @r2 */
+    emit(0xE200); /* 1004 mov #0,r2 (slot) */
+    halt();       /* 1006 */
+    org = 0x1010;
+    emit(0xE34D); /* 1010 mov #77,r3 */
+    halt();       /* 1012 */
+    emit(NOP);    /* 1016 */
+    emit32(0x1010);
+    run(); CHECK_EQ(cpu.r[3], 77); CHECK_EQ(cpu.r[2], 0); CHECK_EQ(cpu.pc, 0x1012);
+
+    /* dt / bf loop: sum 1..10 */
+    begin();
+    emit(0xE10A); /* 1000 mov #10,r1 */
+    emit(0xE200); /* 1002 mov #0,r2 */
+    emit(0x321C); /* 1004 add r1,r2 */
+    emit(0x4110); /* 1006 dt r1 */
+    emit(0x8BFC); /* 1008 bf 0x1004 */
+    halt();
+    run(); CHECK_EQ(cpu.r[2], 55); CHECK_EQ(T(), 1);
+
+    /* bf/s: the slot also runs on the final, not taken, pass */
+    begin();
+    emit(0xE103); /* 1000 mov #3,r1 */
+    emit(0xE200); /* 1002 mov #0,r2 */
+    emit(0x4110); /* 1004 dt r1 */
+    emit(0x8FFD); /* 1006 bf/s 0x1004 */
+    emit(0x7201); /* 1008 add #1,r2 */
+    halt();
+    run(); CHECK_EQ(cpu.r[2], 3);
+
+    /* braf / bsrf */
+    begin();
+    cpu.r[1] = 4;
+    emit(0x0103); /* 1000 bsrf r1 -> 0x1008 */
+    emit(NOP);
+    halt();       /* 1004 */
+    emit(0xE209); /* 1008 mov #9,r2 */
+    halt();
+    run(); CHECK_EQ(cpu.r[2], 9); CHECK_EQ(cpu.pr, 0x1004);
+}
+
+static void test_div1(void)
+{
+    u32 seed = 12345;
+
+    begin();
+    emit(0x0019);                   /* div0u */
+    for (int i = 0; i < 16; i++)
+        emit(0x3104);               /* div1 r0,r1 */
+    emit(0x4124);                   /* rotcl r1 */
+    emit(0x611D);                   /* extu.w r1,r1 */
+    halt();
+
+    for (int i = 0; i < 500; i++) {
+        seed = seed * 1664525u + 1013904223u;
+        u32 divisor = ((seed >> 8) & 0xFFFF) | 1;
+        seed = seed * 1664525u + 1013904223u;
+        u32 dividend = (seed >> 4) % (divisor << 16); /* quotient fits 16 bits */
+
+        cpu.pc = CODE;
+        cpu.r[0] = divisor << 16;
+        cpu.r[1] = dividend;
+        run();
+        CHECK_EQ(cpu.r[1], dividend / divisor);
+    }
+}
+
+static void test_mul(void)
+{
+    begin();
+    cpu.r[1] = 0xFFFFFFFD; cpu.r[2] = 5;
+    emit(0x212F); /* muls.w r2,r1 */
+    emit(0x212E); /* mulu.w r2,r1 */
+    emit(0x0127); /* mul.l r2,r1 */
+    emit(0x312D); /* dmuls.l r2,r1 */
+    emit(0x3125); /* dmulu.l r2,r1 */
+    step(1); CHECK_EQ(cpu.macl, 0xFFFFFFF1);
+    step(1); CHECK_EQ(cpu.macl, 0x0004FFF1);
+    step(1); CHECK_EQ(cpu.macl, 0xFFFFFFF1);
+    step(1); CHECK_EQ(cpu.mach, 0xFFFFFFFF); CHECK_EQ(cpu.macl, 0xFFFFFFF1);
+    step(1); CHECK_EQ(cpu.mach, 4);          CHECK_EQ(cpu.macl, 0xFFFFFFF1);
+
+    begin();
+    be_write(&ram[0x2000], 3, 4);
+    be_write(&ram[0x2004], 0xFFFFFFFE, 4);
+    be_write(&ram[0x2010], 0x0100, 2);
+    be_write(&ram[0x2012], 0x0100, 2);
+    cpu.r[1] = 0x2000; cpu.r[2] = 0x2004;
+    emit(0x0028); /* clrmac */
+    emit(0x012F); /* mac.l @r2+,@r1+ */
+    emit(0x0028); /* clrmac */
+    emit(0x412F); /* mac.w @r2+,@r1+ */
+    step(2);
+    CHECK_EQ(cpu.mach, 0xFFFFFFFF); CHECK_EQ(cpu.macl, 0xFFFFFFFA);
+    CHECK_EQ(cpu.r[1], 0x2004);     CHECK_EQ(cpu.r[2], 0x2008);
+    cpu.r[1] = 0x2010; cpu.r[2] = 0x2012;
+    step(2);
+    CHECK_EQ(cpu.mach, 0); CHECK_EQ(cpu.macl, 0x10000);
+
+    /* mac.w with S set saturates at 32 bits */
+    begin();
+    be_write(&ram[0x2000], 0x7FFF, 2);
+    be_write(&ram[0x2002], 0x7FFF, 2);
+    cpu.r[1] = 0x2000; cpu.r[2] = 0x2002;
+    cpu.sr |= SH2_SR_S; cpu.macl = 0x7FFFFFF0;
+    emit(0x412F);
+    step(1); CHECK_EQ(cpu.macl, 0x7FFFFFFF); CHECK_EQ(cpu.mach & 1, 1);
+}
+
+static void test_memory(void)
+{
+    begin();
+    cpu.r[1] = 0xDEADBEEF;
+    emit(0x2F16); /* mov.l r1,@-r15 */
+    emit(0x62F6); /* mov.l @r15+,r2 */
+    step(1); CHECK_EQ(cpu.r[15], STACK - 4); CHECK_EQ(be_read(&ram[STACK - 4], 4), 0xDEADBEEF);
+    step(1); CHECK_EQ(cpu.r[2], 0xDEADBEEF); CHECK_EQ(cpu.r[15], STACK);
+
+    begin();
+    ram[0x2000] = 0x80;
+    cpu.r[3] = 0x2000;
+    emit(0x6430); /* mov.b @r3,r4 */
+    emit(0x6534); /* mov.b @r3+,r5 */
+    emit(0x6334); /* mov.b @r3+,r3: the loaded value wins */
+    step(1); CHECK_EQ(cpu.r[4], 0xFFFFFF80);
+    step(1); CHECK_EQ(cpu.r[5], 0xFFFFFF80); CHECK_EQ(cpu.r[3], 0x2001);
+    cpu.r[3] = 0x2000;
+    step(1); CHECK_EQ(cpu.r[3], 0xFFFFFF80);
+
+    /* PC relative */
+    begin();
+    emit(0x9101); /* 1000 mov.w @(0x1006),r1 */
+    emit(0xC701); /* 1002 mova @(0x1008),r0 */
+    emit(NOP);    /* 1004 */
+    emit(0x8001); /* 1006 data */
+    step(2); CHECK_EQ(cpu.r[1], 0xFFFF8001); CHECK_EQ(cpu.r[0], 0x1008);
+
+    /* GBR relative, register displacement, indexed */
+    begin();
+    cpu.gbr = 0x3000; cpu.r[0] = 0x12345678;
+    emit(0xC202); /* mov.l r0,@(8,gbr) */
+    emit(0xE000); /* mov #0,r0 */
+    emit(0xC602); /* mov.l @(8,gbr),r0 */
+    emit(0x1203); /* mov.l r0,@(12,r2) */
+    emit(0x5323); /* mov.l @(12,r2),r3 */
+    emit(0xE004); /* mov #4,r0 */
+    emit(0x0234); /* mov.b r3,@(r0,r2) */
+    emit(0x042C); /* mov.b @(r0,r2),r4 */
+    emit(0xCF0F); /* or.b #15,@(r0,gbr) */
+    cpu.r[2] = 0x4000;
+    step(3); CHECK_EQ(cpu.r[0], 0x12345678); CHECK_EQ(be_read(&ram[0x3008], 4), 0x12345678);
+    step(2); CHECK_EQ(cpu.r[3], 0x12345678); CHECK_EQ(be_read(&ram[0x400C], 4), 0x12345678);
+    step(3); CHECK_EQ(cpu.r[4], 0x78); CHECK_EQ(ram[0x4004], 0x78);
+    step(1); CHECK_EQ(ram[0x3004], 0x0F);
+}
+
+static void test_shifts(void)
+{
+    begin();
+    cpu.r[1] = 0x80000001;
+    emit(0x4104); /* rotl */
+    emit(0x4105); /* rotr */
+    emit(0x4121); /* shar */
+    emit(0x4101); /* shlr */
+    emit(0x4124); /* rotcl */
+    emit(0x4125); /* rotcr */
+    emit(0x4129); /* shlr16 */
+    emit(0x4108); /* shll2 */
+    emit(0x4100); /* shll */
+    step(1); CHECK_EQ(cpu.r[1], 0x00000003); CHECK_EQ(T(), 1);
+    step(1); CHECK_EQ(cpu.r[1], 0x80000001); CHECK_EQ(T(), 1);
+    step(1); CHECK_EQ(cpu.r[1], 0xC0000000); CHECK_EQ(T(), 1);
+    step(1); CHECK_EQ(cpu.r[1], 0x60000000); CHECK_EQ(T(), 0);
+    step(1); CHECK_EQ(cpu.r[1], 0xC0000000); CHECK_EQ(T(), 0);
+    step(1); CHECK_EQ(cpu.r[1], 0x60000000); CHECK_EQ(T(), 0);
+    step(1); CHECK_EQ(cpu.r[1], 0x00006000);
+    step(1); CHECK_EQ(cpu.r[1], 0x00018000);
+    step(1); CHECK_EQ(cpu.r[1], 0x00030000); CHECK_EQ(T(), 0);
+}
+
+static void test_misc(void)
+{
+    begin();
+    cpu.r[1] = 0x12345678; cpu.r[3] = 0xAABBCCDD; cpu.r[8] = 0x00340000; cpu.r[9] = 0x2000;
+    emit(0x6218); /* swap.b r1,r2 */
+    step(1); CHECK_EQ(cpu.r[2], 0x12347856);
+    emit(0x6219); /* swap.w r1,r2 */
+    step(1); CHECK_EQ(cpu.r[2], 0x56781234);
+    emit(0x231D); /* xtrct r1,r3 */
+    step(1); CHECK_EQ(cpu.r[3], 0x5678AABB);
+    emit(0x641E); /* exts.b r1,r4 */
+    emit(0x651D); /* extu.w r1,r5 */
+    emit(0x661B); /* neg r1,r6 */
+    emit(0x6717); /* not r1,r7 */
+    step(4);
+    CHECK_EQ(cpu.r[4], 0x78); CHECK_EQ(cpu.r[5], 0x5678);
+    CHECK_EQ(cpu.r[6], 0xEDCBA988); CHECK_EQ(cpu.r[7], 0xEDCBA987);
+    emit(0x281C); /* cmp/str r1,r8 */
+    step(1); CHECK_EQ(T(), 1);
+    emit(0x491B); /* tas.b @r9 */
+    emit(0x491B);
+    step(1); CHECK_EQ(T(), 1); CHECK_EQ(ram[0x2000], 0x80);
+    step(1); CHECK_EQ(T(), 0);
+    emit(0x88FF); /* cmp/eq #-1,r0 */
+    cpu.r[0] = 0xFFFFFFFF;
+    step(1); CHECK_EQ(T(), 1);
+    emit(0x3A13); /* cmp/ge r1,r10 */
+    emit(0x3A12); /* cmp/hs r1,r10 */
+    cpu.r[10] = 0x80000000;
+    step(1); CHECK_EQ(T(), 0); /* signed: negative < positive */
+    step(1); CHECK_EQ(T(), 1); /* unsigned: bigger */
+}
+
+static void test_exceptions(void)
+{
+    /* trapa / rte */
+    begin();
+    vector(0x20, 0x1100);
+    emit(0xE101); /* 1000 mov #1,r1 */
+    emit(0xC320); /* 1002 trapa #32 */
+    emit(0x7101); /* 1004 add #1,r1 */
+    halt();
+    org = 0x1100;
+    emit(0x7110); /* add #16,r1 */
+    emit(0x002B); /* rte */
+    emit(NOP);
+    step(2); CHECK_EQ(cpu.pc, 0x1100); CHECK_EQ(cpu.r[15], STACK - 8);
+    CHECK_EQ(be_read(&ram[STACK - 8], 4), 0x1004);
+    run(); CHECK_EQ(cpu.r[1], 18); CHECK_EQ(cpu.r[15], STACK);
+
+    /* external interrupt: masked first, then accepted */
+    begin();
+    vector(0x41, 0x1200);
+    emit(NOP);    /* 1000 */
+    emit(0xE000); /* 1002 mov #0,r0 */
+    emit(0x400E); /* 1004 ldc r0,sr */
+    emit(NOP);    /* 1006 */
+    emit(NOP);    /* 1008 */
+    halt();
+    org = 0x1200;
+    emit(0x7501); /* add #1,r5 */
+    emit(0x002B); /* rte */
+    emit(NOP);
+    sh2_set_irl(&cpu, 6, 0x41);
+    step(3); CHECK_EQ(cpu.pc, 0x1006); /* I=15 kept it out so far */
+    step(1); CHECK_EQ(cpu.pc, 0x1200); CHECK_EQ((cpu.sr >> 4) & 0xF, 6);
+    CHECK_EQ(be_read(&ram[STACK - 8], 4), 0x1006);
+    CHECK_EQ(be_read(&ram[STACK - 4], 4), 0);
+    sh2_set_irl(&cpu, 0, 0);
+    run(); CHECK_EQ(cpu.r[5], 1); CHECK_EQ(cpu.sr & 0xF0, 0); CHECK_EQ(cpu.pc, 0x100A);
+
+    /* sleep wakes up on an interrupt */
+    begin();
+    vector(0x41, 0x1200);
+    emit(0xE000); /* 1000 mov #0,r0 */
+    emit(0x400E); /* 1002 ldc r0,sr */
+    emit(0x001B); /* 1004 sleep */
+    halt();       /* 1006 */
+    org = 0x1200;
+    emit(0x002B); emit(NOP);
+    step(10); CHECK_EQ(cpu.sleeping, 1); CHECK_EQ(cpu.pc, 0x1006);
+    sh2_set_irl(&cpu, 1, 0x41);
+    step(1); CHECK_EQ(cpu.sleeping, 0); CHECK_EQ(cpu.pc, 0x1200);
+
+    /* general illegal instruction */
+    begin();
+    vector(4, 0x1300);
+    emit(0xFFFF);
+    step(1); CHECK_EQ(cpu.pc, 0x1300); CHECK_EQ(be_read(&ram[STACK - 8], 4), 0x1000);
+
+    /* slot illegal instruction: a branch in a delay slot */
+    begin();
+    vector(6, 0x1400);
+    emit(0xA006); /* 1000 bra 0x1010 */
+    emit(0xA000); /* 1002 bra (illegal here) */
+    step(1); CHECK_EQ(cpu.pc, 0x1400); CHECK_EQ(be_read(&ram[STACK - 8], 4), 0x1010);
+}
+
+static void test_onchip(void)
+{
+    begin();
+    /* DIVU 32 / 32 */
+    sh2_mem_write(&cpu, 0xFFFFFF00, 7, 4);
+    sh2_mem_write(&cpu, 0xFFFFFF04, 100, 4);
+    CHECK_EQ(sh2_mem_read(&cpu, 0xFFFFFF04, 4), 14);
+    CHECK_EQ(sh2_mem_read(&cpu, 0xFFFFFF10, 4), 2);
+    CHECK_EQ(sh2_mem_read(&cpu, 0xFFFFFF14, 4), 14);
+    sh2_mem_write(&cpu, 0xFFFFFF00, (u32)-7, 4);
+    sh2_mem_write(&cpu, 0xFFFFFF04, 100, 4);
+    CHECK_EQ(sh2_mem_read(&cpu, 0xFFFFFF04, 4), (u32)-14);
+    CHECK_EQ(sh2_mem_read(&cpu, 0xFFFFFF10, 4), 2);
+    /* DIVU 64 / 32 */
+    sh2_mem_write(&cpu, 0xFFFFFF00, 0x10000, 4);
+    sh2_mem_write(&cpu, 0xFFFFFF10, 1, 4);
+    sh2_mem_write(&cpu, 0xFFFFFF14, 0, 4);
+    CHECK_EQ(sh2_mem_read(&cpu, 0xFFFFFF14, 4), 0x10000);
+    CHECK_EQ(sh2_mem_read(&cpu, 0xFFFFFF08, 4), 0);
+    /* division by zero raises OVF */
+    sh2_mem_write(&cpu, 0xFFFFFF00, 0, 4);
+    sh2_mem_write(&cpu, 0xFFFFFF04, 5, 4);
+    CHECK_EQ(sh2_mem_read(&cpu, 0xFFFFFF08, 4) & 1, 1);
+    CHECK_EQ(sh2_mem_read(&cpu, 0xFFFFFF04, 4), 0x7FFFFFFF);
+
+    /* DIVU overflow interrupt */
+    begin();
+    vector(0x50, 0x1500);
+    emit(NOP);
+    cpu.sr = 0;
+    sh2_mem_write(&cpu, 0xFFFFFEE2, 0x5000, 2); /* IPRA: DIVU level 5 */
+    sh2_mem_write(&cpu, 0xFFFFFF0C, 0x50, 4);   /* VCRDIV */
+    sh2_mem_write(&cpu, 0xFFFFFF08, 2, 4);      /* OVFIE */
+    sh2_mem_write(&cpu, 0xFFFFFF04, 5, 4);      /* 5 / 0 */
+    step(1); CHECK_EQ(cpu.pc, 0x1500); CHECK_EQ((cpu.sr >> 4) & 0xF, 5);
+
+    /* FRT counts cycles / 8 by default and can raise OVI */
+    begin();
+    for (int i = 0; i < 64; i++)
+        emit(NOP);
+    step(16);
+    CHECK_EQ(sh2_mem_read(&cpu, 0xFFFFFE12, 2), 2);
+    sh2_mem_write(&cpu, 0xFFFFFE12, 0xFFFF, 2);
+    step(8);
+    CHECK_EQ(sh2_mem_read(&cpu, 0xFFFFFE11, 1) & 0x02, 0x02);
+    sh2_mem_write(&cpu, 0xFFFFFE11, 0, 1);
+    CHECK_EQ(sh2_mem_read(&cpu, 0xFFFFFE11, 1) & 0x02, 0);
+
+    /* input capture latches FRC */
+    sh2_mem_write(&cpu, 0xFFFFFE12, 0x1234, 2);
+    sh2_frt_input_capture(&cpu);
+    CHECK_EQ(sh2_mem_read(&cpu, 0xFFFFFE18, 2), 0x1234);
+    CHECK_EQ(sh2_mem_read(&cpu, 0xFFFFFE11, 1) & 0x80, 0x80);
+
+    /* cache data array works as RAM */
+    sh2_mem_write(&cpu, 0xC0000010, 0xCAFEBABE, 4);
+    CHECK_EQ(sh2_mem_read(&cpu, 0xC0000010, 4), 0xCAFEBABE);
+}
+
+static void test_dasm(void)
+{
+    char b[64];
+    CHECK_STR(sh2_dasm(0, 0x0009, b, sizeof b), "nop");
+    CHECK_STR(sh2_dasm(0, 0xE1FB, b, sizeof b), "mov     #-5,r1");
+    CHECK_STR(sh2_dasm(0, 0x6123, b, sizeof b), "mov     r2,r1");
+    CHECK_STR(sh2_dasm(0, 0x2F16, b, sizeof b), "mov.l   r1,@-r15");
+    CHECK_STR(sh2_dasm(0, 0x5323, b, sizeof b), "mov.l   @(12,r2),r3");
+    CHECK_STR(sh2_dasm(0x1000, 0xA002, b, sizeof b), "bra     0x00001008");
+    CHECK_STR(sh2_dasm(0x1008, 0x8BFC, b, sizeof b), "bf      0x00001004");
+    CHECK_STR(sh2_dasm(0x1002, 0xD205, b, sizeof b), "mov.l   @(0x00001018),r2");
+    CHECK_STR(sh2_dasm(0, 0x8112, b, sizeof b), "mov.w   r0,@(4,r1)");
+    CHECK_STR(sh2_dasm(0, 0x412F, b, sizeof b), "mac.w   @r2+,@r1+");
+    CHECK_STR(sh2_dasm(0, 0xC320, b, sizeof b), "trapa   #32");
+    CHECK_STR(sh2_dasm(0, 0xFFFF, b, sizeof b), ".word   0xFFFF");
+}
+
+static void test_saturn_bus(void)
+{
+    saturn_t *sat = saturn_create();
+    if (!sat) { fails++; puts("FAIL: saturn_create"); return; }
+
+    /* tiny fake BIOS: reset vectors plus a program that fills VDP2 VRAM */
+    be_write(&sat->bios[0], 0x00000200, 4);
+    be_write(&sat->bios[4], 0x06002000, 4);
+    u8 *p = &sat->bios[0x200];
+    be_write(p + 0,  0xD103, 2);     /* 200 mov.l @(0x210),r1  (VDP2 VRAM) */
+    be_write(p + 2,  0xE210, 2);     /* 202 mov #16,r2 */
+    be_write(p + 4,  0x2122, 2);     /* 204 mov.l r2,@r1 */
+    be_write(p + 6,  0x7104, 2);     /* 206 add #4,r1 */
+    be_write(p + 8,  0x4210, 2);     /* 208 dt r2 */
+    be_write(p + 10, 0x8BFB, 2);     /* 20A bf 0x204 */
+    be_write(p + 12, HALT, 2);       /* 20C */
+    be_write(p + 14, NOP, 2);
+    be_write(p + 16, 0x25E00000, 4); /* 210, through the cache-through mirror */
+    saturn_reset(sat);
+
+    CHECK_EQ(sat->master.pc, 0x200);
+    CHECK_EQ(sat->master.r[15], 0x06002000);
+    for (int i = 0; i < 200; i++)
+        saturn_step(sat);
+    CHECK_EQ(sat->master.pc, 0x20C);
+    CHECK_EQ(be_read(&sat->vdp2_vram[0], 4), 16);
+    CHECK_EQ(be_read(&sat->vdp2_vram[60], 4), 1);
+    CHECK_EQ(sat->unmapped_count, 0);
+
+    /* ROM is read only */
+    saturn_write(sat, 0x00000000, 0x12345678, 4);
+    CHECK_EQ(saturn_read(sat, 0x00000000, 4), 0x00000200);
+
+    /* work RAM and its mirrors */
+    saturn_write(sat, 0x06000100, 0xA5A5F00D, 4);
+    CHECK_EQ(saturn_read(sat, 0x06100100, 4), 0xA5A5F00D);
+    CHECK_EQ(sh2_mem_read(&sat->master, 0x26000102, 2), 0xF00D);
+    saturn_write(sat, 0x00200000, 0x77, 1);
+    CHECK_EQ(sat->wram_lo[0], 0x77);
+    CHECK_EQ(saturn_read(sat, 0x06000100, 1), 0xA5);
+
+    /* unmapped reads are counted */
+    saturn_read(sat, 0x02000000, 4);
+    CHECK_EQ(sat->unmapped_count, 1);
+
+    /* BCR1 tells master and slave apart */
+    CHECK_EQ(sh2_mem_read(&sat->master, 0xFFFFFFE0, 4), 0x03F0);
+    CHECK_EQ(sh2_mem_read(&sat->slave, 0xFFFFFFE0, 4), 0x83F0);
+
+    /* MINIT hits the slave's input capture */
+    saturn_write(sat, 0x01000000, 0, 2);
+    CHECK_EQ(sat->slave.io[0x11] & 0x80, 0x80);
+    CHECK_EQ(sat->master.io[0x11] & 0x80, 0);
+
+    saturn_destroy(sat);
+}
+
+int main(void)
+{
+    test_arith();
+    test_branches();
+    test_div1();
+    test_mul();
+    test_memory();
+    test_shifts();
+    test_misc();
+    test_exceptions();
+    test_onchip();
+    test_dasm();
+    test_saturn_bus();
+
+    printf("%d checks, %d failures\n", checks, fails);
+    return fails ? 1 : 0;
+}

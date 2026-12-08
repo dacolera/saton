@@ -1,0 +1,59 @@
+#ifndef SATON_SH2_H
+#define SATON_SH2_H
+
+#include "types.h"
+
+/* Hitachi SH-2 (SH7604) interpreter. The Saturn has two of them. */
+
+#define SH2_SR_T    0x001u
+#define SH2_SR_S    0x002u
+#define SH2_SR_Q    0x100u
+#define SH2_SR_M    0x200u
+#define SH2_SR_MASK 0x3F3u
+
+/* External bus seen by the CPU. Addresses arrive already reduced to 27 bits
+ * and aligned to the access size (1, 2 or 4 bytes). */
+typedef struct sh2_bus {
+    void *ctx;
+    u32  (*read)(void *ctx, u32 addr, unsigned size);
+    void (*write)(void *ctx, u32 addr, u32 value, unsigned size);
+    void (*irq_ack)(void *ctx, unsigned level); /* optional */
+} sh2_bus_t;
+
+typedef struct sh2 {
+    u32 r[16];
+    u32 sr, gbr, vbr, mach, macl, pr, pc;
+
+    bool sleeping;
+    bool is_slave;
+    bool nmi_pending;
+    u8   irl_level;   /* external interrupt request, 0 = none */
+    u8   irl_vector;
+    u64  cycles;
+
+    sh2_bus_t bus;
+
+    /* On-chip state */
+    u8  cache_ram[0x1000]; /* cache data array, usable as RAM (0xC0000000) */
+    u8  io[0x200];         /* raw registers 0xFFFFFE00-0xFFFFFFFF */
+    u32 dvsr, dvdnt, dvcr, vcrdiv, dvdnth, dvdntl; /* DIVU */
+    u16 frc, ocra, ocrb, ficr;                     /* FRT */
+    u32 frt_acc;
+} sh2_t;
+
+void sh2_init(sh2_t *s, const sh2_bus_t *bus, bool is_slave);
+void sh2_reset(sh2_t *s);
+int  sh2_step(sh2_t *s); /* runs one instruction, returns cycles spent */
+
+void sh2_set_irl(sh2_t *s, unsigned level, unsigned vector);
+void sh2_nmi(sh2_t *s);
+void sh2_frt_input_capture(sh2_t *s);
+
+/* Full 32-bit address space access, as the CPU itself sees it. */
+u32  sh2_mem_read(sh2_t *s, u32 addr, unsigned size);
+void sh2_mem_write(sh2_t *s, u32 addr, u32 value, unsigned size);
+
+/* Disassembles one opcode into out, returns out. */
+char *sh2_dasm(u32 pc, u16 op, char *out, size_t cap);
+
+#endif
