@@ -212,6 +212,8 @@ saturn_t *saturn_create(void)
     if (!sat)
         return NULL;
 
+    sat->cpu_slice = SAT_CPU_SLICE;
+
     sh2_bus_t bus = { sat, bus_read, bus_write, bus_irq_ack, { 0 }, { 0 } };
 
     /* plain memory the CPUs reach without going through the bus functions:
@@ -282,6 +284,8 @@ int saturn_step(saturn_t *sat)
     }
     if (sat->slave_on) {
         sat->slave_debt += cyc;
+        /* once the master is a slice ahead the slave runs all it is owed */
+        if (sat->slave_debt >= sat->cpu_slice)
         while (sat->slave_debt > 0) {
             turn = sh2_idle_cycles(&sat->slave);
             unsigned n = turn ? (unsigned)((sat->slave_debt + turn - 1) / turn) : 0;
