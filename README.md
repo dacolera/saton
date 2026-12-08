@@ -29,7 +29,7 @@ nenhum é jogável ainda: falta boa parte do vídeo e o áudio de CD.
 | Disassembler SH-2 | Completo, usado pelo `--trace` e pelo `--dasm` |
 | 68000 (CPU de som) | Conjunto de instruções completo, exceções, interrupções autovetoradas, STOP |
 | SCSP | Registradores, três timers, os dois controladores de interrupção (68000 e CPU principal) e os 32 slots PCM (afinação, laços, envelope, nível, pan) e o DSP de efeitos, mixados e gravados com `--wav`. A vinheta de abertura da BIOS já sai na gravação |
-| Janela e teclado | Linux, protocolo X11 falado direto pelo socket (sem Xlib), um controle digital no teclado |
+| Janela e teclado | Linux, protocolo X11 falado direto pelo socket (sem Xlib), um controle digital no teclado. A ampliação da imagem fica com o servidor (extensão RENDER), com ampliação por software quando ela não existe |
 | Saída de som | Linux, protocolo nativo do PulseAudio falado direto pelo socket (sem libpulse), junto com a janela |
 | Cartucho, áudio de CD | Ainda não |
 
