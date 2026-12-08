@@ -5,8 +5,10 @@
  * CPU). The 32 slots play PCM from sound RAM with pitch, loops, envelope,
  * level and pan, mixed to the direct output.
  *
- * Not done yet: FM between slots, the LFOs, the effect DSP and its sends,
- * DMA and MIDI. Envelope times follow the shape of the chip's rate table
+ * The effect DSP runs its 128 step program once per sample on the slots'
+ * effect sends and its outputs are mixed back in.
+ *
+ * Not done yet: FM between slots, the LFOs, DMA and MIDI. Envelope times follow the shape of the chip's rate table
  * (halving every four rate steps) rather than its exact step pattern. */
 #include "saturn.h"
 
@@ -176,6 +178,20 @@ static s32 apply_att(s32 v, u32 att)
     return att >= ATT_SILENT ? 0 : (v * gain_tab[att & 63]) >> (12 + (att >> 6));
 }
 
+/* Adds a signal to the stereo mix through a send level (0 off, 7 full,
+ * 6 dB steps) and a pan (3 dB steps, 15 = off on that side). */
+static void output(const scsp_t *s, s32 v, u32 level, u32 pan, s32 *left, s32 *right)
+{
+    u32 mvol = be_read(&s->reg[0x400], 2) & 15;
+
+    if (!level || !mvol)
+        return;
+    u32 att = (7 - level) * 64 + (15 - mvol) * 32;
+    u32 side = (pan & 15) == 15 ? ATT_SILENT : (pan & 15) * 32;
+    *left  += apply_att(v, att + (pan & 0x10 ? 0 : side));
+    *right += apply_att(v, att + (pan & 0x10 ? side : 0));
+}
+
 /* Advances one slot by one output sample and adds it to the mix. */
 static void slot_run(saturn_t *sat, int n, s32 *left, s32 *right)
 {
@@ -196,13 +212,11 @@ static void slot_run(saturn_t *sat, int n, s32 *left, s32 *right)
     /* level: envelope, total level, send level and pan, all in 6/64 dB steps */
     u32 eg = sl->eg_state == 0 && (slot_reg(s, n, 0x08) & 0x20) ? 0 : sl->eg >> 16;
     u32 disdl = out >> 13, pan = (out >> 8) & 31;
-    u32 mvol = be_read(&s->reg[0x400], 2) & 15;
-    if (disdl && mvol) {
-        u32 att = eg + (slot_reg(s, n, 0x0C) & 0xFF) * 4 + (7 - disdl) * 64 + (15 - mvol) * 32;
-        u32 side = (pan & 15) == 15 ? ATT_SILENT : (pan & 15) * 32;
-        *left  += apply_att(v, att + (pan & 0x10 ? 0 : side));
-        *right += apply_att(v, att + (pan & 0x10 ? side : 0));
-    }
+    u32 imxl = slot_reg(s, n, 0x14) & 7;
+    v = apply_att(v, eg + (slot_reg(s, n, 0x0C) & 0xFF) * 4);
+    output(s, v, disdl, pan, left, right);
+    if (imxl) /* effect send into one of the DSP inputs */
+        s->mixs[(slot_reg(s, n, 0x14) >> 3) & 15] += (v << 4) >> (7 - imxl);
 
     /* next position */
     if (oct & 8) inc >>= 16 - oct; else inc <<= oct;
@@ -226,14 +240,133 @@ static void slot_run(saturn_t *sat, int n, s32 *left, s32 *right)
     slot_envelope(s, n, sl);
 }
 
+/* ---- effect DSP -------------------------------------------------------------
+ *
+ * A 128 step microprogram per sample. Each step multiplies X (an input or
+ * a work value) by Y (a coefficient), adds B, and can store the shifted
+ * result in the work ring, in the delay memory in sound RAM, or in one of
+ * the 16 outputs. Delay memory holds 16 bit floating point values. */
+
+static s32 sext24(s32 v) { return (s32)((u32)v << 8) >> 8; }
+
+static s32 sat24(s32 v) { return v > 0x7FFFFF ? 0x7FFFFF : v < -0x800000 ? -0x800000 : v; }
+
+static u16 dsp_pack(s32 val)
+{
+    u32 sign = ((u32)val >> 23) & 1;
+    u32 t = ((u32)val ^ ((u32)val << 1)) & 0xFFFFFF;
+    u32 exponent = 0;
+
+    for (int k = 0; k < 12; k++) {
+        if (t & 0x800000) break;
+        t <<= 1;
+        exponent++;
+    }
+    u32 m = exponent < 12 ? ((u32)val << exponent) & 0x3FFFFF : (u32)val << 11;
+    return (u16)(((m >> 11) & 0x7FF) | (sign << 15) | (exponent << 11));
+}
+
+static s32 dsp_unpack(u32 val)
+{
+    u32 sign = (val >> 15) & 1, exponent = (val >> 11) & 15;
+    u32 u = (val & 0x7FF) << 11;
+
+    if (exponent > 11) { exponent = 11; u |= sign << 22; }
+    else u |= (sign ^ 1) << 22;
+    u |= sign << 23;
+    return sext24((s32)u) >> exponent;
+}
+
+static void dsp_run(saturn_t *sat)
+{
+    scsp_t *s = &sat->scsp;
+    u32 rb = be_read(&s->reg[0x402], 2);
+    u32 ring_mask = (0x2000u << ((rb >> 7) & 3)) - 1, ring_base = (rb & 0x7F) << 12;
+    s32 acc = 0, shifted = 0, memval = 0, y_reg = 0;
+    u32 frc = 0, adrs = 0;
+
+    memset(s->efreg, 0, sizeof s->efreg);
+    for (int step = 0; step < s->dsp_steps; step++) {
+        const u8 *ins = &s->reg[0x800 + step * 8];
+        u32 w0 = be_read(ins, 2), w1 = be_read(ins + 2, 2), w2 = be_read(ins + 4, 2), w3 = be_read(ins + 6, 2);
+        u32 tra = (w0 >> 8) & 0x7F, twa = w0 & 0x7F, ira = (w1 >> 6) & 0x3F, shift = (w2 >> 4) & 3;
+        s32 inputs, b = 0, x, y;
+
+        if (!(w0 | w1 | w2 | w3))
+            continue;
+
+        if (ira < 0x20)      inputs = s->mems[ira];
+        else if (ira < 0x30) inputs = sext24(s->mixs[ira - 0x20] << 4);
+        else if (ira < 0x32) inputs = sext24(s->exts[ira - 0x30] << 8);
+        else                 inputs = 0;
+
+        if (w1 & 0x0020) s->mems[w1 & 0x1F] = memval;                 /* IWT */
+
+        if (!(w2 & 0x0002)) {                                         /* ZERO */
+            b = w2 & 0x0001 ? acc : s->temp[(tra + s->dsp_dec) & 0x7F]; /* BSEL */
+            if (w2 & 0x0004) b = -b;                                  /* NEGB */
+        }
+        x = w1 & 0x8000 ? inputs : s->temp[(tra + s->dsp_dec) & 0x7F]; /* XSEL */
+        switch ((w1 >> 13) & 3) {                                     /* YSEL */
+        case 0:  y = (s32)frc; break;
+        case 1:  y = (s16)be_read(&s->reg[0x700 + ((w3 >> 9) & 0x3F) * 2], 2) >> 3; break;
+        case 2:  y = (y_reg >> 11) & 0x1FFF; break;
+        default: y = (y_reg >> 4) & 0x0FFF; break;
+        }
+        if (w2 & 0x0008) y_reg = inputs;                              /* YRL */
+
+        switch (shift) {
+        case 0:  shifted = sat24(acc); break;
+        case 1:  shifted = sat24(acc * 2); break;
+        case 2:  shifted = sext24(acc * 2); break;
+        default: shifted = sext24(acc); break;
+        }
+        y = (s32)((u32)y << 19) >> 19; /* 13 bit signed */
+        acc = (s32)(((s64)x * y) >> 12) + b;
+
+        if (w0 & 0x0080) s->temp[(twa + s->dsp_dec) & 0x7F] = shifted; /* TWT */
+        if (w2 & 0x0040)                                              /* FRCL */
+            frc = shift == 3 ? (u32)shifted & 0x0FFF : ((u32)shifted >> 11) & 0x1FFF;
+
+        if (w2 & 0x6000) {                                            /* MRD or MWT */
+            bool table = w2 & 0x8000;
+            u32 addr = be_read(&s->reg[0x780 + ((w3 >> 2) & 0x1F) * 2], 2);
+
+            if (!table) addr += s->dsp_dec;
+            if (w3 & 0x0002) addr += adrs & 0x0FFF;                   /* ADREB */
+            if (w3 & 0x0001) addr++;                                  /* NXADR */
+            addr &= table ? 0xFFFF : ring_mask;
+            u8 *mem = &sat->sound_ram[((ring_base + addr) << 1) & 0x7FFFE];
+            if ((w2 & 0x2000) && (step & 1))                          /* MRD */
+                memval = w3 & 0x8000 ? (s32)((s16)be_read(mem, 2)) * 256 : dsp_unpack(be_read(mem, 2));
+            if ((w2 & 0x4000) && (step & 1))                          /* MWT */
+                be_write(mem, w3 & 0x8000 ? (u32)(shifted >> 8) & 0xFFFF : dsp_pack(shifted), 2);
+        }
+        if (w2 & 0x0080)                                              /* ADRL */
+            adrs = shift == 3 ? ((u32)shifted >> 12) & 0xFFF : (u32)(inputs >> 16);
+        if (w2 & 0x1000) s->efreg[(w2 >> 8) & 15] += shifted >> 8;    /* EWT */
+    }
+    s->dsp_dec--;
+}
+
 static void mix_sample(saturn_t *sat)
 {
     scsp_t *s = &sat->scsp;
     s32 left = 0, right = 0;
 
+    memset(s->mixs, 0, sizeof s->mixs);
     for (int n = 0; n < 32; n++)
         if (s->slot[n].on)
             slot_run(sat, n, &left, &right);
+    if (s->dsp_steps) {
+        /* the DSP outputs come back through the effect sends of slots 0 to 15 */
+        dsp_run(sat);
+        for (int n = 0; n < 16; n++) {
+            u32 out = slot_reg(s, n, 0x16);
+            if (s->efreg[n])
+                output(s, s->efreg[n], (out >> 5) & 7, out & 31, &left, &right);
+        }
+    }
     if (s->audio_len < SCSP_AUDIO_MAX) {
         s->audio[s->audio_len * 2]     = (s16)(left  > 32767 ? 32767 : left  < -32768 ? -32768 : left);
         s->audio[s->audio_len * 2 + 1] = (s16)(right > 32767 ? 32767 : right < -32768 ? -32768 : right);
@@ -288,6 +421,8 @@ static void write16(saturn_t *sat, u32 off, u32 v)
     be_write(&s->reg[off], v, 2);
     if (off >= REG_SCIEB && off <= REG_MCIRE)
         update_irq(sat);
+    if (off >= 0x800 && off < 0xC00 && v && (int)((off - 0x800) / 8) >= s->dsp_steps)
+        s->dsp_steps = (int)((off - 0x800) / 8) + 1; /* the program got longer */
     if (off < 0x400 && !(off & 0x1F) && (v & 0x1000))
         key_on_execute(sat); /* KYONEX: every slot takes its KYONB now */
 }

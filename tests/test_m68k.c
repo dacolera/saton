@@ -364,6 +364,49 @@ static void test_scsp_slots(void)
     saturn_destroy(sat);
 }
 
+static void test_scsp_dsp(void)
+{
+    static const int expect[10] = { 0, 500, 1000, 1500, 2000, 2500, 3000, 3500, 2000, 2500 };
+    saturn_t *sat = saturn_create();
+    if (!sat) { fails++; puts("FAIL: saturn_create"); return; }
+    saturn_reset(sat);
+
+    /* the same looping ramp as above, sent only to DSP input 0 */
+    for (unsigned i = 0; i < 16; i++)
+        saturn_write(sat, 0x25A01000 + i * 2, i * 1000, 2);
+    saturn_write(sat, 0x25B00400, 0x000F, 2);
+    saturn_write(sat, 0x25B00002, 0x1000, 2);
+    saturn_write(sat, 0x25B00004, 4, 2);
+    saturn_write(sat, 0x25B00006, 8, 2);
+    saturn_write(sat, 0x25B00008, 0x001F, 2);
+    saturn_write(sat, 0x25B0000A, 0x3C1F, 2);
+    saturn_write(sat, 0x25B00014, 0x0007, 2); /* input 0 at full level */
+    saturn_write(sat, 0x25B00016, 0x00E0, 2); /* no direct send; effect return 0 at full level */
+
+    /* program: step 0 multiplies input 0 by coefficient 0 (one half),
+     * step 1 stores the result in output 0 */
+    saturn_write(sat, 0x25B00700, 0x4000, 2);
+    saturn_write(sat, 0x25B00802, 0xA800, 2); /* XSEL, YSEL = coefficient, IRA = input 0 */
+    saturn_write(sat, 0x25B00804, 0x0002, 2); /* ZERO */
+    saturn_write(sat, 0x25B0080C, 0x1000, 2); /* EWT, EWA = 0 */
+    CHECK_EQ(sat->scsp.dsp_steps, 2);
+
+    saturn_write(sat, 0x25B00000, 0x1820, 2);
+    run_samples(sat, 10);
+    for (int i = 0; i < 10; i++) {
+        CHECK_EQ(sat->scsp.audio[i * 2], expect[i]);
+        CHECK_EQ(sat->scsp.audio[i * 2 + 1], expect[i]);
+    }
+
+    /* effect return turned off: silence */
+    saturn_write(sat, 0x25B00016, 0x0000, 2);
+    run_samples(sat, 2);
+    CHECK_EQ(sat->scsp.audio[0], 0);
+    CHECK_EQ(sat->scsp.audio[2], 0);
+
+    saturn_destroy(sat);
+}
+
 int main(void)
 {
     test_arith();
@@ -372,6 +415,7 @@ int main(void)
     test_exceptions();
     test_scsp();
     test_scsp_slots();
+    test_scsp_dsp();
 
     printf("%d checks, %d failures\n", checks, fails);
     return fails ? 1 : 0;

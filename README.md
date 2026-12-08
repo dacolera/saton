@@ -11,8 +11,8 @@ Regra do projeto: nenhuma dependência de terceiros. Só o compilador C, a libc 
 A BIOS original inicializa, autentica o disco e entrega o controle ao jogo. Os
 primeiros jogos comerciais já executam seu próprio código e desenham na tela
 (texto de abertura do Panzer Dragoon, tela de memória do Burning Rangers) e
-respondem ao controle em uma janela própria, mas nenhum é jogável ainda: falta
-som e boa parte do vídeo.
+respondem ao controle em uma janela própria, e o som do SCSP já sai em gravação,
+mas nenhum é jogável ainda: falta som ao vivo e boa parte do vídeo.
 
 | Componente | Situação |
 |---|---|
@@ -27,7 +27,7 @@ som e boa parte do vídeo.
 | Imagens de disco | CHD v5 (descompressores LZMA e deflate próprios, verificação por CRC), CUE/BIN e ISO |
 | Disassembler SH-2 | Completo, usado pelo `--trace` e pelo `--dasm` |
 | 68000 (CPU de som) | Conjunto de instruções completo, exceções, interrupções autovetoradas, STOP |
-| SCSP | Registradores, três timers, os dois controladores de interrupção (68000 e CPU principal) e os 32 slots PCM (afinação, laços, envelope, nível, pan), mixados na saída direta e gravados com `--wav` |
+| SCSP | Registradores, três timers, os dois controladores de interrupção (68000 e CPU principal) e os 32 slots PCM (afinação, laços, envelope, nível, pan) e o DSP de efeitos, mixados e gravados com `--wav`. A vinheta de abertura da BIOS já sai na gravação |
 | Janela e teclado | Linux, protocolo X11 falado direto pelo socket (sem Xlib), um controle digital no teclado |
 | Cartucho, áudio | Ainda não |
 
@@ -41,9 +41,9 @@ subcódigo, placa MPEG e a interrupção para o host. No CHD, as faixas de áudi
 FLAC ainda não são decodificadas (leem como silêncio) e o CUE/BIN e o ISO só
 foram exercitados por testes sintéticos. No 68000 não há
 exceção de erro de endereço nem modo trace, e o tempo é aproximado em quatro
-ciclos por acesso ao barramento. No SCSP faltam o DSP de efeitos e seus envios (a vinheta da BIOS
-passa só por ele, então ainda sai muda), FM entre slots, LFOs, DMA e MIDI, e os
-tempos de envelope seguem a forma da tabela do chip, não o padrão exato de passos.
+ciclos por acesso ao barramento. No SCSP faltam FM entre slots, LFOs, DMA, MIDI e a entrada
+externa (áudio de CD), e os tempos de envelope seguem a forma da tabela do chip,
+não o padrão exato de passos.
 
 ## Uso
 
@@ -100,7 +100,7 @@ tests/           testes do núcleo
 
 ## Próximos passos
 
-1. DSP de efeitos do SCSP e saída de áudio ao vivo.
+1. Saída de áudio ao vivo.
 2. Restante do VDP2 (rotação, janelas, color calculation, entrelaçado) e do VDP1 (framebuffer de 8 bits).
 3. Decodificador FLAC para as faixas de áudio dos CHD e áudio de CD.
 4. Backup RAM persistente em arquivo.

@@ -153,6 +153,15 @@ typedef struct scsp_slot {
 typedef struct scsp {
     scsp_slot_t slot[32];
     u32  noise;
+
+    /* effect DSP */
+    s32  mixs[16];         /* slot sends into the DSP, 20 bit */
+    s32  temp[128];        /* work ring, 24 bit */
+    s32  mems[32];         /* values read from the delay memory, 24 bit */
+    s32  efreg[16];        /* DSP outputs, 16 bit */
+    s32  exts[2];          /* external (CD) input, 16 bit */
+    u32  dsp_dec;          /* ring position, counts down once per sample */
+    int  dsp_steps;        /* program steps worth running, 0 = no program */
     s16  audio[SCSP_AUDIO_MAX * 2]; /* left, right at 44.1 kHz */
     int  audio_len;                 /* frames waiting; the front end resets it */
 
