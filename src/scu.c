@@ -71,25 +71,13 @@ static bool is_b_bus(u32 addr)
     return addr >= 0x05A00000 && addr < 0x05FE0000;
 }
 
-static void dma_run(saturn_t *sat, int level)
+/* Copies one block. The B-bus is 16 bits wide and there the write step
+ * applies to every word; elsewhere the addresses just move forward. */
+static void dma_copy(saturn_t *sat, u32 *src_p, u32 *dst_p, u32 count, u32 read_add, u32 write_add)
 {
-    scu_t *s = &sat->scu;
-    u32 *r = &s->reg[level * 8];
-    u32 src = r[0] & 0x07FFFFFF, dst = r[1] & 0x07FFFFFF;
-    u32 count = level == 0 ? (r[2] & 0xFFFFF) : (r[2] & 0xFFF);
-    u32 read_add = (r[3] & 0x100) ? 4 : 0;
-    u32 write_code = r[3] & 7;
-    u32 write_add = write_code ? (1u << write_code) : 0;
+    u32 src = *src_p, dst = *dst_p;
 
-    if (count == 0)
-        count = level == 0 ? 0x100000 : 0x1000;
-
-    if (r[5] & 0x01000000) {
-        /* indirect mode is not implemented yet */
-        if (sat->verbose)
-            sat->unmapped_count++;
-    } else if (is_b_bus(dst)) {
-        /* B-bus is 16 bits wide: the write step applies to every word */
+    if (is_b_bus(dst)) {
         for (u32 i = 0; i < count; i += 2) {
             saturn_write(sat, dst, saturn_read(sat, src, 2), 2);
             dst += write_add;
@@ -102,9 +90,50 @@ static void dma_run(saturn_t *sat, int level)
             src += read_add ? 1 : 0;
         }
     }
+    *src_p = src;
+    *dst_p = dst;
+}
 
-    if (r[5] & 0x00010000) r[0] = src;   /* read address update */
-    if (r[5] & 0x00000100) r[1] = dst;   /* write address update */
+/* A table that never ends would hang the machine; no program needs this many. */
+#define DMA_INDIRECT_MAX 1024
+
+static void dma_run(saturn_t *sat, int level)
+{
+    scu_t *s = &sat->scu;
+    u32 *r = &s->reg[level * 8];
+    u32 size_mask = level == 0 ? 0xFFFFF : 0xFFF;
+    u32 read_add = (r[3] & 0x100) ? 4 : 0;
+    u32 write_code = r[3] & 7;
+    u32 write_add = write_code ? (1u << write_code) : 0;
+
+    if (r[5] & 0x01000000) {
+        /* Indirect mode: the write address register points to a table of
+         * blocks, three long words each: size, destination, source. Bit 31
+         * of the source marks the last block. Assumed, not yet seen in a
+         * program: the size uses the same width as the count register, and
+         * the write address update leaves the register after the table. */
+        u32 table = r[1] & 0x07FFFFFF;
+        for (int n = 0; n < DMA_INDIRECT_MAX; n++, table += 12) {
+            u32 count = saturn_read(sat, table, 4) & size_mask;
+            u32 dst = saturn_read(sat, table + 4, 4) & 0x07FFFFFF;
+            u32 last = saturn_read(sat, table + 8, 4);
+            u32 src = last & 0x07FFFFFF;
+
+            dma_copy(sat, &src, &dst, count ? count : size_mask + 1, read_add, write_add);
+            if (last & 0x80000000) {
+                table += 12;
+                break;
+            }
+        }
+        if (r[5] & 0x00000100) r[1] = table;
+    } else {
+        u32 src = r[0] & 0x07FFFFFF, dst = r[1] & 0x07FFFFFF;
+        u32 count = r[2] & size_mask;
+
+        dma_copy(sat, &src, &dst, count ? count : size_mask + 1, read_add, write_add);
+        if (r[5] & 0x00010000) r[0] = src;   /* read address update */
+        if (r[5] & 0x00000100) r[1] = dst;   /* write address update */
+    }
     r[4] &= ~1u;
     scu_raise(sat, SCU_INT_DMA0_END - level);
 }
