@@ -1,5 +1,8 @@
 CC       ?= gcc
-CFLAGS   ?= -O3 -flto -g
+# Instruction set the build may use. The default asks for AVX2 and what
+# came with it (2013 onwards). For the Steam Deck: make ARCH=-march=znver2
+ARCH     ?= -mavx2 -mbmi -mbmi2 -mlzcnt -mmovbe -mfma -mf16c -mpopcnt
+CFLAGS   ?= -O3 -flto -g $(ARCH)
 CFLAGS   += -std=c11 -Wall -Wextra -Wpedantic -Isrc/core -Isrc/hal -pthread
 PLATFORM ?= linux
 
