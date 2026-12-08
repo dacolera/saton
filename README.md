@@ -13,7 +13,7 @@ primeiros jogos comerciais já executam seu próprio código e desenham na tela
 (Panzer Dragoon e Virtua Fighter 2 entram na primeira fase e na primeira luta,
 Burning Rangers entra na missão de treino, com o cenário 3D) e
 respondem ao controle em uma janela própria, com o som do SCSP ao vivo, mas
-nenhum é jogável ainda: falta boa parte do vídeo e o áudio de CD.
+nenhum é jogável ainda: falta boa parte do vídeo.
 
 | Componente | Situação |
 |---|---|
@@ -31,16 +31,16 @@ nenhum é jogável ainda: falta boa parte do vídeo e o áudio de CD.
 | SCSP | Registradores, três timers, os dois controladores de interrupção (68000 e CPU principal) e os 32 slots PCM (afinação, laços, envelope, nível, pan) e o DSP de efeitos, mixados e gravados com `--wav`. A vinheta de abertura da BIOS já sai na gravação |
 | Janela e teclado | Linux, protocolo X11 falado direto pelo socket (sem Xlib), um controle digital no teclado. A ampliação da imagem fica com o servidor (extensão RENDER), com ampliação por software quando ela não existe |
 | Saída de som | Linux, protocolo nativo do PulseAudio falado direto pelo socket (sem libpulse), junto com a janela |
-| Cartucho, áudio de CD | Ainda não |
+| Áudio de CD | As faixas de áudio tocam em velocidade simples pela entrada externa do SCSP, com repetição |
+| Cartucho | Ainda não |
 
 Simplificações conhecidas: contagem de ciclos aproximada, sem emulação de cache,
 sem exceção de erro de endereço, WDT/SCI internos ausentes, DMA do DSP só no caso comum. No VDP2 faltam planos de rotação, janela de
-sprite e janelas por linha, sombra de sprite e mosaico, e no color calculation os modos por caractere e por ponto, a tela de line color, o modo estendido (três telas), a gradação e a janela de color calculation. No VDP1 faltam os modos de rotação e HDTV do framebuffer e o tratamento exato de end codes. No CD block faltam áudio de CD,
-subcódigo, placa MPEG e a interrupção para o host. As faixas de áudio dos CHD já são decodificadas, mas ainda não tocam. O CUE/BIN e o ISO só
+sprite e janelas por linha, sombra de sprite e mosaico, e no color calculation os modos por caractere e por ponto, a tela de line color, o modo estendido (três telas), a gradação e a janela de color calculation. No VDP1 faltam os modos de rotação e HDTV do framebuffer e o tratamento exato de end codes. No CD block faltam
+subcódigo, placa MPEG e a interrupção para o host. O CUE/BIN e o ISO só
 foram exercitados por testes sintéticos. No 68000 não há
 exceção de erro de endereço nem modo trace, e o tempo é aproximado em quatro
-ciclos por acesso ao barramento. No SCSP faltam FM entre slots, LFOs, DMA, MIDI e a entrada
-externa (áudio de CD), e os tempos de envelope seguem a forma da tabela do chip,
+ciclos por acesso ao barramento. No SCSP faltam FM entre slots, LFOs, DMA, MIDI, e os tempos de envelope seguem a forma da tabela do chip,
 não o padrão exato de passos.
 
 ## Uso
@@ -117,8 +117,7 @@ tests/                  testes do núcleo
 ## Próximos passos
 
 1. Restante do VDP2 (rotação, janelas, o que falta do color calculation) e do VDP1 (modos de rotação do framebuffer).
-2. Áudio de CD.
-3. Backup RAM persistente em arquivo.
+2. Backup RAM persistente em arquivo.
 
 ## Licença e créditos
 
