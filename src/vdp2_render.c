@@ -308,13 +308,15 @@ static void sprite_line(saturn_t *sat, int line, int width, u32 *rgb, u8 *prio)
     bool mixed = (reg[R_SPCTL] & 0x20) != 0; /* RGB pixels allowed */
     u32 cram_off = ((reg[R_CRAOFB] >> 4) & 7u) << 8;
     int shift = width > 352 ? 1 : 0;         /* low resolution sprites on a hi-res screen */
+    bool fb8 = (sat->vdp1.reg[0] & 7) == 1;  /* VDP1 in high resolution: 1024 wide, 8 bits */
     int ofs[3];
 
     color_offset(reg, 6, ofs);
     bool has_ofs = ofs[0] || ofs[1] || ofs[2];
 
     for (int x = 0; x < width; x++) {
-        u32 pix = be_read(&fb[((line & 255) * 512 + ((x >> shift) & 511)) * 2], 2);
+        u32 pix = fb8 ? fb[(line & 255) * 1024 + ((shift ? x : x * 2) & 1023)]
+                      : be_read(&fb[((line & 255) * 512 + ((x >> shift) & 511)) * 2], 2);
         unsigned pr;
 
         prio[x] = 0;

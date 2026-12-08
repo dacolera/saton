@@ -1009,6 +1009,41 @@ static void test_vdp2_interlace(void)
     saturn_destroy(sat);
 }
 
+/* VDP1 in high resolution: a 1024 x 256 frame buffer with one byte per
+ * pixel, read by the VDP2 without doubling. */
+static void test_vdp1_hires(void)
+{
+    saturn_t *sat = idle_machine();
+    if (!sat) { fails++; puts("FAIL: saturn_create"); return; }
+
+    static const s16 clip[8] = { 0, 0, 0, 0, 703, 223, 0, 0 };
+    static const s16 quad[8] = { 600, 10, 603, 10, 603, 13, 600, 13 };
+    vdp1_cmd(sat, 0, 0x0009, 0, 0, 0, 0, clip);
+    vdp1_cmd(sat, 1, 0x0004, 0x00C0, 0x0145, 0, 0, quad);
+    saturn_write(sat, 0x05C00000 + 2 * 0x20, 0x8000, 2);
+    saturn_write(sat, 0x05D00000, 1, 2);       /* TVMR: high resolution */
+    saturn_write(sat, 0x05D00004, 2, 2);       /* PTMR: draw at frame change */
+    saturn_write(sat, 0x05D00002, 3, 2);       /* FBCR: change */
+    vdp1_frame_start(sat);
+    int drawn = sat->vdp1.draw;
+    CHECK_EQ(sat->vdp1.fb[drawn][11 * 1024 + 601], 0x45);
+    CHECK_EQ(sat->vdp1.fb[drawn][11 * 1024 + 604], 0);
+    CHECK_EQ(sat->vdp1.fb[drawn][11 * 1024 + 300], 0);  /* not where a 512 wide buffer would put it */
+
+    /* shown: sprite type 8 (8 bit pixels), colour 0x45 red, on a 704 wide screen */
+    saturn_write(sat, 0x05D00002, 3, 2);
+    vdp1_frame_start(sat);
+    saturn_write(sat, 0x05F80000, 0x8003, 2);  /* display on, 704 wide */
+    saturn_write(sat, 0x05F800E0, 0x0008, 2);  /* SPCTL: type 8 */
+    saturn_write(sat, 0x05F800F0, 0x0003, 2);  /* sprite priority */
+    saturn_write(sat, 0x05F00000 + 0x45 * 2, 0x001F, 2);
+    vdp2_render_line(sat, 11);
+    CHECK_EQ(sat->vdp2.fb[11 * VDP2_MAX_W + 601], 0xF80000);
+    CHECK_EQ(sat->vdp2.fb[11 * VDP2_MAX_W + 604] == 0xF80000, 0);
+
+    saturn_destroy(sat);
+}
+
 /* Manual frame buffer control: an erase and a change asked in separate
  * frames, the way a 30 frames per second program does it. */
 static void test_vdp1_manual(void)
@@ -1353,6 +1388,7 @@ int main(void)
     test_vdp2_scroll_window();
     test_vdp1();
     test_vdp1_manual();
+    test_vdp1_hires();
     test_vdp2_interlace();
     test_codecs();
     test_dmac();

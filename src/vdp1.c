@@ -84,7 +84,10 @@ static void plot(const cmd_t *c, int x, int y, u16 pix, int gu, int gv)
 {
     vdp1_t *v = &c->sat->vdp1;
 
-    if (x < 0 || y < 0 || x > v->sys_x || y > v->sys_y || x >= FB_W)
+    /* high resolution: 1024 x 256 with one byte for each pixel */
+    bool hires = (v->reg[R_TVMR] & 7) == 1;
+
+    if (x < 0 || y < 0 || x > v->sys_x || y > v->sys_y || x >= (hires ? FB_W * 2 : FB_W))
         return;
     if (c->pmod & 0x400) { /* user clipping */
         bool inside = x >= v->user_x0 && x <= v->user_x1 && y >= v->user_y0 && y <= v->user_y1;
@@ -100,6 +103,14 @@ static void plot(const cmd_t *c, int x, int y, u16 pix, int gu, int gv)
     }
     if (y >= FB_H)
         return;
+
+    if (hires) {
+        /* only the low byte of the colour is kept, so the colour
+         * calculations that need RGB pixels do not apply */
+        u8 *b = &v->fb[v->draw][y * FB_W * 2 + x];
+        *b = (c->pmod & 0x8000) ? (u8)(*b | 0x80) : (u8)pix;
+        return;
+    }
 
     u8 *p = &v->fb[v->draw][(y * FB_W + x) * 2];
     u16 dst = (u16)be_read(p, 2);
@@ -344,6 +355,8 @@ static void erase(saturn_t *sat, int which)
 
     if (x1 > FB_W) x1 = FB_W;
     if (y1 >= FB_H) y1 = FB_H - 1;
+    /* in high resolution the same words are written, each one covering two
+     * pixels, and the horizontal unit is 16 pixels instead of 8 */
     for (int y = y0; y <= y1; y++)
         for (int x = x0; x < x1; x++)
             be_write(&fb[(y * FB_W + x) * 2], v->reg[R_EWDR], 2);
