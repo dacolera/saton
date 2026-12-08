@@ -97,7 +97,8 @@ void vdp2_tick(saturn_t *sat, int cycles)
             if (v->render) {
                 memcpy(v->out, v->fb, sizeof v->out);
                 v->out_w = v->fb_w;
-                v->out_h = v->line;
+                /* double density interlace: the two fields are woven */
+                v->out_h = (v->reg[REG_TVMD] & 0xC0) == 0xC0 ? v->line * 2 : v->line;
             }
             scu_raise(sat, SCU_INT_VBLANK_IN);
             scu_slave_irq(sat, 1);

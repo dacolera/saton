@@ -4,8 +4,10 @@
  * 2x2 characters, one and two word pattern names, plane sizes, scroll,
  * zoom (NBG0/1), colour RAM modes, priorities, back screen, colour offset.
  * The sprite layer comes from the VDP1 frame buffer on display.
- * Not yet: rotation screens, windows, colour calculation, sprite shadows,
- * line and vertical cell scroll, mosaic, special priority, interlace. */
+ * Line scroll, vertical cell scroll, rectangular windows and double
+ * density interlace are also done.
+ * Not yet: rotation screens, sprite and line windows, colour calculation,
+ * sprite shadows, mosaic, special priority. */
 #include "saturn.h"
 
 enum {
@@ -344,9 +346,18 @@ void vdp2_render_line(saturn_t *sat, int line)
     int width = widths[reg[R_TVMD] & 3];
     u32 *out;
 
-    if (line < 0 || line >= VDP2_MAX_H)
+    /* Double density interlace: each field shows every other line of a
+     * picture with twice the lines. The scroll screens and the windows
+     * count lines of that picture; the sprite frame buffer, the back
+     * screen table and the line scroll table are read once per field
+     * line. Single density interlace repeats the same lines in both fields
+     * and needs nothing special. */
+    bool dense = (reg[R_TVMD] & 0xC0) == 0xC0;
+    int row = dense ? line * 2 + (v->odd ? 1 : 0) : line; /* line of the whole picture */
+
+    if (line < 0 || row >= VDP2_MAX_H)
         return;
-    out = &v->fb[line * VDP2_MAX_W];
+    out = &v->fb[row * VDP2_MAX_W];
     v->fb_w = width;
 
     if (!(reg[R_TVMD] & 0x8000)) { /* display off */
@@ -374,7 +385,7 @@ void vdp2_render_line(saturn_t *sat, int line)
     sprite_line(sat, line, width, srgb, sprio);
 
     u8 hide[VDP2_MAX_W];
-    if (window_line(reg, reg[R_WCTLA + 2] >> 8, line, width, hide))
+    if (window_line(reg, reg[R_WCTLA + 2] >> 8, row, width, hide))
         for (int x = 0; x < width; x++)
             if (hide[x]) sprio[x] = 0;
 
@@ -384,12 +395,12 @@ void vdp2_render_line(saturn_t *sat, int line)
             const layer_t *L = &layers[n];
             if (!L->on || L->prio != prio)
                 continue;
-            u32 yf = L->scy + (u32)line * L->zmy;
+            u32 yf = L->scy + (u32)row * L->zmy;
             u32 xf = L->scx, zmx = L->zmx;
             const u8 *vcs = NULL;
             int vcs_step = 4;
             bool has_ofs = L->ofs[0] || L->ofs[1] || L->ofs[2];
-            bool windowed = window_line(reg, (reg[R_WCTLA + (n >> 1)] >> ((n & 1) * 8)) & 0xFF, line, width, hide);
+            bool windowed = window_line(reg, (reg[R_WCTLA + (n >> 1)] >> ((n & 1) * 8)) & 0xFF, row, width, hide);
 
             if (n < 2) {
                 /* line scroll: a table with, for each line (or group of
