@@ -149,7 +149,8 @@ int main(int argc, char **argv)
                 printf("%s %03X=%04X", (n++ % 8) ? "" : "\n ", i * 2, sat->vdp2.reg[i]);
         printf("\nVDP1 registers:");
         for (int i = 0; i < 0x18; i += 2)
-            printf(" %02X=%04X", i, (unsigned)be_read(&sat->vdp1_reg[i], 2));
+            printf(" %02X=%04X", i, sat->vdp1.reg[i / 2]);
+        printf("\nVDP1 commands drawn: %llu", (unsigned long long)sat->vdp1.commands);
         putchar('\n');
     }
     printf("%llu instructions, %llu cycles, %llu unmapped accesses",

@@ -8,7 +8,8 @@ Regra do projeto: nenhuma dependência de terceiros. Só o compilador C, a libc 
 
 ## Estado atual
 
-A BIOS original já inicializa e mostra a tela do logo do console.
+A BIOS original já inicializa e mostra a tela do logo do console, com os planos
+de fundo do VDP2 e os sprites do VDP1.
 
 | Componente | Situação |
 |---|---|
@@ -17,15 +18,17 @@ A BIOS original já inicializa e mostra a tela do logo do console.
 | Barramento do Saturn | BIOS, work RAM baixa e alta, backup RAM, VRAMs, espelhos |
 | SMPC | Comandos de sistema, INTBACK (status, relógio, um controle digital), liga e desliga do SH-2 escravo, troca de clock |
 | SCU | Controlador de interrupções, DMA direto, timer 0 |
-| VDP2 | Temporização de vídeo NTSC, planos NBG0 a NBG3 (células e bitmap), color RAM, prioridades, back screen, color offset |
+| VDP2 | Temporização de vídeo NTSC, planos NBG0 a NBG3 (células e bitmap), camada de sprites, color RAM, prioridades, back screen, color offset |
+| VDP1 | Lista de comandos, sprites normais, escalados e distorcidos, polígonos, linhas, clipping, todos os modos de cor, Gouraud, meia transparência, troca e limpeza de framebuffer |
 | Disassembler SH-2 | Completo, usado pelo `--trace` e pelo `--dasm` |
-| VDP1, SCSP | Só armazenamento de registradores (stub) |
+| SCSP | Só armazenamento de registradores (stub) |
 | CD block, cartucho, janela, áudio, entrada de controle | Ainda não |
 
 Simplificações conhecidas: contagem de ciclos aproximada, sem emulação de cache,
 sem exceção de erro de endereço, DMAC/WDT/SCI internos ausentes, DMA indireto e
-DSP da SCU ausentes. No VDP2 faltam planos de rotação, sprites, janelas, color
-calculation, line scroll, mosaico e entrelaçado.
+DSP da SCU ausentes. No VDP2 faltam planos de rotação, janelas, color
+calculation, sombra de sprite, line scroll, mosaico e entrelaçado. No VDP1 faltam
+framebuffer de 8 bits e de alta resolução e o tratamento exato de end codes.
 
 ## Uso
 
@@ -51,6 +54,7 @@ src/sh2_dasm.c   disassembler
 src/saturn.c     mapa de memória e ligação das duas CPUs
 src/smpc.c       SMPC
 src/scu.c        SCU
+src/vdp1.c       VDP1
 src/vdp2.c       registradores e temporização do VDP2
 src/vdp2_render.c  renderização do VDP2
 src/main.c       linha de comando
@@ -59,11 +63,10 @@ tests/           testes do núcleo
 
 ## Próximos passos
 
-1. VDP1 (sprites e polígonos) e a camada de sprites no VDP2.
-2. CD block e leitura de imagem de disco (ISO e CUE/BIN), para a BIOS carregar um jogo.
-3. Janela própria falando o protocolo X11 direto pelo socket, sem Xlib, com entrada de controle.
-4. Restante do VDP2 (rotação, janelas, color calculation) e da SCU (DSP, DMA indireto).
-5. SCSP e 68000 para o áudio.
+1. CD block e leitura de imagem de disco (ISO e CUE/BIN), para a BIOS carregar um jogo.
+2. Janela própria falando o protocolo X11 direto pelo socket, sem Xlib, com entrada de controle.
+3. Restante do VDP2 (rotação, janelas, color calculation) e da SCU (DSP, DMA indireto).
+4. SCSP e 68000 para o áudio.
 
 ## Licença e créditos
 

@@ -56,6 +56,18 @@ typedef struct vdp2 {
     u32  out[VDP2_MAX_W * VDP2_MAX_H]; /* last complete frame */
 } vdp2_t;
 
+typedef struct vdp1 {
+    u16  reg[0x10];
+    u8   fb[2][0x40000];   /* two 512x256 16-bit frame buffers */
+    int  draw;             /* which one is being drawn; the other is on screen */
+    bool manual_change, manual_erase;
+    u16  edsr, copr, lopr;
+    int  local_x, local_y;
+    int  sys_x, sys_y;                 /* system clipping, lower right */
+    int  user_x0, user_y0, user_x1, user_y1;
+    u64  commands;         /* drawn so far, for statistics */
+} vdp1_t;
+
 /* The whole machine. */
 typedef struct saturn {
     sh2_t master, slave;
@@ -65,6 +77,7 @@ typedef struct saturn {
     smpc_t smpc;
     scu_t  scu;
     vdp2_t vdp2;
+    vdp1_t vdp1;
 
     u8 bios[SAT_BIOS_SIZE];
     u8 wram_lo[SAT_WRAM_SIZE];
@@ -73,13 +86,11 @@ typedef struct saturn {
 
     u8 sound_ram[0x80000];
     u8 vdp1_vram[0x80000];
-    u8 vdp1_fb[0x40000];
     u8 vdp2_vram[0x80000];
     u8 vdp2_cram[0x1000];
 
     /* Stubs: raw register storage only */
     u8 scsp_reg[0x1000];
-    u8 vdp1_reg[0x20];
 
     bool verbose;
     u64  unmapped_count;
@@ -108,6 +119,12 @@ void scu_raise(saturn_t *sat, int source);
 void scu_irq_ack(saturn_t *sat, sh2_t *cpu);
 void scu_dma_trigger(saturn_t *sat, int factor);
 void scu_slave_irq(saturn_t *sat, unsigned bit);
+
+/* vdp1.c */
+void vdp1_reset(saturn_t *sat);
+u32  vdp1_reg_read(saturn_t *sat, u32 addr, unsigned size);
+void vdp1_reg_write(saturn_t *sat, u32 addr, u32 value, unsigned size);
+void vdp1_frame_start(saturn_t *sat); /* called at VBLANK OUT */
 
 /* vdp2.c */
 void vdp2_reset(saturn_t *sat);

@@ -3,15 +3,17 @@
  * Done: cell and bitmap formats, 16 / 256 / 2048 colours and RGB, 1x1 and
  * 2x2 characters, one and two word pattern names, plane sizes, scroll,
  * zoom (NBG0/1), colour RAM modes, priorities, back screen, colour offset.
- * Not yet: rotation screens, sprites, windows, colour calculation, line and
- * vertical cell scroll, mosaic, special priority, interlace. */
+ * The sprite layer comes from the VDP1 frame buffer on display.
+ * Not yet: rotation screens, windows, colour calculation, sprite shadows,
+ * line and vertical cell scroll, mosaic, special priority, interlace. */
 #include "saturn.h"
 
 enum {
     R_TVMD = 0x00 / 2, R_RAMCTL = 0x0E / 2, R_BGON = 0x20 / 2, R_CHCTLA = 0x28 / 2,
     R_CHCTLB = 0x2A / 2, R_BMPNA = 0x2C / 2, R_PNCN0 = 0x30 / 2, R_PLSZ = 0x3A / 2,
     R_MPOFN = 0x3C / 2, R_MPABN0 = 0x40 / 2, R_SCXIN0 = 0x70 / 2, R_SCXIN1 = 0x80 / 2,
-    R_SCXN2 = 0x90 / 2, R_BKTAU = 0xAC / 2, R_CRAOFA = 0xE4 / 2, R_PRINA = 0xF8 / 2,
+    R_SCXN2 = 0x90 / 2, R_BKTAU = 0xAC / 2, R_SPCTL = 0xE0 / 2, R_CRAOFA = 0xE4 / 2,
+    R_CRAOFB = 0xE6 / 2, R_PRISA = 0xF0 / 2, R_PRINA = 0xF8 / 2,
     R_PRINB = 0xFA / 2, R_CLOFEN = 0x110 / 2, R_CLOFSL = 0x112 / 2, R_COAR = 0x114 / 2
 };
 
@@ -255,6 +257,50 @@ static void setup_layer(saturn_t *sat, int n, layer_t *L)
     color_offset(reg, (unsigned)n, L->ofs);
 }
 
+/* Decodes one line of the VDP1 frame buffer into colours and priorities
+ * (priority 0 = nothing to show). */
+static void sprite_line(saturn_t *sat, int line, int width, u32 *rgb, u8 *prio)
+{
+    static const u8  pr_shift[16] = { 14, 13, 14, 13, 13, 12, 12, 12, 7, 7, 6, 0, 7, 7, 6, 0 };
+    static const u8  pr_mask[16]  = { 3, 7, 1, 3, 3, 7, 7, 7, 1, 1, 3, 0, 1, 1, 3, 0 };
+    static const u16 dc_mask[16]  = { 0x7FF, 0x7FF, 0x7FF, 0x7FF, 0x3FF, 0x7FF, 0x3FF, 0x1FF,
+                                      0x7F, 0x3F, 0x3F, 0x3F, 0xFF, 0xFF, 0xFF, 0xFF };
+    const u16 *reg = sat->vdp2.reg;
+    const u8 *fb = sat->vdp1.fb[sat->vdp1.draw ^ 1];
+    unsigned type = reg[R_SPCTL] & 0xF;
+    bool mixed = (reg[R_SPCTL] & 0x20) != 0; /* RGB pixels allowed */
+    u32 cram_off = ((reg[R_CRAOFB] >> 4) & 7u) << 8;
+    int shift = width > 352 ? 1 : 0;         /* low resolution sprites on a hi-res screen */
+    int ofs[3];
+
+    color_offset(reg, 6, ofs);
+    bool has_ofs = ofs[0] || ofs[1] || ofs[2];
+
+    for (int x = 0; x < width; x++) {
+        u32 pix = be_read(&fb[((line & 255) * 512 + ((x >> shift) & 511)) * 2], 2);
+        unsigned pr;
+
+        prio[x] = 0;
+        if (!pix)
+            continue;
+        if (mixed && (pix & 0x8000)) {
+            rgb[x] = rgb555(pix);
+            pr = 0;
+        } else {
+            if (type >= 8)
+                pix &= 0xFF;
+            u32 dc = pix & dc_mask[type];
+            if (!dc)
+                continue;
+            pr = (pix >> pr_shift[type]) & pr_mask[type];
+            rgb[x] = cram_color(sat, dc + cram_off);
+        }
+        prio[x] = (reg[R_PRISA + (pr >> 1)] >> ((pr & 1) * 8)) & 7;
+        if (has_ofs)
+            rgb[x] = apply_offset(rgb[x], ofs);
+    }
+}
+
 void vdp2_render_line(saturn_t *sat, int line)
 {
     vdp2_t *v = &sat->vdp2;
@@ -288,7 +334,11 @@ void vdp2_render_line(saturn_t *sat, int line)
     for (int n = 0; n < 4; n++)
         setup_layer(sat, n, &layers[n]);
 
-    /* lowest priority first; on a tie NBG0 ends up on top */
+    u32 srgb[VDP2_MAX_W];
+    u8  sprio[VDP2_MAX_W];
+    sprite_line(sat, line, width, srgb, sprio);
+
+    /* lowest priority first; on a tie sprites go over NBG0, NBG0 over NBG1... */
     for (int prio = 1; prio <= 7; prio++) {
         for (int n = 3; n >= 0; n--) {
             const layer_t *L = &layers[n];
@@ -303,5 +353,8 @@ void vdp2_render_line(saturn_t *sat, int line)
                     out[x] = has_ofs ? apply_offset(rgb, L->ofs) : rgb;
             }
         }
+        for (int x = 0; x < width; x++)
+            if (sprio[x] == prio)
+                out[x] = srgb[x];
     }
 }
