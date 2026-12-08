@@ -1,5 +1,6 @@
 /* Saton: command line front end (headless for now). */
 #include "saturn.h"
+#include "disc.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -14,13 +15,16 @@ static void usage(void)
         "  saton --bios FILE [options]        boot from a BIOS image (512K)\n"
         "  saton --bin FILE[@HEXADDR] [...]   run a raw SH-2 binary (default 06004000)\n"
         "  saton --dasm FILE [HEXBASE]        disassemble a raw SH-2 binary\n"
+        "  saton --disc-info FILE [--verify]  show a disc image (CHD, CUE/BIN, ISO)\n"
         "\n"
         "options:\n"
+        "  --disc FILE  disc image to put in the drive (CHD, CUE/BIN or ISO)\n"
         "  --steps N    master CPU instructions to run (default 1000000)\n"
         "  --frames N   run until video frame N instead of counting instructions\n"
         "  --ppm FILE   save the last complete frame as a PPM image\n"
         "  --region N   SMPC area code: 1 Japan, 4 North America, 12 Europe...\n"
         "  --trace      print every executed instruction\n"
+        "  --trace-after N  start tracing only after N instructions\n"
         "  --verbose    log accesses to unmapped addresses\n",
         stderr);
 }
@@ -65,23 +69,69 @@ static int do_dasm(const char *path, u32 base)
     return 0;
 }
 
+static int do_disc_info(const char *path, bool verify)
+{
+    char err[256] = "";
+    disc_t *d = disc_open(path, err, sizeof err);
+    if (!d) { fprintf(stderr, "%s: %s\n", path, err); return 1; }
+
+    printf("%d tracks, lead-out at FAD %u\n", disc_track_count(d), (unsigned)disc_leadout_fad(d));
+    for (int i = 0; i < disc_track_count(d); i++) {
+        const disc_track_t *t = disc_track(d, i);
+        printf("  track %2d  %-5s  FAD %6u  (%u sectors)\n", t->number, t->audio ? "audio" : "data",
+               (unsigned)t->fad, (unsigned)t->frames);
+    }
+
+    u8 sec[DISC_SECTOR_SIZE];
+    if (disc_read_sector(d, 150, sec)) {
+        char text[49];
+        memcpy(text, sec + 16, 48);
+        text[48] = '\0';
+        for (int i = 0; i < 48; i++)
+            if (text[i] < 32 || text[i] > 126) text[i] = '.';
+        printf("sector header: mode %d, address %02X:%02X:%02X\n", sec[15], sec[12], sec[13], sec[14]);
+        printf("system ID: \"%.16s\"  maker: \"%.16s\"  product: \"%.16s\"\n", text, text + 16, text + 32);
+    } else {
+        printf("cannot read the first sector\n");
+    }
+
+    int rc = 0;
+    if (verify) {
+        u32 hunks = 0, unsupported = 0;
+        long bad = disc_verify(d, &hunks, &unsupported);
+        if (bad < 0) {
+            printf("verify: only CHD images carry checksums\n");
+        } else {
+            printf("verify: %u hunks, %ld bad, %u skipped (audio codec not decoded yet)\n",
+                   (unsigned)hunks, bad, (unsigned)unsupported);
+            rc = bad ? 1 : 0;
+        }
+    }
+    disc_close(d);
+    return rc;
+}
+
 int main(int argc, char **argv)
 {
-    const char *bios = NULL, *bin = NULL, *ppm = NULL;
-    u64 steps = 1000000, frames = 0;
+    const char *bios = NULL, *bin = NULL, *ppm = NULL, *disc = NULL;
+    u64 steps = 1000000, frames = 0, trace_after = 0;
     unsigned region = 0;
     bool trace = false, verbose = false;
 
     for (int i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "--dasm") && i + 1 < argc)
             return do_dasm(argv[i + 1], i + 2 < argc ? (u32)strtoul(argv[i + 2], NULL, 16) : 0);
+        else if (!strcmp(argv[i], "--disc-info") && i + 1 < argc)
+            return do_disc_info(argv[i + 1], i + 2 < argc && !strcmp(argv[i + 2], "--verify"));
         else if (!strcmp(argv[i], "--bios") && i + 1 < argc) bios = argv[++i];
         else if (!strcmp(argv[i], "--bin") && i + 1 < argc)  bin = argv[++i];
+        else if (!strcmp(argv[i], "--disc") && i + 1 < argc) disc = argv[++i];
         else if (!strcmp(argv[i], "--steps") && i + 1 < argc) steps = strtoull(argv[++i], NULL, 0);
         else if (!strcmp(argv[i], "--frames") && i + 1 < argc) frames = strtoull(argv[++i], NULL, 0);
         else if (!strcmp(argv[i], "--ppm") && i + 1 < argc) ppm = argv[++i];
         else if (!strcmp(argv[i], "--region") && i + 1 < argc) region = (unsigned)strtoul(argv[++i], NULL, 0);
         else if (!strcmp(argv[i], "--trace"))   trace = true;
+        else if (!strcmp(argv[i], "--trace-after") && i + 1 < argc) { trace = true; trace_after = strtoull(argv[++i], NULL, 0); }
         else if (!strcmp(argv[i], "--verbose")) verbose = true;
         else { usage(); return 1; }
     }
@@ -93,6 +143,14 @@ int main(int argc, char **argv)
     sat->vdp2.render = ppm != NULL;
     sat->smpc.region = (u8)(region & 0xF);
 
+    if (disc) {
+        char err[256] = "";
+        sat->cd.disc = disc_open(disc, err, sizeof err);
+        if (!sat->cd.disc) {
+            fprintf(stderr, "%s: %s\n", disc, err);
+            return 1;
+        }
+    }
     if (bios && !saturn_load_bios(sat, bios)) {
         fprintf(stderr, "cannot load BIOS %s (need a 512K image)\n", bios);
         return 1;
@@ -126,7 +184,7 @@ int main(int argc, char **argv)
     if (frames)
         steps = UINT64_MAX;
     for (u64 i = 0; i < steps && (!frames || sat->vdp2.frame < frames); i++, executed++) {
-        if (trace) {
+        if (trace && i >= trace_after) {
             char text[64];
             u32 pc = sat->master.pc;
             u16 op = (u16)sh2_mem_read(&sat->master, pc, 2);
@@ -142,6 +200,9 @@ int main(int argc, char **argv)
     printf("frame %llu, line %d, slave %s, TVMD=%04X, SCU IMS=%04X IST=%04X\n",
            (unsigned long long)sat->vdp2.frame, sat->vdp2.line, sat->slave_on ? "on" : "off",
            sat->vdp2.reg[0], (unsigned)sat->scu.ims, (unsigned)sat->scu.ist);
+    printf("CD block: %llu commands, %llu sectors read, status %02X, FAD %u, HIRQ=%04X\n",
+           (unsigned long long)sat->cd.commands, (unsigned long long)sat->cd.sectors_read,
+           sat->cd.status, (unsigned)sat->cd.fad, sat->cd.hirq);
     if (verbose) {
         printf("VDP2 registers (non zero):");
         for (int i = 0, n = 0; i < 0x90; i++)

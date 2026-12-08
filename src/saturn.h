@@ -2,6 +2,7 @@
 #define SATON_SATURN_H
 
 #include "sh2.h"
+#include "disc.h"
 
 #define SAT_BIOS_SIZE   0x80000u
 #define SAT_WRAM_SIZE   0x100000u
@@ -34,7 +35,23 @@ typedef struct smpc {
     u16  pad1;             /* port 1 digital pad, active low */
 } smpc_t;
 
+/* SCU DSP: a small fixed point processor used for geometry maths */
+typedef struct scu_dsp {
+    u32  program[256];
+    u32  md[4][64];        /* data RAM, four pages */
+    u8   ct[4];            /* data RAM pointers */
+    u8   pc, top, data_addr;
+    u16  lop;
+    s32  rx, ry;
+    s64  p, ac, alu;       /* 48-bit values kept sign extended */
+    u32  ra0, wa0;
+    bool s, z, c, v, t0, e, ex;
+    int  jump;             /* pending delayed jump target, -1 = none */
+    bool jump_armed;
+} scu_dsp_t;
+
 typedef struct scu {
+    scu_dsp_t dsp;
     u32 reg[0x34];         /* 0x00-0xCC, one entry per 32-bit register */
     u32 ims, ist;
     int irq_bit;           /* source currently on the master's IRL lines, -1 = none */
@@ -68,6 +85,60 @@ typedef struct vdp1 {
     u64  commands;         /* drawn so far, for statistics */
 } vdp1_t;
 
+#define CD_BLOCKS     200
+#define CD_PARTITIONS 24
+#define CD_MAX_FILES  256
+
+typedef struct cd_sector {
+    u8  data[DISC_SECTOR_SIZE];
+    u32 fad;
+    u8  fn, cn, sm, ci;    /* mode 2 subheader */
+} cd_sector_t;
+
+typedef struct cd_filter {
+    u32 fad, range;
+    u8  mode, chan, smmask, cimask, fid, smval, cival;
+    u8  true_conn, false_conn;
+} cd_filter_t;
+
+typedef struct cd_file {
+    u32 fad, size;
+    u8  unit, gap, fn, attr;
+} cd_file_t;
+
+/* CD block, emulated at the command level (no SH-1 firmware). */
+typedef struct cdblock {
+    disc_t *disc;
+    u16  hirq, hirq_mask, cr[4];
+    u8   status, options, repcnt, ctrladdr, track, index;
+    u32  fad, play_fad, play_end;
+    bool file_play, buffer_full, host_busy, hold_report;
+    u8   cd_conn, last_buffer, auth;
+    int  get_size;                         /* bytes handed out per sector */
+    u32  calc_size;
+
+    cd_filter_t filter[CD_PARTITIONS];
+    cd_sector_t block[CD_BLOCKS];
+    bool block_used[CD_BLOCKS];
+    u8   part[CD_PARTITIONS][CD_BLOCKS];   /* block numbers, in arrival order */
+    int  part_count[CD_PARTITIONS];
+    int  free_blocks;
+
+    /* data transfer in progress */
+    int  xfer;                             /* 0 none, 1 info buffer, 2 sectors */
+    u8   info[CD_MAX_FILES * 12];
+    u32  info_len, info_pos;
+    int  xfer_part, xfer_first, xfer_count, xfer_index;
+    u32  xfer_offset, xfer_bytes;
+    bool xfer_delete;
+
+    cd_file_t file[CD_MAX_FILES];
+    int  nfiles;
+
+    s64  timer;
+    u64  commands, sectors_read;
+} cdblock_t;
+
 /* The whole machine. */
 typedef struct saturn {
     sh2_t master, slave;
@@ -78,6 +149,7 @@ typedef struct saturn {
     scu_t  scu;
     vdp2_t vdp2;
     vdp1_t vdp1;
+    cdblock_t cd;
 
     u8 bios[SAT_BIOS_SIZE];
     u8 wram_lo[SAT_WRAM_SIZE];
@@ -119,6 +191,13 @@ void scu_raise(saturn_t *sat, int source);
 void scu_irq_ack(saturn_t *sat, sh2_t *cpu);
 void scu_dma_trigger(saturn_t *sat, int factor);
 void scu_slave_irq(saturn_t *sat, unsigned bit);
+void scu_dsp_run(saturn_t *sat, int instructions);
+
+/* cdblock.c */
+void cdblock_reset(saturn_t *sat);
+u32  cdblock_read(saturn_t *sat, u32 addr, unsigned size);
+void cdblock_write(saturn_t *sat, u32 addr, u32 value, unsigned size);
+void cdblock_tick(saturn_t *sat, int cycles);
 
 /* vdp1.c */
 void vdp1_reset(saturn_t *sat);

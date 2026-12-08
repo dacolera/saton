@@ -19,7 +19,9 @@
  *   5F80000-5FBFFFF  VDP2 registers   5FE0000-5FEFFFF  SCU registers
  *   6000000-7FFFFFF  high work RAM (1M, mirrored)
  *
- * A-bus (cartridge, CD block) is not mapped yet. */
+ *   5800000-58FFFFF  CD block (handled apart)
+ *
+ * The cartridge slot is not mapped yet. */
 static u8 *region(saturn_t *sat, u32 addr, u32 *mask, bool *read_only)
 {
     *read_only = false;
@@ -55,6 +57,8 @@ u32 saturn_read(saturn_t *sat, u32 addr, unsigned size)
 
     if (addr >= 0x00100000 && addr < 0x00180000)
         return smpc_read(sat, addr);
+    if (addr >= 0x05800000 && addr < 0x05900000)
+        return cdblock_read(sat, addr, size);
     if (addr >= 0x05D00000 && addr < 0x05D80000)
         return vdp1_reg_read(sat, addr, size);
     if (addr >= 0x05F80000 && addr < 0x05FC0000)
@@ -83,6 +87,10 @@ void saturn_write(saturn_t *sat, u32 addr, u32 value, unsigned size)
     }
     if (addr >= 0x00100000 && addr < 0x00180000) {
         smpc_write(sat, addr, (u8)value);
+        return;
+    }
+    if (addr >= 0x05800000 && addr < 0x05900000) {
+        cdblock_write(sat, addr, value, size);
         return;
     }
     if (addr >= 0x05D00000 && addr < 0x05D80000) {
@@ -137,6 +145,8 @@ saturn_t *saturn_create(void)
 
 void saturn_destroy(saturn_t *sat)
 {
+    if (sat)
+        disc_close(sat->cd.disc);
     free(sat);
 }
 
@@ -160,6 +170,7 @@ void saturn_reset(saturn_t *sat)
     scu_reset(sat);
     vdp2_reset(sat);
     vdp1_reset(sat);
+    cdblock_reset(sat);
 }
 
 int saturn_step(saturn_t *sat)
@@ -171,6 +182,9 @@ int saturn_step(saturn_t *sat)
             sat->slave_debt -= sh2_step(&sat->slave);
     }
     smpc_tick(sat, cyc);
+    if (sat->scu.dsp.ex)
+        scu_dsp_run(sat, cyc);
+    cdblock_tick(sat, cyc);
     vdp2_tick(sat, cyc);
     return cyc;
 }
