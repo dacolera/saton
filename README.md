@@ -10,7 +10,8 @@ Regra do projeto: nenhuma dependência de terceiros. Só o compilador C, a libc 
 
 A BIOS original inicializa, autentica o disco e entrega o controle ao jogo. Os
 primeiros jogos comerciais já executam seu próprio código e desenham na tela
-(texto de abertura do Panzer Dragoon, tela de memória do Burning Rangers) e
+(texto de abertura do Panzer Dragoon, tela de memória do Burning Rangers,
+apresentação em 3D do Virtua Fighter 2) e
 respondem ao controle em uma janela própria, com o som do SCSP ao vivo, mas
 nenhum é jogável ainda: falta boa parte do vídeo e o áudio de CD.
 
