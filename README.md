@@ -26,7 +26,8 @@ som e boa parte do vídeo.
 | CD block | Emulado no nível dos comandos: status, TOC, play, seek, filtros, partições de buffer, transferência de setores, sistema de arquivos, autenticação |
 | Imagens de disco | CHD v5 (descompressores LZMA e deflate próprios, verificação por CRC), CUE/BIN e ISO |
 | Disassembler SH-2 | Completo, usado pelo `--trace` e pelo `--dasm` |
-| SCSP e 68000 | Ausentes. Um substituto confirma os comandos do driver de som para o jogo não travar |
+| 68000 (CPU de som) | Conjunto de instruções completo, exceções, interrupções autovetoradas, STOP |
+| SCSP | Registradores, três timers e os dois controladores de interrupção (68000 e CPU principal). O driver de som dos jogos roda de verdade, mas ainda não há geração de som |
 | Janela e teclado | Linux, protocolo X11 falado direto pelo socket (sem Xlib), um controle digital no teclado |
 | Cartucho, áudio | Ainda não |
 
@@ -38,7 +39,9 @@ color calculation, sombra de sprite, line scroll, mosaico e entrelaçado (modos 
 alta resolução e o tratamento exato de end codes. No CD block faltam áudio de CD,
 subcódigo, placa MPEG e a interrupção para o host. No CHD, as faixas de áudio em
 FLAC ainda não são decodificadas (leem como silêncio) e o CUE/BIN e o ISO só
-foram exercitados por testes sintéticos.
+foram exercitados por testes sintéticos. No 68000 não há
+exceção de erro de endereço nem modo trace, e o tempo é aproximado em quatro
+ciclos por acesso ao barramento. No SCSP faltam os slots, o DSP, o DMA e o MIDI.
 
 ## Uso
 
@@ -79,6 +82,8 @@ src/scu.c        SCU
 src/vdp1.c       VDP1
 src/vdp2.c       registradores e temporização do VDP2
 src/vdp2_render.c  renderização do VDP2
+src/m68k.c       CPU 68000
+src/scsp.c       SCSP e ligação do 68000 à RAM de som
 src/cdblock.c    CD block
 src/disc.c       imagens de disco (CHD, CUE/BIN, ISO)
 src/chd.c        leitor de CHD
@@ -92,7 +97,7 @@ tests/           testes do núcleo
 
 ## Próximos passos
 
-1. 68000 e SCSP, para o driver de som rodar de verdade e sair áudio.
+1. Geração de som no SCSP (slots, envelopes, DSP) e saída de áudio.
 2. Restante do VDP2 (rotação, janelas, color calculation, entrelaçado) e do VDP1 (framebuffer de 8 bits).
 3. Decodificador FLAC para as faixas de áudio dos CHD e áudio de CD.
 4. Backup RAM persistente em arquivo.

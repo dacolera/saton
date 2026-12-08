@@ -93,7 +93,7 @@ static void execute(saturn_t *sat, int cmd)
         sat->slave_debt = 0;
         break;
     case CMD_SSHOFF:   sat->slave_on = false; break;
-    case CMD_SNDON:    s->sndres = false; break;
+    case CMD_SNDON:    s->sndres = false; scsp_cpu_reset(sat); break;
     case CMD_SNDOFF:   s->sndres = true; break;
     case CMD_CDON:     s->cdres = false; break;
     case CMD_CDOFF:    s->cdres = true; break;

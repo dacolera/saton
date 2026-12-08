@@ -32,7 +32,7 @@ static u8 *region(saturn_t *sat, u32 addr, u32 *mask, bool *read_only)
     if (addr <  0x00300000) { *mask = SAT_WRAM_SIZE - 1; return sat->wram_lo; }
     if (addr <  0x05A00000) return NULL;
     if (addr <  0x05B00000) { *mask = 0x7FFFF; return sat->sound_ram; }
-    if (addr <  0x05C00000) { *mask = 0xFFF;   return sat->scsp_reg; }
+    if (addr <  0x05C00000) return NULL; /* SCSP, handled apart */
     if (addr <  0x05C80000) { *mask = 0x7FFFF; return sat->vdp1_vram; }
     if (addr <  0x05D00000) { *mask = 0x3FFFF; return sat->vdp1.fb[sat->vdp1.draw]; }
     if (addr <  0x05E00000) return NULL;
@@ -59,6 +59,8 @@ u32 saturn_read(saturn_t *sat, u32 addr, unsigned size)
         return smpc_read(sat, addr);
     if (addr >= 0x05800000 && addr < 0x05900000)
         return cdblock_read(sat, addr, size);
+    if (addr >= 0x05B00000 && addr < 0x05C00000)
+        return scsp_read(sat, addr, size);
     if (addr >= 0x05D00000 && addr < 0x05D80000)
         return vdp1_reg_read(sat, addr, size);
     if (addr >= 0x05F80000 && addr < 0x05FC0000)
@@ -91,6 +93,10 @@ void saturn_write(saturn_t *sat, u32 addr, u32 value, unsigned size)
     }
     if (addr >= 0x05800000 && addr < 0x05900000) {
         cdblock_write(sat, addr, value, size);
+        return;
+    }
+    if (addr >= 0x05B00000 && addr < 0x05C00000) {
+        scsp_write(sat, addr, value, size);
         return;
     }
     if (addr >= 0x05D00000 && addr < 0x05D80000) {
@@ -171,6 +177,7 @@ void saturn_reset(saturn_t *sat)
     vdp2_reset(sat);
     vdp1_reset(sat);
     cdblock_reset(sat);
+    scsp_reset(sat);
 }
 
 int saturn_step(saturn_t *sat)
@@ -185,6 +192,7 @@ int saturn_step(saturn_t *sat)
     if (sat->scu.dsp.ex)
         scu_dsp_run(sat, cyc);
     cdblock_tick(sat, cyc);
+    scsp_tick(sat, cyc);
     vdp2_tick(sat, cyc);
     return cyc;
 }

@@ -2,6 +2,7 @@
 #define SATON_SATURN_H
 
 #include "sh2.h"
+#include "m68k.h"
 #include "disc.h"
 
 #define SAT_BIOS_SIZE   0x80000u
@@ -139,6 +140,18 @@ typedef struct cdblock {
     u64  commands, sectors_read;
 } cdblock_t;
 
+/* SCSP: registers, timers and interrupts. No sound generation yet. */
+typedef struct scsp {
+    u8   reg[0x1000];
+    u16  scipd, mcipd;     /* pending interrupts: sound CPU side, main CPU side */
+    u8   timer[3];
+    u32  timer_div[3];
+    bool main_req;         /* level of the request line to the main CPU */
+    u32  frac;             /* 16.16 leftover of the SH-2 to 68000 clock ratio */
+    s64  debt;             /* 68000 cycles still to run */
+    int  sample_cycles;
+} scsp_t;
+
 /* The whole machine. */
 typedef struct saturn {
     sh2_t master, slave;
@@ -150,6 +163,8 @@ typedef struct saturn {
     vdp2_t vdp2;
     vdp1_t vdp1;
     cdblock_t cd;
+    scsp_t scsp;
+    m68k_t sound_cpu;
 
     u8 bios[SAT_BIOS_SIZE];
     u8 wram_lo[SAT_WRAM_SIZE];
@@ -160,9 +175,6 @@ typedef struct saturn {
     u8 vdp1_vram[0x80000];
     u8 vdp2_vram[0x80000];
     u8 vdp2_cram[0x1000];
-
-    /* Stubs: raw register storage only */
-    u8 scsp_reg[0x1000];
 
     bool verbose;
     u64  unmapped_count;
@@ -192,6 +204,13 @@ void scu_irq_ack(saturn_t *sat, sh2_t *cpu);
 void scu_dma_trigger(saturn_t *sat, int factor);
 void scu_slave_irq(saturn_t *sat, unsigned bit);
 void scu_dsp_run(saturn_t *sat, int instructions);
+
+/* scsp.c */
+void scsp_reset(saturn_t *sat);
+void scsp_cpu_reset(saturn_t *sat);  /* SNDON: the 68000 starts from its reset vector */
+u32  scsp_read(saturn_t *sat, u32 addr, unsigned size);
+void scsp_write(saturn_t *sat, u32 addr, u32 value, unsigned size);
+void scsp_tick(saturn_t *sat, int cycles);
 
 /* cdblock.c */
 void cdblock_reset(saturn_t *sat);
