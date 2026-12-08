@@ -17,7 +17,11 @@
 #include <unistd.h>
 
 enum { OP_CREATE_WINDOW = 1, OP_MAP_WINDOW = 8, OP_INTERN_ATOM = 16, OP_CHANGE_PROPERTY = 18,
-       OP_CREATE_GC = 55, OP_PUT_IMAGE = 72, OP_GET_KEYBOARD_MAPPING = 101 };
+       OP_CREATE_PIXMAP = 53, OP_FREE_PIXMAP = 54, OP_CREATE_GC = 55, OP_PUT_IMAGE = 72,
+       OP_QUERY_EXTENSION = 98, OP_GET_KEYBOARD_MAPPING = 101 };
+/* minor opcodes of the RENDER extension */
+enum { RENDER_QUERY_VERSION = 0, RENDER_QUERY_PICT_FORMATS = 1, RENDER_CREATE_PICTURE = 4,
+       RENDER_FREE_PICTURE = 7, RENDER_COMPOSITE = 8, RENDER_SET_PICTURE_TRANSFORM = 28 };
 
 enum { EV_ERROR = 0, EV_REPLY = 1, EV_KEY_PRESS = 2, EV_KEY_RELEASE = 3,
        EV_CONFIGURE = 22, EV_CLIENT_MESSAGE = 33 };
@@ -41,6 +45,12 @@ struct window {
     u32  keysym[256];       /* by keycode */
     u32 *scaled;
     int  scaled_cap;
+    /* RENDER extension: the server scales the picture, so only the small
+     * frame travels through the socket. 0 when it is not available. */
+    u8   render;            /* major opcode */
+    u32  render_format;     /* picture format of a 24 bit deep drawable */
+    u32  pixmap, src_pic, dst_pic;
+    int  pix_w, pix_h;
     u16  pad;               /* Saturn digital pad, active low */
     bool quit;
     u8   in[4096];          /* bytes read ahead of the event parser */
@@ -321,6 +331,76 @@ static bool x_connect(window_t *w, char *err, size_t errcap)
 
 #define FRAME_MAX_PIXELS (1024 * 1024)
 
+/* Looks for the RENDER extension and for the picture format that matches
+ * the screen (24 bits deep, 8 bits per colour, no alpha). */
+static void render_setup(window_t *w)
+{
+    static const char name[] = "RENDER";
+    u8 req[16] = { 0 };
+    u32 len;
+
+    req[0] = OP_QUERY_EXTENSION;
+    put16(req + 2, 4);
+    put16(req + 4, 6);
+    memcpy(req + 8, name, 6);
+    if (!send_all(w, req, 16))
+        return;
+    u8 *rep = wait_reply(w, &len);
+    u8 major = rep && rep[8] ? rep[9] : 0;
+    free(rep);
+    if (!major)
+        return;
+
+    memset(req, 0, sizeof req);
+    req[0] = major;
+    req[1] = RENDER_QUERY_VERSION;
+    put16(req + 2, 3);
+    put32(req + 8, 11); /* minor version we know about; transforms need 0.6 */
+    if (!send_all(w, req, 12))
+        return;
+    rep = wait_reply(w, &len);
+    bool recent = rep && (get32(rep + 8) > 0 || get32(rep + 12) >= 6);
+    free(rep);
+    if (!recent)
+        return;
+
+    memset(req, 0, sizeof req);
+    req[0] = major;
+    req[1] = RENDER_QUERY_PICT_FORMATS;
+    put16(req + 2, 1);
+    if (!send_all(w, req, 4))
+        return;
+    rep = wait_reply(w, &len);
+    if (!rep)
+        return;
+    u32 count = get32(rep + 8);
+    for (u32 i = 0; i < count && 32 + (i + 1) * 28 <= len; i++) {
+        const u8 *f = rep + 32 + i * 28;
+        /* direct colour, depth 24, red at bit 16, green at 8, blue at 0, no alpha */
+        if (f[4] == 1 && f[5] == 24 && get16(f + 8) == 16 && get16(f + 10) == 0xFF &&
+            get16(f + 12) == 8 && get16(f + 14) == 0xFF && get16(f + 16) == 0 &&
+            get16(f + 18) == 0xFF && get16(f + 22) == 0) {
+            w->render_format = get32(f);
+            break;
+        }
+    }
+    free(rep);
+    if (w->render_format)
+        w->render = major;
+}
+
+static void render_create_picture(window_t *w, u32 picture, u32 drawable)
+{
+    u8 req[20] = { 0 };
+    req[0] = w->render;
+    req[1] = RENDER_CREATE_PICTURE;
+    put16(req + 2, 5);
+    put32(req + 4, picture);
+    put32(req + 8, drawable);
+    put32(req + 12, w->render_format);
+    send_all(w, req, 20);
+}
+
 static void *present_thread(void *arg);
 
 /* ---- public interface ------------------------------------------------------------ */
@@ -408,6 +488,14 @@ window_t *window_open(const char *title, int width, int height, bool fullscreen,
     put32(req + 8, w->win);
     send_all(w, req, 16);
 
+    render_setup(w);
+    if (w->render) {
+        w->pixmap = w->id_base | w->id_next++;
+        w->src_pic = w->id_base | w->id_next++;
+        w->dst_pic = w->id_base | w->id_next++;
+        render_create_picture(w, w->dst_pic, w->win);
+    }
+
     memset(req, 0, sizeof req);
     req[0] = OP_MAP_WINDOW;
     put16(req + 2, 2);
@@ -479,6 +567,92 @@ bool window_poll(window_t *w, u16 *pad)
     return !w->quit;
 }
 
+/* PutImage in strips that fit the server's request size limit. */
+static void put_image(window_t *w, u32 drawable, const u32 *pixels, int stride, int width, int height,
+                      int dx, int dy)
+{
+    int rows_max = stride == width ? (int)((w->max_request - 24) / ((u32)width * 4)) : 1;
+
+    if (rows_max < 1)
+        return;
+    for (int y = 0; y < height && !w->quit; y += rows_max) {
+        int rows = height - y < rows_max ? height - y : rows_max;
+        u8 req[24] = { 0 };
+        req[0] = OP_PUT_IMAGE;
+        req[1] = 2; /* ZPixmap */
+        put16(req + 2, (u32)(6 + width * rows));
+        put32(req + 4, drawable);
+        put32(req + 8, w->gc);
+        put16(req + 12, (u32)width);
+        put16(req + 14, (u32)rows);
+        put16(req + 16, (u32)dx);
+        put16(req + 18, (u32)(dy + y));
+        req[21] = 24; /* depth */
+        send_all(w, req, 24);
+        send_all(w, pixels + (size_t)y * (size_t)stride, (size_t)width * (size_t)rows * 4);
+    }
+}
+
+/* The frame goes to a pixmap as it is and the server draws it on the
+ * window through a transform that maps window pixels back to frame pixels. */
+static void present_scaled_by_server(window_t *w, const u32 *fb, int stride, int width, int height,
+                                     int ox, int oy, int ww, int wh)
+{
+    u8 req[44];
+
+    if (width != w->pix_w || height != w->pix_h) {
+        if (w->pix_w) {
+            memset(req, 0, sizeof req);
+            req[0] = w->render;
+            req[1] = RENDER_FREE_PICTURE;
+            put16(req + 2, 2);
+            put32(req + 4, w->src_pic);
+            send_all(w, req, 8);
+            memset(req, 0, sizeof req);
+            req[0] = OP_FREE_PIXMAP;
+            put16(req + 2, 2);
+            put32(req + 4, w->pixmap);
+            send_all(w, req, 8);
+        }
+        memset(req, 0, sizeof req);
+        req[0] = OP_CREATE_PIXMAP;
+        req[1] = 24;
+        put16(req + 2, 4);
+        put32(req + 4, w->pixmap);
+        put32(req + 8, w->win);
+        put16(req + 12, (u32)width);
+        put16(req + 14, (u32)height);
+        send_all(w, req, 16);
+        render_create_picture(w, w->src_pic, w->pixmap);
+        w->pix_w = width;
+        w->pix_h = height;
+    }
+    put_image(w, w->pixmap, fb, stride, width, height, 0, 0);
+
+    memset(req, 0, sizeof req);
+    req[0] = w->render;
+    req[1] = RENDER_SET_PICTURE_TRANSFORM;
+    put16(req + 2, 11);
+    put32(req + 4, w->src_pic);
+    put32(req + 8, (u32)(((u64)width << 16) / (u32)ww));    /* 16.16, row by row */
+    put32(req + 24, (u32)(((u64)height << 16) / (u32)wh));
+    put32(req + 40, 1u << 16);
+    send_all(w, req, 44);
+
+    memset(req, 0, sizeof req);
+    req[0] = w->render;
+    req[1] = RENDER_COMPOSITE;
+    put16(req + 2, 9);
+    req[4] = 1; /* operator: source */
+    put32(req + 8, w->src_pic);
+    put32(req + 16, w->dst_pic);
+    put16(req + 28, (u32)ox);
+    put16(req + 30, (u32)oy);
+    put16(req + 32, (u32)ww);
+    put16(req + 34, (u32)wh);
+    send_all(w, req, 36);
+}
+
 static void present_now(window_t *w, const u32 *fb, int stride, int width, int height)
 {
     int ww = w->width, wh = w->height, ox = 0, oy = 0;
@@ -496,6 +670,10 @@ static void present_now(window_t *w, const u32 *fb, int stride, int width, int h
     }
     if (ww <= 0 || wh <= 0)
         return;
+    if (w->render) {
+        present_scaled_by_server(w, fb, stride, width, height, ox, oy, ww, wh);
+        return;
+    }
     if (ww * wh > w->scaled_cap) {
         free(w->scaled);
         w->scaled = malloc((size_t)ww * (size_t)wh * 4);
@@ -519,27 +697,7 @@ static void present_now(window_t *w, const u32 *fb, int stride, int width, int h
         for (int x = 0; x < ww; x++, pos += step)
             dst[x] = src[pos >> 16];
     }
-
-    /* PutImage in strips that fit the server's request size limit */
-    int rows_max = (int)((w->max_request - 24) / ((u32)ww * 4));
-    if (rows_max < 1)
-        return;
-    for (int y = 0; y < wh && !w->quit; y += rows_max) {
-        int rows = wh - y < rows_max ? wh - y : rows_max;
-        u8 req[24] = { 0 };
-        req[0] = OP_PUT_IMAGE;
-        req[1] = 2; /* ZPixmap */
-        put16(req + 2, (u32)(6 + ww * rows));
-        put32(req + 4, w->win);
-        put32(req + 8, w->gc);
-        put16(req + 12, (u32)ww);
-        put16(req + 14, (u32)rows);
-        put16(req + 16, (u32)ox);
-        put16(req + 18, (u32)(oy + y));
-        req[21] = 24; /* depth */
-        send_all(w, req, 24);
-        send_all(w, w->scaled + (size_t)y * (size_t)ww, (size_t)ww * (size_t)rows * 4);
-    }
+    put_image(w, w->win, w->scaled, ww, ww, wh, ox, oy);
 }
 
 static void *present_thread(void *arg)
