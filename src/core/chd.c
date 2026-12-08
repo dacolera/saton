@@ -27,6 +27,7 @@ struct chd {
     u32 *length;
     u16 *crc;
     u8  *cache, *cbuf, *tmp;
+    s16 *pcm;                      /* samples out of the FLAC decoder */
     u32  cache_hunk;
     bool cache_unsupported;
 };
@@ -311,8 +312,31 @@ static bool decode_cd(chd_t *c, u32 codec, const u8 *src, u32 srclen, u8 *dst, b
     u32 eccbytes = (frames + 7) / 8;
     u32 header = eccbytes + lenbytes;
 
+    if (codec == TAG('c', 'd', 'f', 'l')) {
+        /* The sector data taken as 16 bit stereo samples, high byte first,
+         * in FLAC frames with nothing in front of them, then the subcode
+         * deflated. Made for audio tracks, but the image builder picks
+         * whichever codec gives the smallest hunk, so data sectors that
+         * happen to look like a waveform end up here too. */
+        u8 *sub = c->tmp + frames * 2352;
+        size_t used = 0;
+        if (!flac_decode_frames(src, srclen, c->pcm, frames * 2352 / 4, &used))
+            return false;
+        if (!inflate_raw(src + used, srclen - used, sub, frames * 96))
+            memset(sub, 0, frames * 96);
+        for (u32 i = 0; i < frames; i++) {
+            u8 *sector = dst + i * FRAME_BYTES;
+            const s16 *pcm = c->pcm + i * (2352 / 2);
+            for (u32 k = 0; k < 2352 / 2; k++) {
+                sector[k * 2] = (u8)((u16)pcm[k] >> 8);
+                sector[k * 2 + 1] = (u8)pcm[k];
+            }
+            memcpy(sector + 2352, sub + i * 96, 96);
+        }
+        return true;
+    }
     if (codec != TAG('c', 'd', 'l', 'z') && codec != TAG('c', 'd', 'z', 'l')) {
-        /* cdfl (FLAC audio) and anything else: not decoded yet, reads as silence */
+        /* a codec this reader does not know: reads as zeros */
         memset(dst, 0, c->hunk_bytes);
         *unsupported = true;
         return true;
@@ -443,7 +467,7 @@ void chd_close(chd_t *c)
         return;
     hal_file_close(c->f);
     free(c->type); free(c->offset); free(c->length); free(c->crc);
-    free(c->cache); free(c->cbuf); free(c->tmp);
+    free(c->cache); free(c->cbuf); free(c->tmp); free(c->pcm);
     free(c);
 }
 
@@ -488,7 +512,8 @@ chd_t *chd_open(const char *path, char *err, size_t errcap)
     c->cache = malloc(c->hunk_bytes);
     c->cbuf = malloc(c->hunk_bytes * 2);
     c->tmp = malloc(c->hunk_bytes);
-    if (!c->cache || !c->cbuf || !c->tmp) {
+    c->pcm = malloc(c->hunk_bytes);
+    if (!c->cache || !c->cbuf || !c->tmp || !c->pcm) {
         snprintf(err, errcap, "out of memory");
         chd_close(c);
         return NULL;
