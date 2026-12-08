@@ -189,6 +189,7 @@ typedef struct saturn {
     sh2_t master, slave;
     bool  slave_on;
     s64   slave_debt;
+    int   cpu_slice;       /* cycles the master may run before the slave catches up */
     int   pending;         /* master CPU cycles the devices have not seen yet */
     int   deadline;        /* how many of them may pile up before they must */
 
@@ -218,6 +219,12 @@ saturn_t *saturn_create(void);
 void saturn_destroy(saturn_t *sat);
 bool saturn_load_bios(saturn_t *sat, const char *path);
 void saturn_reset(saturn_t *sat);
+/* The two CPUs take turns. With cpu_slice 0 the slave catches up after
+ * every instruction of the master, which is the closest to the console
+ * and the slowest. The default lets the master get this many cycles
+ * ahead first; it is still the same run every time. */
+#define SAT_CPU_SLICE 64
+
 int  saturn_step(saturn_t *sat); /* one master instruction, returns cycles */
 
 /* hands the devices the cycles they are owed; saturn_step does it when due */

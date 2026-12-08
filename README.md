@@ -77,6 +77,10 @@ de som, segue mudo).
 As linhas da imagem são desenhadas em uma thread própria, com resultado
 idêntico ao do desenho em linha; `--no-threads` desliga isso.
 
+As duas CPUs se revezam em fatias de 64 ciclos. `--cpu-slice 0` faz a segunda
+acompanhar a principal a cada instrução, como no console, e é mais lento;
+com a mesma fatia a execução é sempre a mesma.
+
 Teclas: setas no direcional, Enter no Start, Z X C em A B C, A S D em X Y Z,
 Q W em L R, Esc para sair.
 
