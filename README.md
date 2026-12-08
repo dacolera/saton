@@ -10,8 +10,9 @@ Regra do projeto: nenhuma dependência de terceiros. Só o compilador C, a libc 
 
 A BIOS original inicializa, autentica o disco e entrega o controle ao jogo. Os
 primeiros jogos comerciais já executam seu próprio código e desenham na tela
-(texto de abertura do Panzer Dragoon, tela de memória do Burning Rangers), mas
-nenhum é jogável ainda: não há entrada de controle, janela nem som.
+(texto de abertura do Panzer Dragoon, tela de memória do Burning Rangers) e
+respondem ao controle em uma janela própria, mas nenhum é jogável ainda: falta
+som e boa parte do vídeo.
 
 | Componente | Situação |
 |---|---|
@@ -26,7 +27,8 @@ nenhum é jogável ainda: não há entrada de controle, janela nem som.
 | Imagens de disco | CHD v5 (descompressores LZMA e deflate próprios, verificação por CRC), CUE/BIN e ISO |
 | Disassembler SH-2 | Completo, usado pelo `--trace` e pelo `--dasm` |
 | SCSP e 68000 | Ausentes. Um substituto confirma os comandos do driver de som para o jogo não travar |
-| Cartucho, janela, áudio, entrada de controle | Ainda não |
+| Janela e teclado | Linux, protocolo X11 falado direto pelo socket (sem Xlib), um controle digital no teclado |
+| Cartucho, áudio | Ainda não |
 
 Simplificações conhecidas: contagem de ciclos aproximada, sem emulação de cache,
 sem exceção de erro de endereço, WDT/SCI internos ausentes, DMA indireto da SCU
@@ -44,7 +46,9 @@ foram exercitados por testes sintéticos.
 make            # gera build/saton
 make test       # roda a suíte de testes
 
+build/saton --bios bios.bin --disc jogo.chd --window
 build/saton --bios bios.bin --disc jogo.chd --frames 2500 --ppm quadro.ppm
+build/saton --bios bios.bin --disc jogo.chd --frames 3000 --pad 2700:FBFF --pad 2710:FFFF --ppm quadro.ppm
 build/saton --bios bios.bin --frames 300 --ppm quadro.ppm
 build/saton --bios bios.bin --steps 5000000 --trace --verbose
 build/saton --disc-info jogo.chd --verify
@@ -54,8 +58,14 @@ build/saton --dasm programa.bin 06004000
 
 A BIOS e os jogos não acompanham o projeto: use a BIOS do seu próprio console
 (imagem de 512 KB) e cópias dos seus próprios discos. O `--ppm` grava o último
-quadro completo em formato PPM. O `--disc-info --verify` confere cada bloco de um
+quadro completo em formato PPM. O `--pad QUADRO:HEX` roteiriza o controle sem
+janela (bits ativos em zero, na ordem do Saturn: Direita, Esquerda, Baixo, Cima,
+Start, A, C, B, R, X, Y, Z, L). O `--disc-info --verify` confere cada bloco de um
 CHD contra o CRC gravado no arquivo.
+
+Com `--window` o emulador abre uma janela e roda a 59,94 quadros por segundo.
+Teclas: setas no direcional, Enter no Start, Z X C em A B C, A S D em X Y Z,
+Q W em L R, Esc para sair.
 
 ## Estrutura
 
@@ -74,17 +84,18 @@ src/disc.c       imagens de disco (CHD, CUE/BIN, ISO)
 src/chd.c        leitor de CHD
 src/inflate.c    descompressor deflate
 src/lzma.c       descompressor LZMA
+src/window.h     interface de janela e teclado
+src/x11.c        janela e teclado pelo protocolo X11
 src/main.c       linha de comando
 tests/           testes do núcleo
 ```
 
 ## Próximos passos
 
-1. Janela própria falando o protocolo X11 direto pelo socket, sem Xlib, com entrada de controle.
-2. 68000 e SCSP, para o driver de som rodar de verdade e sair áudio.
-3. Restante do VDP2 (rotação, janelas, color calculation, entrelaçado) e do VDP1 (framebuffer de 8 bits).
-4. Decodificador FLAC para as faixas de áudio dos CHD e áudio de CD.
-5. Backup RAM persistente em arquivo.
+1. 68000 e SCSP, para o driver de som rodar de verdade e sair áudio.
+2. Restante do VDP2 (rotação, janelas, color calculation, entrelaçado) e do VDP1 (framebuffer de 8 bits).
+3. Decodificador FLAC para as faixas de áudio dos CHD e áudio de CD.
+4. Backup RAM persistente em arquivo.
 
 ## Licença e créditos
 

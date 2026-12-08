@@ -1,0 +1,485 @@
+/* Window and keyboard for Linux, speaking the X11 wire protocol straight to
+ * the server socket (no Xlib, no extensions). Frames go out with plain
+ * PutImage requests, scaled in software to the window size. */
+#define _POSIX_C_SOURCE 200809L
+
+#include "window.h"
+
+#include <errno.h>
+#include <poll.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/socket.h>
+#include <sys/un.h>
+#include <time.h>
+#include <unistd.h>
+
+enum { OP_CREATE_WINDOW = 1, OP_MAP_WINDOW = 8, OP_INTERN_ATOM = 16, OP_CHANGE_PROPERTY = 18,
+       OP_CREATE_GC = 55, OP_PUT_IMAGE = 72, OP_GET_KEYBOARD_MAPPING = 101 };
+
+enum { EV_ERROR = 0, EV_REPLY = 1, EV_KEY_PRESS = 2, EV_KEY_RELEASE = 3,
+       EV_CONFIGURE = 22, EV_CLIENT_MESSAGE = 33 };
+
+enum { ATOM_ATOM = 4, ATOM_STRING = 31, ATOM_WM_NAME = 39 };
+
+#define KEYSYM_LEFT   0xFF51
+#define KEYSYM_UP     0xFF52
+#define KEYSYM_RIGHT  0xFF53
+#define KEYSYM_DOWN   0xFF54
+#define KEYSYM_RETURN 0xFF0D
+#define KEYSYM_ESCAPE 0xFF1B
+
+struct window {
+    int  fd;
+    u32  id_base, id_next;
+    u32  win, gc, root;
+    u32  wm_protocols, wm_delete;
+    u32  max_request;       /* bytes */
+    int  width, height;
+    u32  keysym[256];       /* by keycode */
+    u32 *scaled;
+    int  scaled_cap;
+    u16  pad;               /* Saturn digital pad, active low */
+    bool quit;
+    u8   in[4096];          /* bytes read ahead of the event parser */
+    int  in_len;
+    struct timespec next_frame;
+};
+
+/* ---- little endian packing ---------------------------------------------- */
+
+static void put16(u8 *p, u32 v) { p[0] = (u8)v; p[1] = (u8)(v >> 8); }
+static void put32(u8 *p, u32 v) { p[0] = (u8)v; p[1] = (u8)(v >> 8); p[2] = (u8)(v >> 16); p[3] = (u8)(v >> 24); }
+static u32  get16(const u8 *p)  { return p[0] | ((u32)p[1] << 8); }
+static u32  get32(const u8 *p)  { return p[0] | ((u32)p[1] << 8) | ((u32)p[2] << 16) | ((u32)p[3] << 24); }
+
+static bool send_all(window_t *w, const void *buf, size_t len)
+{
+    const u8 *p = buf;
+    while (len) {
+        ssize_t n = write(w->fd, p, len);
+        if (n < 0) {
+            if (errno == EINTR) continue;
+            if (errno == EAGAIN) { /* socket full: wait for the server to drain it */
+                struct pollfd pfd = { w->fd, POLLOUT, 0 };
+                poll(&pfd, 1, 1000);
+                continue;
+            }
+            w->quit = true;
+            return false;
+        }
+        p += n;
+        len -= (size_t)n;
+    }
+    return true;
+}
+
+static bool recv_all(window_t *w, void *buf, size_t len)
+{
+    u8 *p = buf;
+    while (len) {
+        ssize_t n = read(w->fd, p, len);
+        if (n < 0 && errno == EINTR) continue;
+        if (n <= 0) { w->quit = true; return false; }
+        p += n;
+        len -= (size_t)n;
+    }
+    return true;
+}
+
+/* ---- events ----------------------------------------------------------------- */
+
+static void set_button(window_t *w, u32 keysym, bool down)
+{
+    u16 bit = 0;
+
+    if (keysym >= 'A' && keysym <= 'Z')
+        keysym += 'a' - 'A';
+    switch (keysym) {
+    case KEYSYM_RIGHT:  bit = 0x8000; break;
+    case KEYSYM_LEFT:   bit = 0x4000; break;
+    case KEYSYM_DOWN:   bit = 0x2000; break;
+    case KEYSYM_UP:     bit = 0x1000; break;
+    case KEYSYM_RETURN: bit = 0x0800; break; /* Start */
+    case 'z':           bit = 0x0400; break; /* A */
+    case 'c':           bit = 0x0200; break; /* C */
+    case 'x':           bit = 0x0100; break; /* B */
+    case 'w':           bit = 0x0080; break; /* R */
+    case 'a':           bit = 0x0040; break; /* X */
+    case 's':           bit = 0x0020; break; /* Y */
+    case 'd':           bit = 0x0010; break; /* Z */
+    case 'q':           bit = 0x0008; break; /* L */
+    case KEYSYM_ESCAPE: if (down) w->quit = true; return;
+    default:            return;
+    }
+    if (down) w->pad &= (u16)~bit;
+    else      w->pad |= bit;
+}
+
+static void handle_event(window_t *w, const u8 *ev)
+{
+    switch (ev[0] & 0x7F) {
+    case EV_ERROR:
+        fprintf(stderr, "[x11] server error %u on request %u\n", ev[1], ev[10]);
+        break;
+    case EV_KEY_PRESS:
+    case EV_KEY_RELEASE:
+        set_button(w, w->keysym[ev[1]], (ev[0] & 0x7F) == EV_KEY_PRESS);
+        break;
+    case EV_CONFIGURE:
+        w->width = (int)get16(ev + 20);
+        w->height = (int)get16(ev + 22);
+        break;
+    case EV_CLIENT_MESSAGE:
+        if (get32(ev + 8) == w->wm_protocols && get32(ev + 12) == w->wm_delete)
+            w->quit = true;
+        break;
+    }
+}
+
+/* Waits for the reply to a request just sent; events that arrive first are
+ * handled on the way. Returns a malloc'd buffer with the whole reply. */
+static u8 *wait_reply(window_t *w, u32 *len)
+{
+    for (;;) {
+        u8 head[32];
+        if (!recv_all(w, head, 32))
+            return NULL;
+        if (head[0] == EV_REPLY) {
+            u32 extra = get32(head + 4) * 4;
+            u8 *buf = malloc(32 + extra);
+            if (!buf) return NULL;
+            memcpy(buf, head, 32);
+            if (extra && !recv_all(w, buf + 32, extra)) { free(buf); return NULL; }
+            *len = 32 + extra;
+            return buf;
+        }
+        handle_event(w, head);
+        if (head[0] == EV_ERROR)
+            return NULL;
+    }
+}
+
+static u32 intern_atom(window_t *w, const char *name)
+{
+    u8 req[64] = { 0 };
+    size_t n = strlen(name), total = 8 + ((n + 3) & ~(size_t)3);
+    u32 len, atom = 0;
+
+    req[0] = OP_INTERN_ATOM;
+    put16(req + 2, (u32)(total / 4));
+    put16(req + 4, (u32)n);
+    memcpy(req + 8, name, n);
+    if (!send_all(w, req, total))
+        return 0;
+    u8 *rep = wait_reply(w, &len);
+    if (rep) atom = get32(rep + 8);
+    free(rep);
+    return atom;
+}
+
+/* ---- connection ---------------------------------------------------------------- */
+
+/* Finds the MIT-MAGIC-COOKIE-1 for this display in the Xauthority file. */
+static int read_cookie(int display, u8 cookie[16])
+{
+    char path[1024];
+    const char *env = getenv("XAUTHORITY"), *home = getenv("HOME");
+    char want[16];
+    int found = 0;
+
+    if (env) snprintf(path, sizeof path, "%s", env);
+    else     snprintf(path, sizeof path, "%s/.Xauthority", home ? home : "");
+    snprintf(want, sizeof want, "%d", display);
+
+    FILE *f = fopen(path, "rb");
+    if (!f)
+        return 0;
+    for (;;) {
+        u8 hdr[2], field[4][256];
+        size_t flen[4];
+        if (fread(hdr, 1, 2, f) != 2) /* family */
+            break;
+        bool ok = true;
+        for (int i = 0; i < 4 && ok; i++) { /* address, number, name, data */
+            u8 l[2];
+            if (fread(l, 1, 2, f) != 2) { ok = false; break; }
+            flen[i] = ((size_t)l[0] << 8) | l[1];
+            if (flen[i] > 255 || fread(field[i], 1, flen[i], f) != flen[i]) ok = false;
+        }
+        if (!ok)
+            break;
+        bool number_ok = flen[1] == 0 || (flen[1] == strlen(want) && !memcmp(field[1], want, flen[1]));
+        if (number_ok && flen[2] == 18 && !memcmp(field[2], "MIT-MAGIC-COOKIE-1", 18) && flen[3] == 16) {
+            memcpy(cookie, field[3], 16);
+            found = 1;
+            break;
+        }
+    }
+    fclose(f);
+    return found;
+}
+
+static bool x_connect(window_t *w, char *err, size_t errcap)
+{
+    const char *env = getenv("DISPLAY");
+    const char *colon = env ? strchr(env, ':') : NULL;
+    int display = colon ? atoi(colon + 1) : 0;
+    struct sockaddr_un addr;
+    u8 cookie[16], req[12 + 20 + 16] = { 0 }, head[8];
+    int have_cookie;
+
+    if (!colon) { snprintf(err, errcap, "DISPLAY is not set"); return false; }
+
+    w->fd = socket(AF_UNIX, SOCK_STREAM, 0);
+    memset(&addr, 0, sizeof addr);
+    addr.sun_family = AF_UNIX;
+    snprintf(addr.sun_path, sizeof addr.sun_path, "/tmp/.X11-unix/X%d", display);
+    if (w->fd < 0 || connect(w->fd, (struct sockaddr *)&addr, sizeof addr) < 0) {
+        snprintf(err, errcap, "cannot connect to the X server at %s", addr.sun_path);
+        return false;
+    }
+
+    have_cookie = read_cookie(display, cookie);
+    req[0] = 'l'; /* little endian */
+    put16(req + 2, 11);
+    put16(req + 6, have_cookie ? 18 : 0);
+    put16(req + 8, have_cookie ? 16 : 0);
+    if (have_cookie) {
+        memcpy(req + 12, "MIT-MAGIC-COOKIE-1", 18);
+        memcpy(req + 32, cookie, 16);
+    }
+    if (!send_all(w, req, have_cookie ? sizeof req : 12) || !recv_all(w, head, 8)) {
+        snprintf(err, errcap, "X server closed the connection");
+        return false;
+    }
+
+    u32 extra = get16(head + 6) * 4;
+    u8 *setup = malloc(extra + 1);
+    if (!setup || !recv_all(w, setup, extra)) {
+        free(setup);
+        snprintf(err, errcap, "short reply from the X server");
+        return false;
+    }
+    if (head[0] != 1) {
+        snprintf(err, errcap, "X server refused the connection: %.*s", (int)head[1], (char *)setup);
+        free(setup);
+        return false;
+    }
+
+    w->id_base = get32(setup + 4);
+    w->id_next = 1;
+    u32 vendor_len = get16(setup + 16);
+    w->max_request = get16(setup + 18) * 4;
+    unsigned nformats = setup[21];
+    unsigned min_key = setup[26], max_key = setup[27];
+    const u8 *formats = setup + 32 + ((vendor_len + 3) & ~3u);
+    const u8 *screen = formats + nformats * 8;
+    unsigned root_depth = screen[38], bpp = 0;
+
+    w->root = get32(screen);
+    for (unsigned i = 0; i < nformats; i++)
+        if (formats[i * 8] == root_depth)
+            bpp = formats[i * 8 + 1];
+    bool lsb = setup[22] == 0;
+    free(setup);
+    if (root_depth != 24 || bpp != 32 || !lsb) {
+        snprintf(err, errcap, "unsupported screen format (depth %u, %u bits per pixel)", root_depth, bpp);
+        return false;
+    }
+
+    /* keyboard mapping: keycode -> first keysym */
+    u8 km[8] = { OP_GET_KEYBOARD_MAPPING, 0, 2, 0, (u8)min_key, (u8)(max_key - min_key + 1), 0, 0 };
+    u32 len;
+    if (!send_all(w, km, sizeof km))
+        return false;
+    u8 *rep = wait_reply(w, &len);
+    if (rep) {
+        unsigned per = rep[1];
+        for (unsigned k = min_key; k <= max_key && per; k++) {
+            size_t off = 32 + (size_t)(k - min_key) * per * 4;
+            if (off + 4 <= len)
+                w->keysym[k] = get32(rep + off);
+        }
+        free(rep);
+    }
+    return true;
+}
+
+/* ---- public interface ------------------------------------------------------------ */
+
+window_t *window_open(const char *title, int width, int height, char *err, size_t errcap)
+{
+    window_t *w = calloc(1, sizeof *w);
+    u8 req[64];
+    size_t n;
+
+    if (!w) { snprintf(err, errcap, "out of memory"); return NULL; }
+    w->fd = -1;
+    w->pad = 0xFFFF;
+    w->width = width;
+    w->height = height;
+    if (!x_connect(w, err, errcap)) {
+        window_close(w);
+        return NULL;
+    }
+    w->win = w->id_base | w->id_next++;
+    w->gc = w->id_base | w->id_next++;
+
+    /* CreateWindow: black background, key and structure events */
+    memset(req, 0, sizeof req);
+    req[0] = OP_CREATE_WINDOW;
+    put16(req + 2, 10);
+    put32(req + 4, w->win);
+    put32(req + 8, w->root);
+    put16(req + 16, (u32)width);
+    put16(req + 18, (u32)height);
+    put16(req + 22, 1);            /* InputOutput */
+    put32(req + 28, 0x0802);       /* background pixel, event mask */
+    put32(req + 32, 0);
+    put32(req + 36, 0x00020003);   /* StructureNotify, KeyPress, KeyRelease */
+    send_all(w, req, 40);
+
+    /* window title */
+    n = strlen(title);
+    if (n > 32) n = 32;
+    memset(req, 0, sizeof req);
+    req[0] = OP_CHANGE_PROPERTY;
+    put16(req + 2, (u32)(6 + (n + 3) / 4));
+    put32(req + 4, w->win);
+    put32(req + 8, ATOM_WM_NAME);
+    put32(req + 12, ATOM_STRING);
+    req[16] = 8;
+    put32(req + 20, (u32)n);
+    memcpy(req + 24, title, n);
+    send_all(w, req, 24 + ((n + 3) & ~(size_t)3));
+
+    /* ask the window manager to tell us about the close button */
+    w->wm_protocols = intern_atom(w, "WM_PROTOCOLS");
+    w->wm_delete = intern_atom(w, "WM_DELETE_WINDOW");
+    memset(req, 0, sizeof req);
+    req[0] = OP_CHANGE_PROPERTY;
+    put16(req + 2, 7);
+    put32(req + 4, w->win);
+    put32(req + 8, w->wm_protocols);
+    put32(req + 12, ATOM_ATOM);
+    req[16] = 32;
+    put32(req + 20, 1);
+    put32(req + 24, w->wm_delete);
+    send_all(w, req, 28);
+
+    memset(req, 0, sizeof req);
+    req[0] = OP_CREATE_GC;
+    put16(req + 2, 4);
+    put32(req + 4, w->gc);
+    put32(req + 8, w->win);
+    send_all(w, req, 16);
+
+    memset(req, 0, sizeof req);
+    req[0] = OP_MAP_WINDOW;
+    put16(req + 2, 2);
+    put32(req + 4, w->win);
+    send_all(w, req, 8);
+
+    if (w->quit) {
+        snprintf(err, errcap, "lost the X server while creating the window");
+        window_close(w);
+        return NULL;
+    }
+    clock_gettime(CLOCK_MONOTONIC, &w->next_frame);
+    return w;
+}
+
+void window_close(window_t *w)
+{
+    if (!w)
+        return;
+    if (w->fd >= 0)
+        close(w->fd);
+    free(w->scaled);
+    free(w);
+}
+
+bool window_poll(window_t *w, u16 *pad)
+{
+    for (;;) {
+        struct pollfd pfd = { w->fd, POLLIN, 0 };
+        if (w->quit || poll(&pfd, 1, 0) <= 0 || !(pfd.revents & (POLLIN | POLLHUP)))
+            break;
+        ssize_t n = read(w->fd, w->in + w->in_len, sizeof w->in - (size_t)w->in_len);
+        if (n <= 0) { w->quit = true; break; }
+        w->in_len += (int)n;
+        int used = 0;
+        while (w->in_len - used >= 32) {
+            handle_event(w, w->in + used);
+            used += 32;
+        }
+        memmove(w->in, w->in + used, (size_t)(w->in_len - used));
+        w->in_len -= used;
+    }
+    *pad = w->pad;
+    return !w->quit;
+}
+
+void window_present(window_t *w, const u32 *fb, int stride, int width, int height)
+{
+    int ww = w->width, wh = w->height;
+
+    if (w->quit || width <= 0 || height <= 0 || ww <= 0 || wh <= 0)
+        return;
+    if (ww * wh > w->scaled_cap) {
+        free(w->scaled);
+        w->scaled = malloc((size_t)ww * (size_t)wh * 4);
+        w->scaled_cap = w->scaled ? ww * wh : 0;
+        if (!w->scaled)
+            return;
+    }
+
+    /* nearest neighbour scaling to the window size */
+    for (int y = 0; y < wh; y++) {
+        const u32 *src = fb + (size_t)(y * height / wh) * (size_t)stride;
+        u32 *dst = w->scaled + (size_t)y * (size_t)ww;
+        for (int x = 0; x < ww; x++)
+            dst[x] = src[x * width / ww];
+    }
+
+    /* PutImage in strips that fit the server's request size limit */
+    int rows_max = (int)((w->max_request - 24) / ((u32)ww * 4));
+    if (rows_max < 1)
+        return;
+    for (int y = 0; y < wh && !w->quit; y += rows_max) {
+        int rows = wh - y < rows_max ? wh - y : rows_max;
+        u8 req[24] = { 0 };
+        req[0] = OP_PUT_IMAGE;
+        req[1] = 2; /* ZPixmap */
+        put16(req + 2, (u32)(6 + ww * rows));
+        put32(req + 4, w->win);
+        put32(req + 8, w->gc);
+        put16(req + 12, (u32)ww);
+        put16(req + 14, (u32)rows);
+        put16(req + 18, (u32)y);
+        req[21] = 24; /* depth */
+        send_all(w, req, 24);
+        send_all(w, w->scaled + (size_t)y * (size_t)ww, (size_t)ww * (size_t)rows * 4);
+    }
+}
+
+void window_wait_frame(window_t *w, long frame_ns)
+{
+    struct timespec now;
+
+    w->next_frame.tv_nsec += frame_ns;
+    while (w->next_frame.tv_nsec >= 1000000000L) {
+        w->next_frame.tv_nsec -= 1000000000L;
+        w->next_frame.tv_sec++;
+    }
+    clock_gettime(CLOCK_MONOTONIC, &now);
+    if (now.tv_sec > w->next_frame.tv_sec ||
+        (now.tv_sec == w->next_frame.tv_sec && now.tv_nsec > w->next_frame.tv_nsec)) {
+        w->next_frame = now; /* running late: do not try to catch up */
+        return;
+    }
+    while (clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &w->next_frame, NULL) == EINTR)
+        ;
+}

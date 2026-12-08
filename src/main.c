@@ -1,6 +1,7 @@
 /* Saton: command line front end (headless for now). */
 #include "saturn.h"
 #include "disc.h"
+#include "window.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -21,6 +22,10 @@ static void usage(void)
         "  --disc FILE  disc image to put in the drive (CHD, CUE/BIN or ISO)\n"
         "  --steps N    master CPU instructions to run (default 1000000)\n"
         "  --frames N   run until video frame N instead of counting instructions\n"
+        "  --window     open a window and play (Esc quits)\n"
+        "               arrows, Enter = Start, Z X C = A B C, A S D = X Y Z, Q W = L R\n"
+        "  --pad F:HEX  from video frame F on, pad 1 reads HEX (active low, FFFF = idle);\n"
+        "               may be given several times, in frame order\n"
         "  --ppm FILE   save the last complete frame as a PPM image\n"
         "  --region N   SMPC area code: 1 Japan, 4 North America, 12 Europe...\n"
         "  --trace      print every executed instruction\n"
@@ -116,7 +121,9 @@ int main(int argc, char **argv)
     const char *bios = NULL, *bin = NULL, *ppm = NULL, *disc = NULL;
     u64 steps = 1000000, frames = 0, trace_after = 0;
     unsigned region = 0;
-    bool trace = false, verbose = false;
+    bool trace = false, verbose = false, use_window = false;
+    struct { u64 frame; u16 pad; } script[64];
+    int nscript = 0, script_pos = 0;
 
     for (int i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "--dasm") && i + 1 < argc)
@@ -129,8 +136,14 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "--steps") && i + 1 < argc) steps = strtoull(argv[++i], NULL, 0);
         else if (!strcmp(argv[i], "--frames") && i + 1 < argc) frames = strtoull(argv[++i], NULL, 0);
         else if (!strcmp(argv[i], "--ppm") && i + 1 < argc) ppm = argv[++i];
+        else if (!strcmp(argv[i], "--pad") && i + 1 < argc && nscript < 64) {
+            char *sep = NULL;
+            script[nscript].frame = strtoull(argv[++i], &sep, 0);
+            script[nscript++].pad = (u16)(*sep == ':' ? strtoul(sep + 1, NULL, 16) : 0xFFFF);
+        }
         else if (!strcmp(argv[i], "--region") && i + 1 < argc) region = (unsigned)strtoul(argv[++i], NULL, 0);
         else if (!strcmp(argv[i], "--trace"))   trace = true;
+        else if (!strcmp(argv[i], "--window"))  use_window = true;
         else if (!strcmp(argv[i], "--trace-after") && i + 1 < argc) { trace = true; trace_after = strtoull(argv[++i], NULL, 0); }
         else if (!strcmp(argv[i], "--verbose")) verbose = true;
         else { usage(); return 1; }
@@ -140,7 +153,7 @@ int main(int argc, char **argv)
     saturn_t *sat = saturn_create();
     if (!sat) { fputs("out of memory\n", stderr); return 1; }
     sat->verbose = verbose;
-    sat->vdp2.render = ppm != NULL;
+    sat->vdp2.render = ppm != NULL || use_window;
     sat->smpc.region = (u8)(region & 0xF);
 
     if (disc) {
@@ -178,6 +191,19 @@ int main(int argc, char **argv)
         }
     }
 
+    window_t *win = NULL;
+    if (use_window) {
+        char err[256] = "";
+        win = window_open("Saton", 704, 448, err, sizeof err);
+        if (!win) {
+            fprintf(stderr, "cannot open a window: %s\n", err);
+            return 1;
+        }
+        if (!frames && steps == 1000000)
+            steps = UINT64_MAX; /* run until the window is closed */
+    }
+    u64 shown = 0;
+
     clock_t t0 = clock();
     u64 cycles = 0;
     u64 executed = 0;
@@ -191,7 +217,23 @@ int main(int argc, char **argv)
             printf("%08X: %04X  %s\n", (unsigned)pc, op, sh2_dasm(pc, op, text, sizeof text));
         }
         cycles += (u64)saturn_step(sat);
+
+        if (sat->vdp2.frame == shown)
+            continue;
+        shown = sat->vdp2.frame; /* one frame went by */
+        while (script_pos < nscript && script[script_pos].frame <= shown)
+            sat->smpc.pad1 = script[script_pos++].pad;
+        if (win) {
+            window_present(win, sat->vdp2.out, VDP2_MAX_W, sat->vdp2.out_w, sat->vdp2.out_h);
+            u16 keys;
+            if (!window_poll(win, &keys))
+                break;
+            if (!nscript)
+                sat->smpc.pad1 = keys;
+            window_wait_frame(win, 16683350L); /* 59.94 Hz */
+        }
     }
+    window_close(win);
     double secs = (double)(clock() - t0) / CLOCKS_PER_SEC;
 
     dump_regs(&sat->master, "master");
