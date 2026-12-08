@@ -1,5 +1,6 @@
 /* Tests for the SH-2 core and the Saturn bus. Programs are hand assembled. */
 #include "saturn.h"
+#include "codecs.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -868,6 +869,257 @@ static void test_vdp1(void)
     saturn_destroy(sat);
 }
 
+/* Compressed with a reference implementation; see the text in test_codecs. */
+static const u8 vec_deflate[84] = {
+    0xCD, 0xC9, 0xD9, 0x15, 0x40, 0x30, 0x10, 0x05, 0xD0, 0x56, 0x5E, 0x05, 0x8E, 0x7D, 0xA9, 0x83,
+    0x06, 0x42, 0xC6, 0x2E, 0x43, 0x46, 0x6C, 0xD5, 0x53, 0x86, 0xFB, 0x7B, 0x4B, 0xB5, 0xB3, 0x81,
+    0x25, 0xA5, 0x05, 0x0D, 0x2F, 0xAB, 0x25, 0x11, 0xD2, 0xE8, 0x9D, 0x99, 0xC4, 0x43, 0xF9, 0xCB,
+    0xAD, 0x7A, 0xC2, 0xE6, 0x86, 0x66, 0x42, 0x6D, 0xF9, 0x34, 0x68, 0xF9, 0xC2, 0xE8, 0x96, 0x55,
+    0xC0, 0x07, 0x59, 0xEC, 0x5F, 0xCF, 0xEA, 0xB9, 0xA1, 0xB9, 0x83, 0x1F, 0x84, 0x51, 0x9C, 0xA4,
+    0x59, 0x5E, 0x78, 0x2F
+};
+static const u8 vec_lzma[93] = {
+    0x00, 0x29, 0x98, 0x4A, 0x87, 0x11, 0x5F, 0x4C, 0x6C, 0x27, 0xA5, 0xB2, 0xA2, 0xFA, 0x12, 0x7A,
+    0x43, 0xAB, 0xA8, 0xB1, 0x08, 0x0E, 0x49, 0x3B, 0x59, 0x90, 0x41, 0x8F, 0xB7, 0x15, 0x9B, 0x0F,
+    0x0D, 0x14, 0xA0, 0x99, 0x4D, 0xBD, 0x68, 0x83, 0x1F, 0x66, 0x06, 0x0C, 0xC7, 0x58, 0x22, 0x4A,
+    0x90, 0xB4, 0x21, 0x3E, 0x67, 0x9F, 0x8F, 0xB0, 0xD8, 0x3E, 0xF2, 0x17, 0xFB, 0x70, 0xE0, 0x0C,
+    0x75, 0x4C, 0x18, 0x8A, 0x7C, 0x81, 0xD0, 0xF8, 0x79, 0x0C, 0xA0, 0x07, 0x0D, 0xFD, 0x3B, 0x80,
+    0xCD, 0xC4, 0x27, 0x64, 0x6C, 0xEE, 0x88, 0xC3, 0xFF, 0xFE, 0xE4, 0xEC, 0x00
+};
+#define VEC_TEXT_LEN 235
+
+static void test_codecs(void)
+{
+    static const char prefix[] = "Saton reads compressed hunks. Saton reads";
+    static const u8 stored[] = { 0x01, 0x05, 0x00, 0xFA, 0xFF, 'h', 'e', 'l', 'l', 'o' };
+    u8 out[VEC_TEXT_LEN + 8];
+
+    memset(out, 0, sizeof out);
+    CHECK_EQ(inflate_raw(stored, sizeof stored, out, 5), 1);
+    CHECK_EQ(memcmp(out, "hello", 5), 0);
+
+    memset(out, 0, sizeof out);
+    CHECK_EQ(inflate_raw(vec_deflate, sizeof vec_deflate, out, VEC_TEXT_LEN), 1);
+    CHECK_EQ(memcmp(out, prefix, sizeof prefix - 1), 0);
+    CHECK_EQ(memcmp(out + VEC_TEXT_LEN - 11, "0123456789.", 11), 0);
+    CHECK_EQ(inflate_raw(vec_deflate, sizeof vec_deflate / 2, out, VEC_TEXT_LEN), 0); /* truncated */
+
+    memset(out, 0, sizeof out);
+    CHECK_EQ(lzma_raw(vec_lzma, sizeof vec_lzma, out, VEC_TEXT_LEN), 1);
+    CHECK_EQ(memcmp(out, prefix, sizeof prefix - 1), 0);
+    CHECK_EQ(memcmp(out + VEC_TEXT_LEN - 11, "0123456789.", 11), 0);
+    CHECK_EQ(lzma_raw(vec_lzma, 8, out, VEC_TEXT_LEN), 0); /* truncated */
+}
+
+static void test_dmac(void)
+{
+    begin();
+    for (u32 i = 0; i < 8; i++)
+        ram[0x2000 + i] = (u8)(0x10 + i);
+    sh2_mem_write(&cpu, 0xFFFFFF80, 0x2000, 4);  /* SAR0 */
+    sh2_mem_write(&cpu, 0xFFFFFF84, 0x3000, 4);  /* DAR0 */
+    sh2_mem_write(&cpu, 0xFFFFFF88, 8, 4);       /* TCR0 */
+    sh2_mem_write(&cpu, 0xFFFFFFB0, 1, 4);       /* DMAOR: master enable */
+    CHECK_EQ(ram[0x3000], 0);
+    sh2_mem_write(&cpu, 0xFFFFFF8C, 0x5201, 4);  /* CHCR0: byte, both incrementing, enable */
+    CHECK_EQ(be_read(&ram[0x3000], 4), 0x10111213);
+    CHECK_EQ(be_read(&ram[0x3004], 4), 0x14151617);
+    CHECK_EQ(ram[0x3008], 0);
+    CHECK_EQ(sh2_mem_read(&cpu, 0xFFFFFF8C, 4) & 3, 3);   /* TE set */
+    CHECK_EQ(sh2_mem_read(&cpu, 0xFFFFFF88, 4), 0);
+    CHECK_EQ(sh2_mem_read(&cpu, 0xFFFFFF84, 4), 0x3008);
+
+    /* transfer end interrupt */
+    begin();
+    vector(0x60, 0x1600);
+    emit(NOP);
+    cpu.sr = 0;
+    sh2_mem_write(&cpu, 0xFFFFFEE2, 0x0300, 2);  /* IPRA: DMAC level 3 */
+    sh2_mem_write(&cpu, 0xFFFFFFA0, 0x60, 4);    /* VCRDMA0 */
+    sh2_mem_write(&cpu, 0xFFFFFF88, 1, 4);
+    sh2_mem_write(&cpu, 0xFFFFFFB0, 1, 4);
+    sh2_mem_write(&cpu, 0xFFFFFF8C, 0x5205, 4);  /* same, with interrupt enable */
+    step(1); CHECK_EQ(cpu.pc, 0x1600); CHECK_EQ((cpu.sr >> 4) & 0xF, 3);
+}
+
+static void test_scu_dsp(void)
+{
+    saturn_t *sat = idle_machine();
+    if (!sat) { fails++; puts("FAIL: saturn_create"); return; }
+
+    static const u32 program[] = {
+        0x02400000, /* MOV MC0,X */
+        0x00090000, /* MOV MC0,Y */
+        0x01000000, /* MOV MUL,P */
+        0x00020000, /* CLR A */
+        0x18040000, /* AD2 / MOV ALU,A */
+        0x00003109, /* MOV ALL,MC1 */
+        0x84000007, /* MVI #7,MC1 */
+        0xF0000000  /* END */
+    };
+
+    saturn_write(sat, 0x05FE0088, 0x00, 4);          /* PDA: page 0 */
+    saturn_write(sat, 0x05FE008C, 3, 4);
+    saturn_write(sat, 0x05FE008C, (u32)-4, 4);
+    saturn_write(sat, 0x05FE0080, 0x8000, 4);        /* PPAF: load PC = 0 */
+    for (unsigned i = 0; i < sizeof program / sizeof program[0]; i++)
+        saturn_write(sat, 0x05FE0084, program[i], 4);
+    saturn_write(sat, 0x05FE0080, 0x18000, 4);       /* PC = 0 and run */
+    CHECK_EQ(sat->scu.dsp.ex, 1);
+    spin(sat, 200);
+    CHECK_EQ(sat->scu.dsp.ex, 0);
+    CHECK_EQ(saturn_read(sat, 0x05FE0080, 4) & 0x50000, 0x40000); /* ended, not running */
+    CHECK_EQ(saturn_read(sat, 0x05FE0080, 4) & 0x40000, 0);       /* end flag clears on read */
+    saturn_write(sat, 0x05FE0088, 0x40, 4);          /* PDA: page 1 */
+    CHECK_EQ(saturn_read(sat, 0x05FE008C, 4), (u32)-12);          /* 3 * -4 */
+    CHECK_EQ(saturn_read(sat, 0x05FE008C, 4), 7);
+
+    saturn_destroy(sat);
+}
+
+/* Builds a tiny ISO 9660 image: system area, volume descriptor, a root
+ * directory with one file. */
+static bool make_test_iso(const char *path)
+{
+    static u8 img[20 * 2048];
+    u8 *pvd = img + 16 * 2048, *dir = img + 18 * 2048, *rec;
+
+    memset(img, 0, sizeof img);
+    memcpy(img, "SEGA SEGASATURN ", 16);
+    for (int i = 0; i < 2048; i++)
+        img[19 * 2048 + i] = (u8)(i * 7);
+    memcpy(img + 19 * 2048, "FILEDATA", 8);
+
+    pvd[0] = 1;
+    memcpy(pvd + 1, "CD001", 5);
+    rec = pvd + 156;                 /* root directory record */
+    rec[0] = 34; rec[2] = 18; rec[10] = 0x00; rec[11] = 0x08; rec[25] = 2;
+
+    rec = dir;                       /* "." */
+    rec[0] = 34; rec[2] = 18; rec[11] = 0x08; rec[25] = 2; rec[32] = 1;
+    rec = dir + 34;                  /* ".." */
+    rec[0] = 34; rec[2] = 18; rec[11] = 0x08; rec[25] = 2; rec[32] = 1; rec[33] = 1;
+    rec = dir + 68;                  /* the file: 3000 bytes at sector 19 */
+    rec[0] = 42; rec[2] = 19; rec[10] = 0xB8; rec[11] = 0x0B; rec[32] = 8;
+    memcpy(rec + 33, "TEST.BIN", 8);
+
+    FILE *f = fopen(path, "wb");
+    if (!f)
+        return false;
+    bool ok = fwrite(img, 1, sizeof img, f) == sizeof img;
+    fclose(f);
+    return ok;
+}
+
+static void cd_command(saturn_t *sat, u16 c1, u16 c2, u16 c3, u16 c4)
+{
+    saturn_write(sat, 0x05890008, 0xFFFE, 2); /* clear CMOK */
+    saturn_write(sat, 0x05890018, c1, 2);
+    saturn_write(sat, 0x0589001C, c2, 2);
+    saturn_write(sat, 0x05890020, c3, 2);
+    saturn_write(sat, 0x05890024, c4, 2);
+}
+
+static void test_cdblock(void)
+{
+    const char *path = "build/test_disc.iso";
+    char err[128] = "";
+    saturn_t *sat = idle_machine();
+    if (!sat) { fails++; puts("FAIL: saturn_create"); return; }
+
+    /* no disc in the drive */
+    CHECK_EQ(saturn_read(sat, 0x05890018, 2), 0x0043); /* "C" of CDBLOCK */
+    cd_command(sat, 0x0000, 0, 0, 0);
+    CHECK_EQ(saturn_read(sat, 0x05890018, 2) >> 8, 0x07);
+    CHECK_EQ(saturn_read(sat, 0x05890008, 2) & 1, 1);
+
+    if (!make_test_iso(path)) { fails++; puts("FAIL: cannot write the test image"); return; }
+    sat->cd.disc = disc_open(path, err, sizeof err);
+    if (!sat->cd.disc) { fails++; printf("FAIL: disc_open: %s\n", err); return; }
+    CHECK_EQ(disc_track_count(sat->cd.disc), 1);
+    CHECK_EQ(disc_leadout_fad(sat->cd.disc), 170);
+    saturn_reset(sat);
+
+    cd_command(sat, 0x0000, 0, 0, 0);                  /* get status */
+    CHECK_EQ(saturn_read(sat, 0x05890018, 2) >> 8, 0x01);  /* paused */
+    CHECK_EQ(saturn_read(sat, 0x0589001C, 2), 0x4101);     /* data track 1 */
+    CHECK_EQ(saturn_read(sat, 0x05890024, 2), 150);
+
+    cd_command(sat, 0x0200, 0, 0, 0);                  /* table of contents */
+    CHECK_EQ(saturn_read(sat, 0x0589001C, 2), 0x00CC);
+    CHECK_EQ(saturn_read(sat, 0x05890008, 2) & 2, 2);      /* data ready */
+    CHECK_EQ(saturn_read(sat, 0x05898000, 2), 0x4100);
+    CHECK_EQ(saturn_read(sat, 0x05898000, 2), 150);
+    CHECK_EQ(saturn_read(sat, 0x05898000, 2), 0xFFFF);     /* track 2 does not exist */
+    for (int i = 0; i < 97 * 2 + 1; i++)
+        saturn_read(sat, 0x05898000, 2);
+    CHECK_EQ(saturn_read(sat, 0x05898000, 4), 0x41010000); /* first track */
+    CHECK_EQ(saturn_read(sat, 0x05898000, 4), 0x41010000); /* last track */
+    CHECK_EQ(saturn_read(sat, 0x05898000, 4), 0x410000AA); /* lead-out at FAD 170 */
+    cd_command(sat, 0x0600, 0, 0, 0);                  /* end data transfer */
+    CHECK_EQ(saturn_read(sat, 0x0589001C, 2), 0x00CC);     /* words transferred */
+
+    cd_command(sat, 0xE000, 0, 0, 0);                  /* authenticate */
+    cd_command(sat, 0xE100, 0, 0, 0);
+    CHECK_EQ(saturn_read(sat, 0x0589001C, 2), 4);
+
+    /* play 3 sectors from FAD 150 into partition 0 */
+    cd_command(sat, 0x3000, 0, 0x0000, 0);             /* CD device -> filter 0 */
+    cd_command(sat, 0x1080, 150, 0x0080, 3);
+    CHECK_EQ(saturn_read(sat, 0x05890018, 2) >> 8, 0x03);  /* playing */
+    saturn_write(sat, 0x05890008, 0, 2);
+    spin(sat, 179000 * 4);
+    CHECK_EQ(sat->cd.part_count[0], 3);
+    CHECK_EQ(sat->cd.free_blocks, 197);
+    CHECK_EQ(sat->cd.status, 1);                           /* paused at the end */
+    CHECK_EQ(saturn_read(sat, 0x05890008, 2) & 0x14, 0x14);/* CSCT and PEND */
+    CHECK_EQ(saturn_read(sat, 0x05890018, 2) >> 8, 0x21);  /* periodic report */
+    cd_command(sat, 0x5100, 0, 0x0000, 0);             /* get sector number */
+    CHECK_EQ(saturn_read(sat, 0x05890024, 2), 3);
+
+    cd_command(sat, 0x6300, 0, 0x0000, 1);             /* get then delete, one sector */
+    CHECK_EQ(saturn_read(sat, 0x05818000, 4), 0x53454741); /* "SEGA" */
+    CHECK_EQ(saturn_read(sat, 0x05818000, 4), 0x20534547); /* " SEG" */
+    cd_command(sat, 0x0600, 0, 0, 0);
+    CHECK_EQ(sat->cd.part_count[0], 2);
+    cd_command(sat, 0x6200, 0, 0x0000, 0xFFFF);        /* delete the rest */
+    CHECK_EQ(sat->cd.part_count[0], 0);
+    CHECK_EQ(sat->cd.free_blocks, 200);
+
+    /* a filter with a FAD range sends everything else nowhere */
+    cd_command(sat, 0x4000, 151, 0x0000, 1);           /* filter 0: only FAD 151 */
+    cd_command(sat, 0x4440, 0, 0x0000, 0);             /* filter 0 mode: range check */
+    cd_command(sat, 0x1080, 150, 0x0080, 3);
+    spin(sat, 179000 * 4);
+    CHECK_EQ(sat->cd.part_count[0], 1);
+    CHECK_EQ(sat->cd.block[sat->cd.part[0][0]].fad, 151);
+    cd_command(sat, 0x4800 | 0xFC, 0, 0, 0);           /* reset selector: everything */
+    CHECK_EQ(sat->cd.part_count[0], 0);
+    CHECK_EQ(sat->cd.filter[0].mode, 0);
+
+    /* file system: root directory, then read the file into partition 1 */
+    cd_command(sat, 0x7000, 0, 0x00FF, 0xFFFF);        /* change directory: root */
+    CHECK_EQ(saturn_read(sat, 0x05890018, 2) >> 8 != 0xFF, 1);
+    cd_command(sat, 0x7200, 0, 0, 0);                  /* file system scope */
+    CHECK_EQ(saturn_read(sat, 0x0589001C, 2), 1);          /* one file */
+    CHECK_EQ(saturn_read(sat, 0x05890024, 2), 2);          /* first file id */
+    cd_command(sat, 0x7300, 0, 0x0000, 2);             /* file info */
+    CHECK_EQ(saturn_read(sat, 0x05898000, 4), 169);        /* FAD */
+    CHECK_EQ(saturn_read(sat, 0x05898000, 4), 3000);       /* size */
+    cd_command(sat, 0x0600, 0, 0, 0);
+    cd_command(sat, 0x7400, 0, 0x0100, 2);             /* read file 2 through filter 1 */
+    spin(sat, 179000 * 4);
+    CHECK_EQ(sat->cd.part_count[1], 2);                    /* 3000 bytes = 2 sectors */
+    CHECK_EQ(saturn_read(sat, 0x05890008, 2) & 0x200, 0x200); /* EFLS */
+    cd_command(sat, 0x6100, 0, 0x0100, 1);             /* get sector data */
+    CHECK_EQ(saturn_read(sat, 0x05818000, 4), 0x46494C45); /* "FILE" */
+    cd_command(sat, 0x0600, 0, 0, 0);
+    CHECK_EQ(sat->cd.part_count[1], 2);                    /* plain get keeps the sectors */
+
+    saturn_destroy(sat);
+    remove(path);
+}
+
 int main(void)
 {
     test_arith();
@@ -885,6 +1137,10 @@ int main(void)
     test_scu_and_timing();
     test_vdp2_render();
     test_vdp1();
+    test_codecs();
+    test_dmac();
+    test_scu_dsp();
+    test_cdblock();
 
     printf("%d checks, %d failures\n", checks, fails);
     return fails ? 1 : 0;

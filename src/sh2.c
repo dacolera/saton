@@ -21,6 +21,7 @@ enum {
     IO_IPRB  = 0x60, IO_VCRC  = 0x66, IO_VCRD = 0x68,
     IO_IPRA  = 0xE2,
     IO_DIVU  = 0x100, IO_DIVU_END = 0x140,
+    IO_DMAC  = 0x180, IO_VCRDMA0 = 0x1A0, IO_DMAOR = 0x1B0, IO_DMAC_END = 0x1B4,
     IO_BCR1  = 0x1E0
 };
 
@@ -123,6 +124,39 @@ static u32 onchip_read(sh2_t *s, unsigned off, unsigned size)
     return v;
 }
 
+/* DMAC: two channels. Transfers run to completion at once, whatever the
+ * request source is (auto request or the external DREQ lines). */
+static void dmac_run(sh2_t *s)
+{
+    static const u8 unit[4] = { 1, 2, 4, 4 };
+
+    if ((be_read(&s->io[IO_DMAOR], 4) & 7) != 1) /* DME set, no NMIF / AE */
+        return;
+    for (unsigned ch = 0; ch < 2; ch++) {
+        u8 *r = &s->io[IO_DMAC + ch * 0x10];
+        u32 chcr = be_read(r + 12, 4);
+        if ((chcr & 3) != 1) /* DE set and TE clear */
+            continue;
+
+        u32 src = be_read(r, 4), dst = be_read(r + 4, 4);
+        u32 count = be_read(r + 8, 4) & 0xFFFFFF;
+        unsigned size = unit[(chcr >> 10) & 3];
+        unsigned sm = (chcr >> 12) & 3, dm = (chcr >> 14) & 3;
+
+        if (count == 0)
+            count = 0x1000000;
+        while (count--) {
+            sh2_mem_write(s, dst, sh2_mem_read(s, src, size), size);
+            if (sm == 1) src += size; else if (sm == 2) src -= size;
+            if (dm == 1) dst += size; else if (dm == 2) dst -= size;
+        }
+        be_write(r, src, 4);
+        be_write(r + 4, dst, 4);
+        be_write(r + 8, 0, 4);
+        be_write(r + 12, chcr | 2, 4); /* TE: transfer ended */
+    }
+}
+
 static void onchip_write(sh2_t *s, unsigned off, u32 v, unsigned size)
 {
     if (off >= IO_DIVU && off < IO_DIVU_END) {
@@ -137,6 +171,8 @@ static void onchip_write(sh2_t *s, unsigned off, u32 v, unsigned size)
     }
     for (unsigned i = 0; i < size; i++)
         onchip_write8(s, off + i, (u8)(v >> (8 * (size - 1 - i))));
+    if (off >= IO_DMAC && off < IO_DMAC_END)
+        dmac_run(s);
 }
 
 static void frt_tick(sh2_t *s, unsigned cycles)
@@ -256,6 +292,15 @@ static int check_interrupts(sh2_t *s)
     lv = s->io[IO_IPRA] >> 4;
     if ((s->dvcr & 3) == 3 && lv > level) {
         level = lv; vector = s->vcrdiv & 0x7F; external = false;
+    }
+
+    /* DMAC transfer end: priority in IPRA[11:8] */
+    lv = s->io[IO_IPRA] & 0xF;
+    for (unsigned ch = 0; ch < 2 && lv > level; ch++) {
+        if ((s->io[IO_DMAC + ch * 0x10 + 15] & 6) == 6) { /* TE and IE */
+            level = lv; external = false;
+            vector = s->io[IO_VCRDMA0 + ch * 8 + 3] & 0x7F;
+        }
     }
 
     /* FRT: priority in IPRB[11:8] */

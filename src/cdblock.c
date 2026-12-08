@@ -1,0 +1,767 @@
+/* CD block, emulated at the command level.
+ *
+ * The real thing is a separate SH-1 computer; here its command set is
+ * answered directly. Done: status and periodic reports, table of contents,
+ * session and hardware info, play, seek, filters, buffer partitions, sector
+ * data transfer, the file system commands and authentication.
+ * Not yet: CD audio output, subcode, scan, MPEG card, put / copy / move
+ * sector, host interrupt, mode 2 file attributes. */
+#include "saturn.h"
+
+#include <stdio.h>
+#include <string.h>
+
+enum { HIRQ_CMOK = 0x0001, HIRQ_DRDY = 0x0002, HIRQ_CSCT = 0x0004, HIRQ_BFUL = 0x0008,
+       HIRQ_PEND = 0x0010, HIRQ_DCHG = 0x0020, HIRQ_ESEL = 0x0040, HIRQ_EHST = 0x0080,
+       HIRQ_ECPY = 0x0100, HIRQ_EFLS = 0x0200, HIRQ_SCDQ = 0x0400 };
+
+enum { ST_BUSY = 0, ST_PAUSE, ST_STANDBY, ST_PLAY, ST_SEEK, ST_SCAN, ST_OPEN, ST_NODISC,
+       ST_PERIODIC = 0x20, ST_REJECT = 0xFF };
+
+enum { XFER_NONE = 0, XFER_INFO, XFER_SECTORS };
+
+/* One sector at double speed (150 per second), in master CPU cycles. */
+#define SECTOR_CYCLES 179000
+
+/* ---- drive state ---------------------------------------------------------- */
+
+static const disc_track_t *track_at(const cdblock_t *cd, u32 fad)
+{
+    if (!cd->disc)
+        return NULL;
+    for (int i = disc_track_count(cd->disc) - 1; i >= 0; i--) {
+        const disc_track_t *t = disc_track(cd->disc, i);
+        if (fad >= t->fad_begin)
+            return t;
+    }
+    return disc_track(cd->disc, 0);
+}
+
+static void update_position(cdblock_t *cd)
+{
+    const disc_track_t *t = track_at(cd, cd->fad);
+    if (!t)
+        return;
+    cd->track = (u8)t->number;
+    cd->ctrladdr = t->audio ? 0x01 : 0x41;
+    cd->index = cd->fad < t->fad ? 0 : 1;
+}
+
+static void report(cdblock_t *cd, unsigned status)
+{
+    cd->cr[0] = (u16)((status << 8) | ((cd->options & 0xF) << 4) | (cd->repcnt & 0xF));
+    cd->cr[1] = (u16)((cd->ctrladdr << 8) | cd->track);
+    cd->cr[2] = (u16)((cd->index << 8) | ((cd->fad >> 16) & 0xFF));
+    cd->cr[3] = (u16)cd->fad;
+}
+
+/* ---- buffer ----------------------------------------------------------------- */
+
+static void free_sectors(cdblock_t *cd, int part, int first, int count)
+{
+    int n = cd->part_count[part];
+
+    if (first < 0 || first >= n)
+        return;
+    if (count > n - first)
+        count = n - first;
+    for (int i = 0; i < count; i++)
+        cd->block_used[cd->part[part][first + i]] = false;
+    memmove(&cd->part[part][first], &cd->part[part][first + count], (size_t)(n - first - count));
+    cd->part_count[part] -= count;
+    cd->free_blocks += count;
+    if (cd->buffer_full && count > 0) { /* room again: reading resumes */
+        cd->buffer_full = false;
+        if (cd->status == ST_PAUSE && cd->fad < cd->play_end)
+            cd->status = ST_PLAY;
+    }
+}
+
+/* Resolves the "position, count" pair used by the sector commands. */
+static void sector_range(const cdblock_t *cd, int part, u16 pos, u16 num, int *first, int *count)
+{
+    int n = cd->part_count[part];
+
+    *count = num == 0xFFFF ? n : num;
+    *first = pos == 0xFFFF ? n - *count : pos;
+    if (*first < 0) *first = 0;
+    if (*first > n) *first = n;
+    if (*count > n - *first) *count = n - *first;
+}
+
+static void reset_filter(cd_filter_t *f, int n)
+{
+    memset(f, 0, sizeof *f);
+    f->true_conn = (u8)n;
+    f->false_conn = 0xFF;
+}
+
+static bool filter_pass(const cd_filter_t *f, const cd_sector_t *s)
+{
+    if ((f->mode & 0x40) && (s->fad < f->fad || s->fad >= f->fad + f->range))
+        return false;
+    if (s->data[15] == 2 && (f->mode & 0x0F)) { /* subheader conditions, mode 2 only */
+        bool ok = true;
+        if ((f->mode & 0x01) && s->fn != f->fid) ok = false;
+        if ((f->mode & 0x02) && s->cn != f->chan) ok = false;
+        if ((f->mode & 0x04) && (s->sm & f->smmask) != f->smval) ok = false;
+        if ((f->mode & 0x08) && (s->ci & f->cimask) != f->cival) ok = false;
+        if (f->mode & 0x10) ok = !ok;
+        return ok;
+    }
+    return true;
+}
+
+/* Reads the sector under the pickup and routes it through the filters. */
+static void play_sector(saturn_t *sat)
+{
+    cdblock_t *cd = &sat->cd;
+    const disc_track_t *t = track_at(cd, cd->fad);
+
+    update_position(cd);
+    if (t && !t->audio) {
+        cd_sector_t sec;
+        int part = -1;
+
+        if (!disc_read_sector(cd->disc, cd->fad, sec.data) && sat->verbose)
+            fprintf(stderr, "[cd] read error at FAD %u\n", (unsigned)cd->fad);
+        sec.fad = cd->fad;
+        sec.fn = sec.data[16]; sec.cn = sec.data[17]; sec.sm = sec.data[18]; sec.ci = sec.data[19];
+
+        unsigned f = cd->cd_conn;
+        for (int hops = 0; hops < CD_PARTITIONS && f < CD_PARTITIONS; hops++) {
+            if (filter_pass(&cd->filter[f], &sec)) {
+                part = cd->filter[f].true_conn;
+                break;
+            }
+            f = cd->filter[f].false_conn;
+        }
+
+        if (part >= 0 && part < CD_PARTITIONS) {
+            if (cd->free_blocks == 0) { /* wait until the host makes room */
+                cd->hirq |= HIRQ_BFUL;
+                cd->buffer_full = true;
+                cd->status = ST_PAUSE;
+                return;
+            }
+            int b = 0;
+            while (cd->block_used[b]) b++;
+            cd->block_used[b] = true;
+            cd->block[b] = sec;
+            cd->part[part][cd->part_count[part]++] = (u8)b;
+            cd->free_blocks--;
+            cd->last_buffer = (u8)part;
+            cd->hirq |= HIRQ_CSCT;
+        }
+        cd->sectors_read++;
+    }
+
+    cd->fad++;
+    if (cd->fad >= cd->play_end) {
+        cd->status = ST_PAUSE;
+        cd->hirq |= HIRQ_PEND;
+        if (cd->file_play)
+            cd->hirq |= HIRQ_EFLS;
+    }
+}
+
+/* ---- file system (ISO 9660) --------------------------------------------------- */
+
+static u32 le32(const u8 *p)
+{
+    return p[0] | ((u32)p[1] << 8) | ((u32)p[2] << 16) | ((u32)p[3] << 24);
+}
+
+static bool read_directory(cdblock_t *cd, u32 fad, u32 size)
+{
+    u8 sec[DISC_SECTOR_SIZE];
+
+    cd->nfiles = 0;
+    for (u32 done = 0; done < size; done += 2048, fad++) {
+        if (!disc_read_sector(cd->disc, fad, sec))
+            return false;
+        const u8 *data = sec + (sec[15] == 2 ? 24 : 16);
+        for (unsigned off = 0; off < 2048 && data[off]; off += data[off]) {
+            const u8 *rec = data + off;
+            if (off + rec[0] > 2048 || cd->nfiles >= CD_MAX_FILES)
+                break;
+            cd_file_t *f = &cd->file[cd->nfiles++];
+            f->fad = le32(rec + 2) + 150;
+            f->size = le32(rec + 10);
+            f->attr = rec[25];
+            f->unit = rec[26];
+            f->gap = rec[27];
+            f->fn = 0;
+        }
+    }
+    return cd->nfiles > 0;
+}
+
+static bool change_directory(cdblock_t *cd, u32 fid)
+{
+    u8 sec[DISC_SECTOR_SIZE];
+
+    if (!cd->disc)
+        return false;
+    if (fid == 0xFFFFFF) { /* root, from the primary volume descriptor */
+        if (!disc_read_sector(cd->disc, 166, sec))
+            return false;
+        const u8 *pvd = sec + (sec[15] == 2 ? 24 : 16);
+        if (pvd[0] != 1 || memcmp(pvd + 1, "CD001", 5))
+            return false;
+        return read_directory(cd, le32(pvd + 156 + 2) + 150, le32(pvd + 156 + 10));
+    }
+    if (fid >= (u32)cd->nfiles || !(cd->file[fid].attr & 2))
+        return false;
+    cd_file_t dir = cd->file[fid];
+    return read_directory(cd, dir.fad, dir.size);
+}
+
+static void put_file_info(cdblock_t *cd, u32 fid)
+{
+    u8 *p = &cd->info[cd->info_len];
+    cd_file_t f;
+
+    memset(&f, 0, sizeof f);
+    if (fid < (u32)cd->nfiles)
+        f = cd->file[fid];
+    be_write(p, f.fad, 4);
+    be_write(p + 4, f.size, 4);
+    p[8] = f.unit; p[9] = f.gap; p[10] = f.fn; p[11] = f.attr;
+    cd->info_len += 12;
+}
+
+/* ---- commands --------------------------------------------------------------------- */
+
+static void start_info(cdblock_t *cd, u32 len)
+{
+    cd->xfer = XFER_INFO;
+    cd->info_len = len;
+    cd->info_pos = 0;
+    cd->xfer_bytes = 0;
+}
+
+static u32 track_fad(const cdblock_t *cd, unsigned number, bool end)
+{
+    for (int i = 0; i < disc_track_count(cd->disc); i++) {
+        const disc_track_t *t = disc_track(cd->disc, i);
+        if ((unsigned)t->number == number)
+            return end ? t->fad_begin + t->frames : t->fad;
+    }
+    return end ? disc_leadout_fad(cd->disc) : 150;
+}
+
+static void execute(saturn_t *sat)
+{
+    cdblock_t *cd = &sat->cd;
+    const u16 c1 = cd->cr[0], c2 = cd->cr[1], c3 = cd->cr[2], c4 = cd->cr[3];
+    const unsigned cmd = c1 >> 8, part = c3 >> 8;
+    u16 hirq = HIRQ_CMOK;
+
+    cd->commands++;
+    if (sat->verbose && cd->commands <= 400)
+        fprintf(stderr, "[cd] command %02X: %04X %04X %04X %04X (status %02X, FAD %u)\n",
+                cmd, c1, c2, c3, c4, cd->status, (unsigned)cd->fad);
+
+    switch (cmd) {
+    case 0x00: /* get status */
+        report(cd, cd->status);
+        break;
+
+    case 0x01: /* get hardware info */
+        cd->cr[0] = (u16)(cd->status << 8);
+        cd->cr[1] = 0x0201;
+        cd->cr[2] = 0x0000; /* no MPEG card */
+        cd->cr[3] = 0x0400;
+        break;
+
+    case 0x02: { /* get table of contents */
+        memset(cd->info, 0xFF, 408);
+        if (cd->disc) {
+            int n = disc_track_count(cd->disc);
+            const disc_track_t *first = disc_track(cd->disc, 0), *last = disc_track(cd->disc, n - 1);
+            for (int i = 0; i < n; i++) {
+                const disc_track_t *t = disc_track(cd->disc, i);
+                if (t->number >= 1 && t->number <= 99)
+                    be_write(&cd->info[(t->number - 1) * 4], ((t->audio ? 0x01u : 0x41u) << 24) | t->fad, 4);
+            }
+            be_write(&cd->info[99 * 4], ((first->audio ? 0x01u : 0x41u) << 24) | ((u32)first->number << 16), 4);
+            be_write(&cd->info[100 * 4], ((last->audio ? 0x01u : 0x41u) << 24) | ((u32)last->number << 16), 4);
+            be_write(&cd->info[101 * 4], ((last->audio ? 0x01u : 0x41u) << 24) | disc_leadout_fad(cd->disc), 4);
+        }
+        start_info(cd, 408);
+        cd->cr[0] = (u16)(cd->status << 8);
+        cd->cr[1] = 0x00CC;
+        cd->cr[2] = cd->cr[3] = 0;
+        hirq |= HIRQ_DRDY;
+        break;
+    }
+
+    case 0x03: { /* get session info */
+        u32 leadout = cd->disc ? disc_leadout_fad(cd->disc) : 0;
+        cd->cr[0] = (u16)(cd->status << 8);
+        cd->cr[1] = 0;
+        switch (c1 & 0xFF) {
+        case 0:  cd->cr[2] = (u16)(0x0100 | (leadout >> 16)); cd->cr[3] = (u16)leadout; break;
+        case 1:  cd->cr[2] = 0x0100; cd->cr[3] = 0; break;
+        default: cd->cr[2] = 0xFFFF; cd->cr[3] = 0xFFFF; break;
+        }
+        break;
+    }
+
+    case 0x04: /* initialize CD system */
+        if (cd->status != ST_NODISC && cd->status != ST_OPEN) {
+            cd->status = ST_PAUSE;
+            cd->fad = 150;
+            update_position(cd);
+        }
+        cd->buffer_full = false;
+        report(cd, cd->status);
+        hirq |= HIRQ_ESEL;
+        break;
+
+    case 0x06: /* end data transfer */
+        if (cd->xfer != XFER_NONE && cd->xfer_bytes) {
+            cd->cr[0] = (u16)((cd->status << 8) | (((cd->xfer_bytes / 2) >> 16) & 0xFF));
+            cd->cr[1] = (u16)(cd->xfer_bytes / 2);
+        } else {
+            cd->cr[0] = (u16)((cd->status << 8) | 0xFF);
+            cd->cr[1] = 0xFFFF;
+        }
+        cd->cr[2] = cd->cr[3] = 0;
+        if (cd->xfer == XFER_SECTORS && cd->xfer_delete)
+            free_sectors(cd, cd->xfer_part, cd->xfer_first, cd->xfer_count);
+        cd->xfer = XFER_NONE;
+        break;
+
+    case 0x10: { /* play disc */
+        u32 start = ((u32)(c1 & 0xFF) << 16) | c2, end = ((u32)(c3 & 0xFF) << 16) | c4;
+        if (!cd->disc) { report(cd, ST_REJECT); break; }
+
+        if (start != 0xFFFFFF) {
+            if (start & 0x800000) cd->play_fad = start & 0xFFFFF;
+            else                  cd->play_fad = track_fad(cd, (start >> 8) ? (start >> 8) : 1, false);
+            if (!(c3 & 0x8000)) /* bit 7 of the play mode keeps the pickup where it is */
+                cd->fad = cd->play_fad;
+        }
+        if (end != 0xFFFFFF) {
+            if (end & 0x800000)  cd->play_end = cd->play_fad + (end & 0xFFFFF);
+            else if (end >> 8)   cd->play_end = track_fad(cd, end >> 8, true);
+            else                 cd->play_end = disc_leadout_fad(cd->disc);
+        } else if (start != 0xFFFFFF) {
+            cd->play_end = disc_leadout_fad(cd->disc);
+        }
+        cd->file_play = false;
+        cd->buffer_full = false;
+        cd->status = ST_PLAY;
+        update_position(cd);
+        report(cd, cd->status);
+        break;
+    }
+
+    case 0x11: { /* seek disc */
+        u32 pos = ((u32)(c1 & 0xFF) << 16) | c2;
+        if (pos == 0xFFFFFF) {
+            cd->status = ST_PAUSE;
+        } else if (pos == 0) {
+            cd->status = ST_STANDBY;
+        } else {
+            cd->fad = (pos & 0x800000) ? (pos & 0xFFFFF) : track_fad(cd, pos >> 8, false);
+            cd->status = ST_PAUSE;
+            update_position(cd);
+        }
+        cd->buffer_full = false;
+        report(cd, cd->status);
+        break;
+    }
+
+    case 0x20: /* get subcode: only the Q channel position, RW reads as empty */
+        memset(cd->info, 0xFF, 24);
+        if ((c1 & 0xFF) == 0) {
+            const disc_track_t *t = track_at(cd, cd->fad);
+            u32 rel = t ? cd->fad - t->fad : 0;
+            cd->info[0] = cd->ctrladdr; cd->info[1] = cd->track; cd->info[2] = cd->index;
+            cd->info[3] = (u8)(rel >> 16); cd->info[4] = (u8)(rel >> 8); cd->info[5] = (u8)rel;
+            cd->info[6] = 0xFF;
+            cd->info[7] = (u8)(cd->fad >> 16); cd->info[8] = (u8)(cd->fad >> 8); cd->info[9] = (u8)cd->fad;
+            start_info(cd, 10);
+            cd->cr[1] = 5;
+        } else {
+            start_info(cd, 24);
+            cd->cr[1] = 12;
+        }
+        cd->cr[0] = (u16)(cd->status << 8);
+        cd->cr[2] = cd->cr[3] = 0;
+        hirq |= HIRQ_DRDY;
+        break;
+
+    case 0x30: /* set CD device connection */
+        cd->cd_conn = (u8)part;
+        report(cd, cd->status);
+        hirq |= HIRQ_ESEL;
+        break;
+
+    case 0x31: /* get CD device connection */
+        cd->cr[0] = (u16)(cd->status << 8);
+        cd->cr[1] = 0; cd->cr[2] = (u16)(cd->cd_conn << 8); cd->cr[3] = 0;
+        break;
+
+    case 0x32: /* get last buffer destination */
+        cd->cr[0] = (u16)(cd->status << 8);
+        cd->cr[1] = 0; cd->cr[2] = (u16)(cd->last_buffer << 8); cd->cr[3] = 0;
+        break;
+
+    case 0x40: case 0x42: case 0x44: case 0x46: /* set filter range / subheader / mode / connection */
+        if (part < CD_PARTITIONS) {
+            cd_filter_t *f = &cd->filter[part];
+            if (cmd == 0x40) {
+                f->fad = ((u32)(c1 & 0xFF) << 16) | c2;
+                f->range = ((u32)(c3 & 0xFF) << 16) | c4;
+            } else if (cmd == 0x42) {
+                f->chan = (u8)c1; f->smmask = (u8)(c2 >> 8); f->cimask = (u8)c2;
+                f->fid = (u8)c3;  f->smval = (u8)(c4 >> 8);  f->cival = (u8)c4;
+            } else if (cmd == 0x44) {
+                if (c1 & 0x80) reset_filter(f, (int)part);
+                else           f->mode = (u8)c1;
+            } else {
+                if (c1 & 1) f->true_conn = (u8)(c2 >> 8);
+                if (c1 & 2) f->false_conn = (u8)c2;
+            }
+        }
+        report(cd, cd->status);
+        hirq |= HIRQ_ESEL;
+        break;
+
+    case 0x41: case 0x43: case 0x45: case 0x47: { /* get filter range / subheader / mode / connection */
+        cd_filter_t zero, *f = part < CD_PARTITIONS ? &cd->filter[part] : &zero;
+        memset(&zero, 0, sizeof zero);
+        cd->cr[0] = (u16)(cd->status << 8);
+        cd->cr[1] = cd->cr[2] = cd->cr[3] = 0;
+        if (cmd == 0x41) {
+            cd->cr[0] |= (u16)((f->fad >> 16) & 0xFF); cd->cr[1] = (u16)f->fad;
+            cd->cr[2] = (u16)((f->range >> 16) & 0xFF); cd->cr[3] = (u16)f->range;
+        } else if (cmd == 0x43) {
+            cd->cr[0] |= f->chan; cd->cr[1] = (u16)((f->smmask << 8) | f->cimask);
+            cd->cr[2] = f->fid;   cd->cr[3] = (u16)((f->smval << 8) | f->cival);
+        } else if (cmd == 0x45) {
+            cd->cr[0] |= f->mode;
+        } else {
+            cd->cr[1] = (u16)((f->true_conn << 8) | f->false_conn);
+        }
+        hirq |= HIRQ_ESEL;
+        break;
+    }
+
+    case 0x48: /* reset selector */
+        if ((c1 & 0xFF) == 0) {
+            if (part < CD_PARTITIONS)
+                free_sectors(cd, (int)part, 0, CD_BLOCKS);
+        } else {
+            for (int i = 0; i < CD_PARTITIONS; i++) {
+                if (c1 & 0x04) free_sectors(cd, i, 0, CD_BLOCKS);
+                if (c1 & 0x10) { u8 t = cd->filter[i].true_conn, f = cd->filter[i].false_conn;
+                                 reset_filter(&cd->filter[i], i);
+                                 cd->filter[i].true_conn = t; cd->filter[i].false_conn = f; }
+                if (c1 & 0x40) cd->filter[i].true_conn = (u8)i;
+                if (c1 & 0x80) cd->filter[i].false_conn = 0xFF;
+            }
+        }
+        report(cd, cd->status);
+        hirq |= HIRQ_ESEL;
+        break;
+
+    case 0x50: /* get buffer size */
+        cd->cr[0] = (u16)(cd->status << 8);
+        cd->cr[1] = (u16)cd->free_blocks;
+        cd->cr[2] = CD_PARTITIONS << 8;
+        cd->cr[3] = CD_BLOCKS;
+        break;
+
+    case 0x51: /* get sector number */
+        cd->cr[0] = (u16)(cd->status << 8);
+        cd->cr[1] = cd->cr[2] = 0;
+        cd->cr[3] = part < CD_PARTITIONS ? (u16)cd->part_count[part] : 0;
+        hirq |= HIRQ_DRDY;
+        break;
+
+    case 0x52: { /* calculate actual size */
+        int first = 0, count = 0;
+        if (part < CD_PARTITIONS)
+            sector_range(cd, (int)part, c2, c4, &first, &count);
+        cd->calc_size = (u32)count * (u32)cd->get_size / 2;
+        report(cd, cd->status);
+        hirq |= HIRQ_ESEL;
+        break;
+    }
+
+    case 0x53: /* get actual size */
+        cd->cr[0] = (u16)((cd->status << 8) | ((cd->calc_size >> 16) & 0xFF));
+        cd->cr[1] = (u16)cd->calc_size;
+        cd->cr[2] = cd->cr[3] = 0;
+        hirq |= HIRQ_ESEL;
+        break;
+
+    case 0x54: /* get sector info */
+        if (part < CD_PARTITIONS && (c2 & 0xFF) < cd->part_count[part]) {
+            const cd_sector_t *s = &cd->block[cd->part[part][c2 & 0xFF]];
+            cd->cr[0] = (u16)((cd->status << 8) | ((s->fad >> 16) & 0xFF));
+            cd->cr[1] = (u16)s->fad;
+            cd->cr[2] = (u16)((s->fn << 8) | s->cn);
+            cd->cr[3] = (u16)((s->sm << 8) | s->ci);
+        } else {
+            report(cd, ST_REJECT);
+        }
+        hirq |= HIRQ_ESEL;
+        break;
+
+    case 0x60: { /* set sector length */
+        static const int sizes[4] = { 2048, 2336, 2340, 2352 };
+        if ((c1 & 0xFF) < 4)
+            cd->get_size = sizes[c1 & 0xFF];
+        report(cd, cd->status);
+        hirq |= HIRQ_ESEL;
+        break;
+    }
+
+    case 0x61: case 0x63: /* get sector data / get then delete sector data */
+        if (part < CD_PARTITIONS) {
+            sector_range(cd, (int)part, c2, c4, &cd->xfer_first, &cd->xfer_count);
+            cd->xfer = XFER_SECTORS;
+            cd->xfer_part = (int)part;
+            cd->xfer_index = 0;
+            cd->xfer_offset = 0;
+            cd->xfer_bytes = 0;
+            cd->xfer_delete = cmd == 0x63;
+            report(cd, cd->status);
+            hirq |= HIRQ_DRDY | HIRQ_EHST;
+        } else {
+            report(cd, ST_REJECT);
+        }
+        break;
+
+    case 0x62: { /* delete sector data */
+        int first = 0, count = 0;
+        if (part < CD_PARTITIONS) {
+            sector_range(cd, (int)part, c2, c4, &first, &count);
+            free_sectors(cd, (int)part, first, count);
+        }
+        report(cd, cd->status);
+        hirq |= HIRQ_EHST;
+        break;
+    }
+
+    case 0x67: /* get copy error */
+        cd->cr[0] = (u16)(cd->status << 8);
+        cd->cr[1] = cd->cr[2] = cd->cr[3] = 0;
+        break;
+
+    case 0x70: /* change directory */
+        if (!change_directory(cd, ((u32)(c3 & 0xFF) << 16) | c4)) report(cd, ST_REJECT);
+        else                                                      report(cd, cd->status);
+        hirq |= HIRQ_EFLS;
+        break;
+
+    case 0x72: /* get file system scope */
+        cd->cr[0] = (u16)(cd->status << 8);
+        cd->cr[1] = (u16)(cd->nfiles > 2 ? cd->nfiles - 2 : 0);
+        cd->cr[2] = 0x0100;
+        cd->cr[3] = 0x0002;
+        hirq |= HIRQ_EFLS;
+        break;
+
+    case 0x73: { /* get file info */
+        u32 fid = ((u32)(c3 & 0xFF) << 16) | c4;
+        cd->info_len = 0;
+        if (fid == 0xFFFFFF) {
+            for (u32 i = 2; i < CD_MAX_FILES; i++)
+                put_file_info(cd, i);
+        } else {
+            put_file_info(cd, fid);
+        }
+        start_info(cd, cd->info_len);
+        cd->cr[0] = (u16)(cd->status << 8);
+        cd->cr[1] = (u16)(cd->info_len / 2);
+        cd->cr[2] = cd->cr[3] = 0;
+        hirq |= HIRQ_DRDY;
+        break;
+    }
+
+    case 0x74: { /* read file */
+        u32 fid = ((u32)(c3 & 0xFF) << 16) | c4, offset = ((u32)(c1 & 0xFF) << 16) | c2;
+        if (fid >= (u32)cd->nfiles) { report(cd, ST_REJECT); break; }
+        const cd_file_t *f = &cd->file[fid];
+        cd->play_fad = cd->fad = f->fad + offset;
+        cd->play_end = f->fad + (f->size + 2047) / 2048;
+        cd->cd_conn = (u8)part;
+        cd->file_play = true;
+        cd->buffer_full = false;
+        cd->status = ST_PLAY;
+        update_position(cd);
+        report(cd, cd->status);
+        break;
+    }
+
+    case 0x75: /* abort file */
+        if (cd->file_play && cd->status == ST_PLAY)
+            cd->status = ST_PAUSE;
+        cd->file_play = false;
+        report(cd, cd->status);
+        hirq |= HIRQ_EFLS;
+        break;
+
+    case 0xE0: /* authenticate device: the disc is always taken as genuine */
+        cd->auth = cd->disc ? 4 : 0;
+        report(cd, cd->status);
+        hirq |= HIRQ_EFLS | HIRQ_CSCT;
+        break;
+
+    case 0xE1: /* is device authenticated */
+        cd->cr[0] = (u16)(cd->status << 8);
+        cd->cr[1] = c2 == 1 ? 0 : cd->auth; /* 1 asks about the MPEG card */
+        cd->cr[2] = cd->cr[3] = 0;
+        break;
+
+    default:
+        if (sat->verbose)
+            fprintf(stderr, "[cd] command %02X is not implemented\n", cmd);
+        report(cd, cd->status);
+        break;
+    }
+
+    cd->hirq |= hirq;
+}
+
+/* ---- data transfer ------------------------------------------------------------------- */
+
+static u8 xfer_byte(cdblock_t *cd)
+{
+    if (cd->xfer == XFER_INFO) {
+        cd->xfer_bytes++;
+        return cd->info_pos < cd->info_len ? cd->info[cd->info_pos++] : 0xFF;
+    }
+    if (cd->xfer == XFER_SECTORS && cd->xfer_index < cd->xfer_count) {
+        const cd_sector_t *s = &cd->block[cd->part[cd->xfer_part][cd->xfer_first + cd->xfer_index]];
+        u32 base;
+        switch (cd->get_size) {
+        case 2048: base = s->data[15] == 2 ? 24 : 16; break;
+        case 2336: base = 16; break;
+        case 2340: base = 12; break;
+        default:   base = 0; break;
+        }
+        u8 v = s->data[base + cd->xfer_offset];
+        cd->xfer_bytes++;
+        if (++cd->xfer_offset >= (u32)cd->get_size) {
+            cd->xfer_offset = 0;
+            cd->xfer_index++;
+        }
+        return v;
+    }
+    return 0xFF;
+}
+
+/* ---- bus ------------------------------------------------------------------------------ */
+
+u32 cdblock_read(saturn_t *sat, u32 addr, unsigned size)
+{
+    cdblock_t *cd = &sat->cd;
+    u32 a = addr & 0xFFFFF;
+
+    if ((a & 0x7FFFF) == 0x18000) { /* data transfer */
+        u32 v = 0;
+        for (unsigned i = 0; i < size; i++)
+            v = (v << 8) | xfer_byte(cd);
+        return v;
+    }
+    if (a < 0x90000)
+        return 0xFFFFFFFFu >> (32 - size * 8);
+
+    u16 v;
+    switch (a & 0x3C) {
+    case 0x08: v = cd->hirq; break;
+    case 0x0C: v = cd->hirq_mask; break;
+    case 0x18: v = cd->cr[0]; break;
+    case 0x1C: v = cd->cr[1]; break;
+    case 0x20: v = cd->cr[2]; break;
+    case 0x24: v = cd->cr[3]; break;
+    default:   v = 0; break;
+    }
+    if (size == 1)
+        return (a & 1) ? (v & 0xFF) : (v >> 8);
+    return v;
+}
+
+void cdblock_write(saturn_t *sat, u32 addr, u32 value, unsigned size)
+{
+    cdblock_t *cd = &sat->cd;
+    u32 a = addr & 0xFFFFF;
+
+    if (a < 0x90000 || size == 1)
+        return;
+    if (size == 4)
+        value >>= 16;
+
+    switch (a & 0x3C) {
+    case 0x08: cd->hirq &= (u16)value; break;
+    case 0x0C: cd->hirq_mask = (u16)value; break;
+    case 0x18: cd->cr[0] = (u16)value; cd->host_busy = true; break; /* a command is being written */
+    case 0x1C: cd->cr[1] = (u16)value; break;
+    case 0x20: cd->cr[2] = (u16)value; break;
+    case 0x24:
+        cd->cr[3] = (u16)value;
+        execute(sat);
+        cd->host_busy = false;
+        cd->hold_report = true; /* give the host time to read the response */
+        break;
+    }
+}
+
+void cdblock_tick(saturn_t *sat, int cycles)
+{
+    cdblock_t *cd = &sat->cd;
+
+    cd->timer -= cycles;
+    if (cd->timer > 0)
+        return;
+    cd->timer += SECTOR_CYCLES;
+
+    if (cd->status == ST_PLAY)
+        play_sector(sat);
+    if (cd->hold_report)
+        cd->hold_report = false;
+    else if (!cd->host_busy)
+        report(cd, cd->status | ST_PERIODIC);
+    cd->hirq |= HIRQ_SCDQ;
+}
+
+void cdblock_reset(saturn_t *sat)
+{
+    cdblock_t *cd = &sat->cd;
+    disc_t *disc = cd->disc;
+
+    memset(cd, 0, sizeof *cd);
+    cd->disc = disc;
+    cd->hirq = 0x0BE1;
+    cd->hirq_mask = 0xFFFF;
+    cd->cr[0] = 0x0043; /* "CDBLOCK" until the first report */
+    cd->cr[1] = 0x4442;
+    cd->cr[2] = 0x4C4F;
+    cd->cr[3] = 0x434B;
+    cd->cd_conn = 0xFF;
+    cd->last_buffer = 0xFF;
+    cd->get_size = 2048;
+    cd->free_blocks = CD_BLOCKS;
+    cd->timer = SECTOR_CYCLES;
+    for (int i = 0; i < CD_PARTITIONS; i++)
+        reset_filter(&cd->filter[i], i);
+
+    if (disc) {
+        cd->status = ST_PAUSE;
+        cd->fad = 150;
+        cd->play_end = disc_leadout_fad(disc);
+        update_position(cd);
+    } else {
+        cd->status = ST_NODISC;
+        cd->fad = 0xFFFFFF;
+        cd->ctrladdr = 0xFF; cd->track = 0xFF; cd->index = 0xFF;
+    }
+}

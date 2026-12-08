@@ -1,10 +1,11 @@
-/* SCU: interrupt controller, DMA and timers (the DSP is not here yet). */
+/* SCU: interrupt controller, DMA, timers and the DSP. */
 #include "saturn.h"
 
 #include <string.h>
 
 enum {
     REG_D0EN = 0x10 / 4, REG_D0MD = 0x14 / 4,
+    REG_PPAF = 0x80 / 4, REG_PPD = 0x84 / 4, REG_PDA = 0x88 / 4, REG_PDD = 0x8C / 4,
     REG_T0C = 0x90 / 4, REG_T1S = 0x94 / 4, REG_T1MD = 0x98 / 4,
     REG_IMS = 0xA0 / 4, REG_IST = 0xA4 / 4, REG_VER = 0xC8 / 4
 };
@@ -120,12 +121,275 @@ void scu_dma_trigger(saturn_t *sat, int factor)
     }
 }
 
+/* ---- DSP ---------------------------------------------------------------- */
+
+static inline s64 sext48(s64 v)
+{
+    return (s64)((u64)v << 16) >> 16;
+}
+
+/* Source operand for the X and Y buses; 4-7 also step the RAM pointer. */
+static u32 dsp_src(scu_dsp_t *d, unsigned n, bool inc[4])
+{
+    u32 v = d->md[n & 3][d->ct[n & 3] & 0x3F];
+    if (n & 4)
+        inc[n & 3] = true;
+    return v;
+}
+
+static void dsp_dest(scu_dsp_t *d, unsigned n, u32 v, bool inc[4])
+{
+    switch (n) {
+    case 0: case 1: case 2: case 3:
+        d->md[n][d->ct[n] & 0x3F] = v;
+        inc[n] = true;
+        break;
+    case 4:  d->rx = (s32)v; break;
+    case 5:  d->p = (s64)(s32)v; break;
+    case 6:  d->ra0 = v; break;
+    case 7:  d->wa0 = v; break;
+    case 10: d->lop = (u16)(v & 0xFFF); break;
+    case 11: d->top = (u8)v; break;
+    case 12: case 13: case 14: case 15:
+        d->ct[n & 3] = (u8)(v & 0x3F);
+        inc[n & 3] = false;
+        break;
+    }
+}
+
+static bool dsp_cond(const scu_dsp_t *d, unsigned cond)
+{
+    bool flag = false;
+    if (cond & 1) flag |= d->z;
+    if (cond & 2) flag |= d->s;
+    if (cond & 4) flag |= d->c;
+    if (cond & 8) flag |= d->t0;
+    return (cond & 0x20) ? flag : !flag;
+}
+
+static void dsp_flags32(scu_dsp_t *d, u32 r)
+{
+    d->z = r == 0;
+    d->s = (r >> 31) & 1;
+}
+
+static void dsp_operation(scu_dsp_t *d, u32 op, bool inc[4])
+{
+    u32 acl = (u32)d->ac, pl = (u32)d->p, r;
+
+    d->alu = d->ac;
+    switch ((op >> 26) & 0xF) {
+    case 0x1: r = acl & pl; dsp_flags32(d, r); d->c = false; d->alu = (d->ac & ~0xFFFFFFFFll) | r; break;
+    case 0x2: r = acl | pl; dsp_flags32(d, r); d->c = false; d->alu = (d->ac & ~0xFFFFFFFFll) | r; break;
+    case 0x3: r = acl ^ pl; dsp_flags32(d, r); d->c = false; d->alu = (d->ac & ~0xFFFFFFFFll) | r; break;
+    case 0x4: /* ADD */
+        r = acl + pl;
+        dsp_flags32(d, r);
+        d->c = r < acl;
+        d->v |= ((~(acl ^ pl) & (acl ^ r)) >> 31) & 1;
+        d->alu = (d->ac & ~0xFFFFFFFFll) | r;
+        break;
+    case 0x5: /* SUB */
+        r = acl - pl;
+        dsp_flags32(d, r);
+        d->c = acl < pl;
+        d->v |= (((acl ^ pl) & (acl ^ r)) >> 31) & 1;
+        d->alu = (d->ac & ~0xFFFFFFFFll) | r;
+        break;
+    case 0x6: { /* AD2: full 48-bit add */
+        u64 a = (u64)d->ac & 0xFFFFFFFFFFFFull, b = (u64)d->p & 0xFFFFFFFFFFFFull, sum = a + b;
+        d->c = (sum >> 48) & 1;
+        d->v |= ((~(a ^ b) & (a ^ sum)) >> 47) & 1;
+        d->alu = sext48((s64)sum);
+        d->z = (sum & 0xFFFFFFFFFFFFull) == 0;
+        d->s = (sum >> 47) & 1;
+        break;
+    }
+    case 0x8: d->c = acl & 1; r = (acl & 0x80000000u) | (acl >> 1); dsp_flags32(d, r); d->alu = (d->ac & ~0xFFFFFFFFll) | r; break;
+    case 0x9: d->c = acl & 1; r = (acl << 31) | (acl >> 1);         dsp_flags32(d, r); d->alu = (d->ac & ~0xFFFFFFFFll) | r; break;
+    case 0xA: d->c = acl >> 31; r = acl << 1;                       dsp_flags32(d, r); d->alu = (d->ac & ~0xFFFFFFFFll) | r; break;
+    case 0xB: d->c = acl >> 31; r = (acl << 1) | (acl >> 31);       dsp_flags32(d, r); d->alu = (d->ac & ~0xFFFFFFFFll) | r; break;
+    case 0xF: r = (acl << 8) | (acl >> 24); d->c = r & 1;           dsp_flags32(d, r); d->alu = (d->ac & ~0xFFFFFFFFll) | r; break;
+    default: break;
+    }
+
+    /* X bus */
+    if (op & 0x02000000)
+        d->rx = (s32)dsp_src(d, (op >> 20) & 7, inc);
+    switch ((op >> 23) & 3) {
+    case 2: d->p = sext48((s64)d->rx * (s64)d->ry); break;
+    case 3: d->p = (s64)(s32)dsp_src(d, (op >> 20) & 7, inc); break;
+    }
+
+    /* Y bus */
+    if (op & 0x00080000)
+        d->ry = (s32)dsp_src(d, (op >> 14) & 7, inc);
+    switch ((op >> 17) & 3) {
+    case 1: d->ac = 0; break;
+    case 2: d->ac = d->alu; break;
+    case 3: d->ac = (s64)(s32)dsp_src(d, (op >> 14) & 7, inc); break;
+    }
+
+    /* D1 bus */
+    switch ((op >> 12) & 3) {
+    case 1:
+        dsp_dest(d, (op >> 8) & 0xF, (u32)(s32)(s8)op, inc);
+        break;
+    case 3: {
+        unsigned src = op & 0xF;
+        u32 v;
+        if (src < 8)        v = dsp_src(d, src, inc);
+        else if (src == 9)  v = (u32)d->alu;
+        else if (src == 10) v = (u32)((u64)d->alu >> 16);
+        else                v = 0;
+        dsp_dest(d, (op >> 8) & 0xF, v, inc);
+        break;
+    }
+    }
+}
+
+/* DMA between the external bus and the DSP memories. Address stepping here
+ * is the common case only (four bytes per word). */
+static void dsp_dma(saturn_t *sat, u32 op)
+{
+    scu_dsp_t *d = &sat->scu.dsp;
+    bool inc[4] = { false, false, false, false };
+    u32 count = (op & 0x2000) ? dsp_src(d, op & 7, inc) & 0xFF : op & 0xFF;
+    unsigned sel = (op >> 8) & 7, add = (op >> 15) & 7;
+    bool hold = (op & 0x4000) != 0;
+
+    for (int i = 0; i < 4; i++)
+        if (inc[i]) d->ct[i] = (d->ct[i] + 1) & 0x3F;
+    if (count == 0)
+        count = 0x100;
+
+    if (!(op & 0x1000)) { /* external bus -> DSP */
+        u32 addr = d->ra0 << 2;
+        for (u32 i = 0; i < count; i++) {
+            u32 v = saturn_read(sat, addr & 0x07FFFFFF, 4);
+            if (sel < 4) {
+                d->md[sel][d->ct[sel] & 0x3F] = v;
+                d->ct[sel] = (d->ct[sel] + 1) & 0x3F;
+            } else if (sel == 4) {
+                d->program[(u8)i] = v;
+            }
+            if (add) addr += 4;
+        }
+        if (!hold) d->ra0 = addr >> 2;
+    } else if (sel < 4) { /* DSP -> external bus */
+        u32 addr = d->wa0 << 2;
+        u32 step = add ? (1u << add) : 0;
+        for (u32 i = 0; i < count; i++) {
+            saturn_write(sat, addr & 0x07FFFFFF, d->md[sel][d->ct[sel] & 0x3F], 4);
+            d->ct[sel] = (d->ct[sel] + 1) & 0x3F;
+            addr += step < 4 && step ? 4 : step;
+        }
+        if (!hold) d->wa0 = addr >> 2;
+    }
+    d->t0 = false;
+}
+
+static void dsp_step(saturn_t *sat)
+{
+    scu_dsp_t *d = &sat->scu.dsp;
+    u32 op = d->program[d->pc];
+    bool inc[4] = { false, false, false, false };
+    u8 here = d->pc;
+
+    d->pc++;
+    switch (op >> 30) {
+    case 0:
+        dsp_operation(d, op, inc);
+        break;
+    case 2: { /* MVI */
+        unsigned dest = (op >> 26) & 0xF;
+        u32 imm;
+        if (op & 0x02000000) {
+            if (!dsp_cond(d, (op >> 19) & 0x3F))
+                break;
+            imm = (u32)((s32)(op << 13) >> 13);
+        } else {
+            imm = (u32)((s32)(op << 7) >> 7);
+        }
+        if (dest == 12) { /* MVI to PC: subroutine call */
+            d->top = d->pc;
+            d->jump = (int)(imm & 0xFF);
+            d->jump_armed = false;
+        } else {
+            dsp_dest(d, dest, imm, inc);
+        }
+        break;
+    }
+    case 3:
+        switch ((op >> 28) & 3) {
+        case 0: /* DMA */
+            dsp_dma(sat, op);
+            break;
+        case 1: /* JMP */
+            if (!(op & 0x02000000) || dsp_cond(d, (op >> 19) & 0x3F)) {
+                d->jump = (int)(op & 0xFF);
+                d->jump_armed = false;
+            }
+            break;
+        case 2: /* LPS repeats the next instruction, BTM loops back to TOP */
+            if (d->lop) {
+                d->jump = (op & 0x08000000) ? here : d->top;
+                d->jump_armed = false;
+                d->lop--;
+            }
+            break;
+        case 3: /* END / ENDI */
+            d->ex = false;
+            d->e = true;
+            if (op & 0x08000000)
+                scu_raise(sat, SCU_INT_DSP_END);
+            break;
+        }
+        break;
+    default:
+        break;
+    }
+
+    for (int i = 0; i < 4; i++)
+        if (inc[i]) d->ct[i] = (d->ct[i] + 1) & 0x3F;
+
+    /* jumps take effect after the instruction that follows them */
+    if (d->jump >= 0) {
+        if (d->jump_armed) {
+            d->pc = (u8)d->jump;
+            d->jump = -1;
+        } else {
+            d->jump_armed = true;
+        }
+    }
+}
+
+void scu_dsp_run(saturn_t *sat, int instructions)
+{
+    scu_dsp_t *d = &sat->scu.dsp;
+    while (d->ex && instructions-- > 0)
+        dsp_step(sat);
+}
+
 /* ---- registers --------------------------------------------------------- */
 
 static u32 reg_read(saturn_t *sat, unsigned idx)
 {
     scu_t *s = &sat->scu;
     switch (idx) {
+    case REG_PPAF: {
+        scu_dsp_t *d = &s->dsp;
+        u32 v = ((u32)d->t0 << 23) | ((u32)d->s << 22) | ((u32)d->z << 21) | ((u32)d->c << 20) |
+                ((u32)d->v << 19) | ((u32)d->e << 18) | ((u32)d->ex << 16) | d->pc;
+        d->v = d->e = false; /* cleared by reading */
+        return v;
+    }
+    case REG_PDD: {
+        scu_dsp_t *d = &s->dsp;
+        u32 v = d->md[d->data_addr >> 6][d->data_addr & 0x3F];
+        d->data_addr++;
+        return v;
+    }
     case REG_IMS: return s->ims;
     case REG_IST: return s->ist;
     case REG_VER: return 4;
@@ -153,6 +417,30 @@ void scu_write(saturn_t *sat, u32 addr, u32 value, unsigned size)
     }
 
     switch (idx) {
+    case REG_PPAF:
+        if (value & 0x8000)
+            s->dsp.pc = (u8)value;
+        s->dsp.ex = (value & 0x10000) != 0;
+        if (s->dsp.ex) {
+            s->dsp.jump = -1;
+            s->dsp.e = false;
+        }
+        if (value & 0x20000) { /* single step */
+            s->dsp.ex = true;
+            scu_dsp_run(sat, 1);
+            s->dsp.ex = false;
+        }
+        break;
+    case REG_PPD:
+        s->dsp.program[s->dsp.pc++] = value;
+        break;
+    case REG_PDA:
+        s->dsp.data_addr = (u8)value;
+        break;
+    case REG_PDD:
+        s->dsp.md[s->dsp.data_addr >> 6][s->dsp.data_addr & 0x3F] = value;
+        s->dsp.data_addr++;
+        break;
     case REG_IMS:
         s->ims = value & 0xBFFF;
         update(sat);
@@ -176,6 +464,7 @@ void scu_reset(saturn_t *sat)
     memset(s, 0, sizeof *s);
     s->ims = 0xBFFF;
     s->irq_bit = -1;
+    s->dsp.jump = -1;
     sh2_set_irl(&sat->master, 0, 0);
     sh2_set_irl(&sat->slave, 0, 0);
 }

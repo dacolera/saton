@@ -8,27 +8,35 @@ Regra do projeto: nenhuma dependência de terceiros. Só o compilador C, a libc 
 
 ## Estado atual
 
-A BIOS original já inicializa e mostra a tela do logo do console, com os planos
-de fundo do VDP2 e os sprites do VDP1.
+A BIOS original inicializa, autentica o disco e entrega o controle ao jogo. Os
+primeiros jogos comerciais já executam seu próprio código e desenham na tela
+(texto de abertura do Panzer Dragoon, tela de memória do Burning Rangers), mas
+nenhum é jogável ainda: não há entrada de controle, janela nem som.
 
 | Componente | Situação |
 |---|---|
-| SH-2 (SH7604), interpretador | Conjunto de instruções completo, delay slots, exceções, interrupções, SLEEP |
-| DIVU e FRT (internos do SH-2) | Divisão 32/32 e 64/32, timer, input capture, interrupções |
+| SH-2 (SH7604), interpretador | Conjunto de instruções completo, delay slots, exceções, interrupções, SLEEP, mestre e escravo |
+| Internos do SH-2 | DIVU, FRT e DMAC, com interrupções |
 | Barramento do Saturn | BIOS, work RAM baixa e alta, backup RAM, VRAMs, espelhos |
-| SMPC | Comandos de sistema, INTBACK (status, relógio, um controle digital), liga e desliga do SH-2 escravo, troca de clock |
-| SCU | Controlador de interrupções, DMA direto, timer 0 |
-| VDP2 | Temporização de vídeo NTSC, planos NBG0 a NBG3 (células e bitmap), camada de sprites, color RAM, prioridades, back screen, color offset |
-| VDP1 | Lista de comandos, sprites normais, escalados e distorcidos, polígonos, linhas, clipping, todos os modos de cor, Gouraud, meia transparência, troca e limpeza de framebuffer |
+| SMPC | Comandos de sistema, INTBACK (status, relógio, um controle digital), SH-2 escravo, troca de clock |
+| SCU | Controlador de interrupções, DMA direto, timer 0, DSP |
+| VDP2 | Temporização NTSC, planos NBG0 a NBG3 (células e bitmap), camada de sprites, color RAM, prioridades, back screen, color offset |
+| VDP1 | Lista de comandos, sprites normais, escalados e distorcidos, polígonos, linhas, clipping, modos de cor, Gouraud, meia transparência, troca de framebuffer |
+| CD block | Emulado no nível dos comandos: status, TOC, play, seek, filtros, partições de buffer, transferência de setores, sistema de arquivos, autenticação |
+| Imagens de disco | CHD v5 (descompressores LZMA e deflate próprios, verificação por CRC), CUE/BIN e ISO |
 | Disassembler SH-2 | Completo, usado pelo `--trace` e pelo `--dasm` |
-| SCSP | Só armazenamento de registradores (stub) |
-| CD block, cartucho, janela, áudio, entrada de controle | Ainda não |
+| SCSP e 68000 | Ausentes. Um substituto confirma os comandos do driver de som para o jogo não travar |
+| Cartucho, janela, áudio, entrada de controle | Ainda não |
 
 Simplificações conhecidas: contagem de ciclos aproximada, sem emulação de cache,
-sem exceção de erro de endereço, DMAC/WDT/SCI internos ausentes, DMA indireto e
-DSP da SCU ausentes. No VDP2 faltam planos de rotação, janelas, color
-calculation, sombra de sprite, line scroll, mosaico e entrelaçado. No VDP1 faltam
-framebuffer de 8 bits e de alta resolução e o tratamento exato de end codes.
+sem exceção de erro de endereço, WDT/SCI internos ausentes, DMA indireto da SCU
+ausente, DMA do DSP só no caso comum. No VDP2 faltam planos de rotação, janelas,
+color calculation, sombra de sprite, line scroll, mosaico e entrelaçado (modos de
+480 linhas saem com metade da altura). No VDP1 faltam framebuffer de 8 bits e de
+alta resolução e o tratamento exato de end codes. No CD block faltam áudio de CD,
+subcódigo, placa MPEG e a interrupção para o host. No CHD, as faixas de áudio em
+FLAC ainda não são decodificadas (leem como silêncio) e o CUE/BIN e o ISO só
+foram exercitados por testes sintéticos.
 
 ## Uso
 
@@ -36,14 +44,18 @@ framebuffer de 8 bits e de alta resolução e o tratamento exato de end codes.
 make            # gera build/saton
 make test       # roda a suíte de testes
 
+build/saton --bios bios.bin --disc jogo.chd --frames 2500 --ppm quadro.ppm
 build/saton --bios bios.bin --frames 300 --ppm quadro.ppm
 build/saton --bios bios.bin --steps 5000000 --trace --verbose
+build/saton --disc-info jogo.chd --verify
 build/saton --bin programa.bin@06004000
 build/saton --dasm programa.bin 06004000
 ```
 
-A BIOS não acompanha o projeto: é preciso extrair a do seu próprio console
-(imagem de 512 KB). O `--ppm` grava o último quadro completo em formato PPM.
+A BIOS e os jogos não acompanham o projeto: use a BIOS do seu próprio console
+(imagem de 512 KB) e cópias dos seus próprios discos. O `--ppm` grava o último
+quadro completo em formato PPM. O `--disc-info --verify` confere cada bloco de um
+CHD contra o CRC gravado no arquivo.
 
 ## Estrutura
 
@@ -57,16 +69,22 @@ src/scu.c        SCU
 src/vdp1.c       VDP1
 src/vdp2.c       registradores e temporização do VDP2
 src/vdp2_render.c  renderização do VDP2
+src/cdblock.c    CD block
+src/disc.c       imagens de disco (CHD, CUE/BIN, ISO)
+src/chd.c        leitor de CHD
+src/inflate.c    descompressor deflate
+src/lzma.c       descompressor LZMA
 src/main.c       linha de comando
 tests/           testes do núcleo
 ```
 
 ## Próximos passos
 
-1. CD block e leitura de imagem de disco (ISO e CUE/BIN), para a BIOS carregar um jogo.
-2. Janela própria falando o protocolo X11 direto pelo socket, sem Xlib, com entrada de controle.
-3. Restante do VDP2 (rotação, janelas, color calculation) e da SCU (DSP, DMA indireto).
-4. SCSP e 68000 para o áudio.
+1. Janela própria falando o protocolo X11 direto pelo socket, sem Xlib, com entrada de controle.
+2. 68000 e SCSP, para o driver de som rodar de verdade e sair áudio.
+3. Restante do VDP2 (rotação, janelas, color calculation, entrelaçado) e do VDP1 (framebuffer de 8 bits).
+4. Decodificador FLAC para as faixas de áudio dos CHD e áudio de CD.
+5. Backup RAM persistente em arquivo.
 
 ## Licença e créditos
 
