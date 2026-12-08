@@ -12,7 +12,7 @@ build/%.o: %.c $(wildcard src/*.h)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) -c $< -o $@
 
-build/saton: $(CORE_OBJ) build/src/main.o
+build/saton: $(CORE_OBJ) build/src/main.o build/src/x11.o
 	$(CC) $(CFLAGS) $^ -o $@
 
 build/test_sh2: $(CORE_OBJ) build/tests/test_sh2.o
