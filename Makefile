@@ -2,7 +2,7 @@ CC      ?= gcc
 CFLAGS  ?= -O2 -g
 CFLAGS  += -std=c11 -Wall -Wextra -Wpedantic -Isrc
 
-CORE := src/sh2.c src/sh2_dasm.c src/saturn.c
+CORE := src/sh2.c src/sh2_dasm.c src/saturn.c src/smpc.c src/scu.c src/vdp2.c src/vdp2_render.c
 CORE_OBJ := $(CORE:%.c=build/%.o)
 
 all: build/saton

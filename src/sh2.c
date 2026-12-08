@@ -275,7 +275,7 @@ static int check_interrupts(sh2_t *s)
     s->sr = (s->sr & ~0xF0u) | (level << 4);
     s->sleeping = false;
     if (external && s->bus.irq_ack)
-        s->bus.irq_ack(s->bus.ctx, level);
+        s->bus.irq_ack(s->bus.ctx, s, level);
     return 13;
 }
 

@@ -1,0 +1,189 @@
+/* SMPC: system manager and peripheral control (power, clock, RTC, pads). */
+#include "saturn.h"
+
+#include <string.h>
+#include <time.h>
+
+enum {
+    CMD_MSHON = 0x00, CMD_SSHON = 0x02, CMD_SSHOFF = 0x03, CMD_SNDON = 0x06,
+    CMD_SNDOFF = 0x07, CMD_CDON = 0x08, CMD_CDOFF = 0x09, CMD_SYSRES = 0x0D,
+    CMD_CKCHG352 = 0x0E, CMD_CKCHG320 = 0x0F, CMD_INTBACK = 0x10,
+    CMD_SETTIME = 0x16, CMD_SETSMEM = 0x17, CMD_NMIREQ = 0x18,
+    CMD_RESENAB = 0x19, CMD_RESDISA = 0x1A
+};
+
+/* How long a command takes, in master CPU cycles. Rough figures. */
+#define DELAY_DEFAULT 1000
+#define DELAY_INTBACK 2500
+
+static u8 bcd(int v)
+{
+    return (u8)(((v / 10) << 4) | (v % 10));
+}
+
+static void intback_status(saturn_t *sat)
+{
+    smpc_t *s = &sat->smpc;
+    time_t now = time(NULL);
+    struct tm *tm = localtime(&now);
+    int year = tm ? tm->tm_year + 1900 : 1995;
+
+    memset(s->oreg, 0, sizeof s->oreg);
+    s->oreg[0] = (u8)(0x80 | (s->resd ? 0x40 : 0)); /* clock is set */
+    s->oreg[1] = bcd(year / 100);
+    s->oreg[2] = bcd(year % 100);
+    s->oreg[3] = tm ? (u8)((tm->tm_wday << 4) | (tm->tm_mon + 1)) : 0x11;
+    s->oreg[4] = bcd(tm ? tm->tm_mday : 1);
+    s->oreg[5] = bcd(tm ? tm->tm_hour : 0);
+    s->oreg[6] = bcd(tm ? tm->tm_min : 0);
+    s->oreg[7] = bcd(tm ? tm->tm_sec : 0);
+    s->oreg[8] = 0; /* cartridge code */
+    s->oreg[9] = s->region;
+    s->oreg[10] = (u8)(0x34 | (s->dotsel ? 0x40 : 0) | (s->mshnmi ? 0x08 : 0) |
+                       (s->sysres ? 0x02 : 0) | (s->sndres ? 0x01 : 0));
+    s->oreg[11] = (u8)(s->cdres ? 0x40 : 0);
+    memcpy(&s->oreg[12], s->smem, 4);
+}
+
+/* One standard digital pad on port 1, nothing on port 2. */
+static void intback_peripheral(saturn_t *sat)
+{
+    smpc_t *s = &sat->smpc;
+
+    s->sr = (u8)((s->first_peripheral ? 0xC0 : 0x80) | (s->ireg[1] >> 4));
+    s->first_peripheral = false;
+
+    memset(s->oreg, 0, sizeof s->oreg);
+    s->oreg[0] = 0xF1;                 /* port 1: direct, one peripheral */
+    s->oreg[1] = 0x02;                 /* digital pad, two data bytes */
+    s->oreg[2] = (u8)(s->pad1 >> 8);
+    s->oreg[3] = (u8)s->pad1;
+    s->oreg[4] = 0xF0;                 /* port 2: nothing connected */
+    s->intback = false;                /* everything fits in one reply */
+}
+
+static void intback(saturn_t *sat)
+{
+    smpc_t *s = &sat->smpc;
+
+    if (s->intback) {
+        intback_peripheral(sat);
+    } else if (s->ireg[0] != 0) {
+        s->first_peripheral = true;
+        s->intback = (s->ireg[1] & 0x08) != 0;
+        intback_status(sat);
+        s->sr = (u8)(0x4F | (s->intback ? 0x20 : 0));
+    } else if (s->ireg[1] & 0x08) {
+        s->first_peripheral = true;
+        intback_peripheral(sat);
+    } else {
+        return;
+    }
+    scu_raise(sat, SCU_INT_SMPC);
+}
+
+static void execute(saturn_t *sat, int cmd)
+{
+    smpc_t *s = &sat->smpc;
+
+    switch (cmd) {
+    case CMD_SSHON:
+        sh2_reset(&sat->slave);
+        sat->slave_on = true;
+        sat->slave_debt = 0;
+        break;
+    case CMD_SSHOFF:   sat->slave_on = false; break;
+    case CMD_SNDON:    s->sndres = false; break;
+    case CMD_SNDOFF:   s->sndres = true; break;
+    case CMD_CDON:     s->cdres = false; break;
+    case CMD_CDOFF:    s->cdres = true; break;
+    case CMD_SYSRES:   saturn_reset(sat); return;
+    case CMD_CKCHG352:
+    case CMD_CKCHG320: /* clock change: slave off, then NMI to the master */
+        s->dotsel = cmd == CMD_CKCHG352;
+        vdp2_set_clock(sat, s->dotsel);
+        sat->slave_on = false;
+        sh2_nmi(&sat->master);
+        break;
+    case CMD_INTBACK:  intback(sat); break;
+    case CMD_SETSMEM:  memcpy(s->smem, s->ireg, 4); break;
+    case CMD_NMIREQ:   sh2_nmi(&sat->master); break;
+    case CMD_RESENAB:  s->resd = false; break;
+    case CMD_RESDISA:  s->resd = true; break;
+    default:           break; /* MSHON, SETTIME and unknown codes */
+    }
+    s->oreg[31] = (u8)cmd;
+    s->sf = 0;
+}
+
+void smpc_reset(saturn_t *sat)
+{
+    smpc_t *s = &sat->smpc;
+    u8 region = s->region ? s->region : 4; /* default: North America */
+    u8 smem[4];
+    u16 pad = s->pad1;
+
+    memcpy(smem, s->smem, 4);
+    memset(s, 0, sizeof *s);
+    memcpy(s->smem, smem, 4);
+    s->region = region;
+    s->pad1 = pad ? pad : 0xFFFF;
+    s->pending_cmd = -1;
+    s->resd = true;
+    s->sndres = true;
+    s->cdres = true;
+}
+
+u8 smpc_read(saturn_t *sat, u32 addr)
+{
+    smpc_t *s = &sat->smpc;
+    unsigned reg = (addr | 1) & 0x7F;
+
+    if (reg >= 0x21 && reg <= 0x5F) return s->oreg[(reg - 0x21) >> 1];
+    if (reg == 0x61) return s->sr;
+    if (reg == 0x63) return s->sf;
+    if (reg >= 0x75) return s->port[(reg - 0x75) >> 1];
+    return 0;
+}
+
+void smpc_write(saturn_t *sat, u32 addr, u8 value)
+{
+    smpc_t *s = &sat->smpc;
+    unsigned reg = (addr | 1) & 0x7F;
+
+    if (reg <= 0x0D) {
+        s->ireg[reg >> 1] = value;
+        if (reg == 0x01 && s->intback) {
+            if (value & 0x40) {            /* break */
+                s->intback = false;
+                s->sr &= 0x0F;
+            } else if (value & 0x80) {     /* continue */
+                s->pending_cmd = CMD_INTBACK;
+                s->timer = DELAY_INTBACK;
+                s->sf = 1;
+            }
+        }
+    } else if (reg == 0x1F) {
+        s->comreg = value;
+        s->pending_cmd = value;
+        s->timer = value == CMD_INTBACK ? DELAY_INTBACK : DELAY_DEFAULT;
+    } else if (reg == 0x63) {
+        s->sf = value & 1;
+    } else if (reg >= 0x75) {
+        s->port[(reg - 0x75) >> 1] = value;
+    }
+}
+
+void smpc_tick(saturn_t *sat, int cycles)
+{
+    smpc_t *s = &sat->smpc;
+
+    if (s->pending_cmd < 0)
+        return;
+    s->timer -= cycles;
+    if (s->timer <= 0) {
+        int cmd = s->pending_cmd;
+        s->pending_cmd = -1;
+        execute(sat, cmd);
+    }
+}
