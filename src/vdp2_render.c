@@ -12,7 +12,8 @@ enum {
     R_TVMD = 0x00 / 2, R_RAMCTL = 0x0E / 2, R_BGON = 0x20 / 2, R_CHCTLA = 0x28 / 2,
     R_CHCTLB = 0x2A / 2, R_BMPNA = 0x2C / 2, R_PNCN0 = 0x30 / 2, R_PLSZ = 0x3A / 2,
     R_MPOFN = 0x3C / 2, R_MPABN0 = 0x40 / 2, R_SCXIN0 = 0x70 / 2, R_SCXIN1 = 0x80 / 2,
-    R_SCXN2 = 0x90 / 2, R_BKTAU = 0xAC / 2, R_SPCTL = 0xE0 / 2, R_CRAOFA = 0xE4 / 2,
+    R_SCXN2 = 0x90 / 2, R_SCRCTL = 0x9A / 2, R_VCSTAU = 0x9C / 2, R_LSTA0U = 0xA0 / 2,
+    R_BKTAU = 0xAC / 2, R_WPSX0 = 0xC0 / 2, R_WCTLA = 0xD0 / 2, R_SPCTL = 0xE0 / 2, R_CRAOFA = 0xE4 / 2,
     R_CRAOFB = 0xE6 / 2, R_PRISA = 0xF0 / 2, R_PRINA = 0xF8 / 2,
     R_PRINB = 0xFA / 2, R_CLOFEN = 0x110 / 2, R_CLOFSL = 0x112 / 2, R_COAR = 0x114 / 2
 };
@@ -257,6 +258,40 @@ static void setup_layer(saturn_t *sat, int n, layer_t *L)
     color_offset(reg, (unsigned)n, L->ofs);
 }
 
+/* Windows. Each screen has a control byte: for each of the two rectangular
+ * windows an enable bit and an area bit (inside or outside), and a bit
+ * that says whether several windows combine with OR or AND. Where the
+ * result is true the screen is transparent. The sprite window and line
+ * windows are not handled. Fills hide[] and returns false when no window
+ * applies to this screen. */
+static bool window_line(const u16 *reg, unsigned ctl, int line, int width, u8 *hide)
+{
+    bool hi = width > 352, use_and = ctl & 0x80;
+    bool any = false;
+
+    if (!(ctl & 0x0A))
+        return false;
+    for (int w = 0; w < 2; w++) {
+        if (!((ctl >> (w * 2 + 1)) & 1))
+            continue;
+        const u16 *r = &reg[R_WPSX0 + w * 4];
+        int sx = r[0] & 0x3FF, sy = r[1] & 0x1FF, ex = r[2] & 0x3FF, ey = r[3] & 0x1FF;
+        bool outside = (ctl >> (w * 2)) & 1;
+        bool in_y = line >= sy && line <= ey;
+
+        if (!hi) { sx >>= 1; ex >>= 1; }
+        for (int x = 0; x < width; x++) {
+            bool in = in_y && x >= sx && x <= ex;
+            u8 v = (u8)(in != outside);
+            if (!any)         hide[x] = v;
+            else if (use_and) hide[x] &= v;
+            else              hide[x] |= v;
+        }
+        any = true;
+    }
+    return true;
+}
+
 /* Decodes one line of the VDP1 frame buffer into colours and priorities
  * (priority 0 = nothing to show). */
 static void sprite_line(saturn_t *sat, int line, int width, u32 *rgb, u8 *prio)
@@ -338,18 +373,52 @@ void vdp2_render_line(saturn_t *sat, int line)
     u8  sprio[VDP2_MAX_W];
     sprite_line(sat, line, width, srgb, sprio);
 
+    u8 hide[VDP2_MAX_W];
+    if (window_line(reg, reg[R_WCTLA + 2] >> 8, line, width, hide))
+        for (int x = 0; x < width; x++)
+            if (hide[x]) sprio[x] = 0;
+
     /* lowest priority first; on a tie sprites go over NBG0, NBG0 over NBG1... */
     for (int prio = 1; prio <= 7; prio++) {
         for (int n = 3; n >= 0; n--) {
             const layer_t *L = &layers[n];
             if (!L->on || L->prio != prio)
                 continue;
-            u32 y = (L->scy + (u32)line * L->zmy) >> 16;
-            u32 xf = L->scx;
+            u32 yf = L->scy + (u32)line * L->zmy;
+            u32 xf = L->scx, zmx = L->zmx;
+            const u8 *vcs = NULL;
+            int vcs_step = 4;
             bool has_ofs = L->ofs[0] || L->ofs[1] || L->ofs[2];
-            for (int x = 0; x < width; x++, xf += L->zmx) {
-                u32 rgb;
-                if (layer_pixel(sat, L, xf >> 16, y, &rgb))
+            bool windowed = window_line(reg, (reg[R_WCTLA + (n >> 1)] >> ((n & 1) * 8)) & 0xFF, line, width, hide);
+
+            if (n < 2) {
+                /* line scroll: a table with, for each line (or group of
+                 * lines), an X offset, a Y coordinate and a zoom, whichever
+                 * are enabled. Vertical cell scroll: a Y offset for each 8
+                 * pixel column. */
+                unsigned sc = (reg[R_SCRCTL] >> (n * 8)) & 0x3F;
+                if (sc & 0x0E) {
+                    u32 addr = ((((u32)reg[R_LSTA0U + n * 2] & 7) << 16) | reg[R_LSTA0U + n * 2 + 1]) * 2;
+                    u32 per = ((sc >> 1) & 1) + ((sc >> 2) & 1) + ((sc >> 3) & 1);
+                    addr += ((u32)line >> ((sc >> 4) & 3)) * per * 4;
+                    if (sc & 2) { xf += be_read(&sat->vdp2_vram[addr & VRAM_MASK & ~3u], 4) & 0x07FFFF00; addr += 4; }
+                    if (sc & 4) { yf = L->scy + (be_read(&sat->vdp2_vram[addr & VRAM_MASK & ~3u], 4) & 0x07FFFF00); addr += 4; }
+                    if (sc & 8) zmx = be_read(&sat->vdp2_vram[addr & VRAM_MASK & ~3u], 4) & 0x0007FF00;
+                }
+                if (sc & 1) {
+                    u32 addr = ((((u32)reg[R_VCSTAU] & 7) << 16) | reg[R_VCSTAU + 1]) * 2;
+                    /* with both screens scrolling this way their entries alternate */
+                    if ((reg[R_SCRCTL] & 0x0101) == 0x0101) { vcs_step = 8; addr += (u32)n * 4; }
+                    vcs = &sat->vdp2_vram[addr & VRAM_MASK & ~3u];
+                }
+            }
+            for (int x = 0; x < width; x++, xf += zmx) {
+                u32 rgb, y = yf;
+                if (windowed && hide[x])
+                    continue;
+                if (vcs)
+                    y += be_read(vcs + (x >> 3) * vcs_step, 4) & 0x07FFFF00;
+                if (layer_pixel(sat, L, xf >> 16, y >> 16, &rgb))
                     out[x] = has_ofs ? apply_offset(rgb, L->ofs) : rgb;
             }
         }
