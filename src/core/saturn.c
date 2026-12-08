@@ -95,6 +95,13 @@ void saturn_sync(saturn_t *sat)
 /* A CPU is about to touch a device. */
 static inline void device_access(saturn_t *sat)
 {
+    if (sat->master_running) {
+        /* the instructions of this turn that are over count as well, and
+         * the turn ends here: what is due next is about to change */
+        sat->pending += (int)(sat->master.cycles - sat->run_base);
+        sat->run_base = sat->master.cycles;
+        sh2_stop(&sat->master);
+    }
     if (sat->pending)
         saturn_sync(sat);
     sat->deadline = 0;
@@ -264,12 +271,15 @@ void saturn_reset(saturn_t *sat)
     scsp_reset(sat);
 }
 
-int saturn_step(saturn_t *sat)
+/* One turn of the master, then the slave and the devices if they are due.
+ * whole: the master runs every instruction that fits before the slave or
+ * the devices are due, otherwise a single one. */
+static inline int turn_of_master(saturn_t *sat, bool whole)
 {
     /* A CPU that is only waiting does not have to be run: the master's
      * whole turns of a wait loop that fit before the devices are next due
      * go by at once, and so do the slave's inside the time it is owed. */
-    int cyc, turn = sh2_idle_cycles(&sat->master);
+    int cyc, add, turn = sh2_idle_cycles(&sat->master);
     int room = sat->deadline - sat->pending - 1;
 
     unsigned turns = turn && room >= turn ? (unsigned)(room / turn) : 0;
@@ -279,8 +289,20 @@ int saturn_step(saturn_t *sat)
     if (turns) {
         cyc = (int)turns * turn;
         sh2_idle_skip(&sat->master, turns);
+        add = cyc;
+    } else if (whole) {
+        int budget = sat->deadline - sat->pending;
+
+        if (sat->slave_on && sat->cpu_slice - sat->slave_debt < budget)
+            budget = (int)(sat->cpu_slice - sat->slave_debt);
+        sat->run_base = sat->master.cycles;
+        sat->master_running = true;
+        cyc = sh2_run(&sat->master, budget);
+        sat->master_running = false;
+        add = (int)(sat->master.cycles - sat->run_base); /* the rest was added on the way */
     } else {
         cyc = sh2_step(&sat->master);
+        add = cyc;
     }
     if (sat->slave_on) {
         sat->slave_debt += cyc;
@@ -294,13 +316,25 @@ int saturn_step(saturn_t *sat)
             if (n) {
                 sh2_idle_skip(&sat->slave, n);
                 sat->slave_debt -= (s64)n * turn;
+            } else if (whole) {
+                sat->slave_debt -= sh2_run(&sat->slave, (int)sat->slave_debt);
             } else {
                 sat->slave_debt -= sh2_step(&sat->slave);
             }
         }
     }
-    sat->pending += cyc;
+    sat->pending += add;
     if (sat->pending >= sat->deadline)
         saturn_sync(sat);
     return cyc;
+}
+
+int saturn_step(saturn_t *sat)
+{
+    return turn_of_master(sat, false);
+}
+
+int saturn_run(saturn_t *sat)
+{
+    return turn_of_master(sat, true);
 }

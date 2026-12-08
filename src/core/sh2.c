@@ -1014,7 +1014,7 @@ void sh2_idle_skip(sh2_t *s, unsigned turns)
     s->cycles += cyc;
 }
 
-int sh2_step(sh2_t *s)
+static inline int step(sh2_t *s)
 {
     int cyc = check_interrupts(s);
     u32 before = s->pc;
@@ -1037,7 +1037,24 @@ int sh2_step(sh2_t *s)
     }
     frt_tick(s, (unsigned)cyc);
     s->cycles += (u64)cyc;
+    s->executed++;
     if (s->pc < before && before - s->pc <= 64)
         idle_edge(s);
     return cyc;
+}
+
+int sh2_step(sh2_t *s)
+{
+    return step(s);
+}
+
+int sh2_run(sh2_t *s, int budget)
+{
+    u64 start = s->cycles;
+
+    s->run_until = start + (u64)(budget > 0 ? budget : 1);
+    do
+        step(s);
+    while (s->cycles < s->run_until && !s->sleeping && !s->idle.at_top);
+    return (int)(s->cycles - start);
 }

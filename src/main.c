@@ -284,7 +284,9 @@ int main(int argc, char **argv)
             u16 op = (u16)sh2_mem_read(&sat->master, pc, 2);
             printf("%08X: %04X  %s\n", (unsigned)pc, op, sh2_dasm(pc, op, text, sizeof text));
         }
-        cycles += (u64)saturn_step(sat);
+        /* a whole turn of the CPUs at a time, unless instructions are
+         * being counted or printed */
+        cycles += (u64)(steps == UINT64_MAX && !trace ? saturn_run(sat) : saturn_step(sat));
 
         if (sat->vdp2.frame == shown)
             continue;
@@ -372,10 +374,10 @@ printf("sound CPU: %s, PC=%06X SR=%04X, %llu instructions, SCIPD=%03X MCIPD=%03X
         putchar('\n');
     }
     printf("%llu instructions, %llu cycles, %llu unmapped accesses",
-           (unsigned long long)executed, (unsigned long long)cycles,
+           (unsigned long long)sat->master.executed, (unsigned long long)cycles,
            (unsigned long long)sat->unmapped_count);
     if (secs > 0.01)
-        printf(", %.1f MIPS", (double)executed / secs / 1e6);
+        printf(", %.1f MIPS", (double)sat->master.executed / secs / 1e6);
     putchar('\n');
 
     if (ppm) {

@@ -189,6 +189,8 @@ typedef struct saturn {
     sh2_t master, slave;
     bool  slave_on;
     s64   slave_debt;
+    bool  master_running;  /* inside the master's turn; run_base is the cycle count */
+    u64   run_base;        /* of the master up to which pending has been added */
     int   cpu_slice;       /* cycles the master may run before the slave catches up */
     int   pending;         /* master CPU cycles the devices have not seen yet */
     int   deadline;        /* how many of them may pile up before they must */
@@ -225,7 +227,10 @@ void saturn_reset(saturn_t *sat);
  * ahead first; it is still the same run every time. */
 #define SAT_CPU_SLICE 64
 
-int  saturn_step(saturn_t *sat); /* one master instruction, returns cycles */
+int  saturn_step(saturn_t *sat);
+/* The same for a whole turn of the master: every instruction it may run
+ * before the slave or the devices are due. Returns cycles. */
+int  saturn_run(saturn_t *sat); /* one master instruction, returns cycles */
 
 /* hands the devices the cycles they are owed; saturn_step does it when due */
 void saturn_sync(saturn_t *sat);

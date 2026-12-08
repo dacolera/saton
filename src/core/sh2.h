@@ -47,6 +47,8 @@ typedef struct sh2 {
     u32 dvsr, dvdnt, dvcr, vcrdiv, dvdnth, dvdntl; /* DIVU */
     u16 frc, ocra, ocrb, ficr;                     /* FRT */
     u32 frt_acc;
+    u64 run_until;             /* cycle count at which sh2_run comes back */
+    u64 executed;              /* instructions run so far */
     u32 frt_div;               /* CPU cycles per count, 0 = not counting */
 
     /* The strongest interrupt request, worked out again only after
@@ -78,6 +80,12 @@ void sh2_init(sh2_t *s, const sh2_bus_t *bus, bool is_slave);
 void sh2_reset(sh2_t *s);
 int  sh2_step(sh2_t *s); /* runs one instruction, returns cycles spent */
 
+/* Runs instructions until at least budget cycles went by, and returns how
+ * many did. It comes back sooner when the CPU halts or reaches the top of
+ * a wait loop, and after the instruction during which sh2_stop is called. */
+int  sh2_run(sh2_t *s, int budget);
+static inline void sh2_stop(sh2_t *s);
+
 /* Wait loops. A loop that comes back to its top with every register as it
  * was, having written nothing and read only plain memory (or the timer
  * status), will do the same again for as long as what it read stays the
@@ -87,6 +95,11 @@ int  sh2_step(sh2_t *s); /* runs one instruction, returns cycles spent */
  * one turn when the CPU is at the top of such a loop right now and nothing
  * it reads has changed (1 for a CPU halted by SLEEP), and 0 otherwise.
  * sh2_idle_skip lets that many turns go by without running them. */
+static inline void sh2_stop(sh2_t *s)
+{
+    s->run_until = 0;
+}
+
 int  sh2_idle_check(sh2_t *s);
 static inline int sh2_idle_cycles(sh2_t *s)
 {
