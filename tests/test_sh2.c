@@ -911,11 +911,26 @@ static void test_vdp1_manual(void)
     CHECK_EQ(FB_PX(sat, drawn, 1, 1), 0x801F);          /* on screen now */
     CHECK_EQ(FB_PX(sat, drawn ^ 1, 100, 100), 0);       /* erased before drawing */
 
-    /* automatic mode erases and changes every frame */
+    /* automatic mode changes every frame and erases what was on screen;
+     * the erase of a frame is decided when its display starts */
     saturn_write(sat, 0x05D00002, 0, 2);
     vdp1_frame_start(sat);
     CHECK_EQ(sat->vdp1.draw, drawn);
+    CHECK_EQ(FB_PX(sat, drawn, 1, 1), 0x801F);          /* shown without an erase request */
+    vdp1_frame_start(sat);
+    vdp1_frame_start(sat);
+    CHECK_EQ(sat->vdp1.draw, drawn);
     CHECK_EQ(FB_PX(sat, drawn, 1, 1), 0);
+
+    /* leaving automatic mode: the frame on screen at that moment is still
+     * erased, so a change with an empty list ends on a clean screen */
+    be_write(&sat->vdp1.fb[0][(50 * 512 + 50) * 2], 0x1234, 2);
+    be_write(&sat->vdp1.fb[1][(50 * 512 + 50) * 2], 0x1234, 2);
+    saturn_write(sat, 0x05D00002, 3, 2);
+    vdp1_frame_start(sat);
+    saturn_write(sat, 0x05D00002, 3, 2);
+    vdp1_frame_start(sat);
+    CHECK_EQ(FB_PX(sat, sat->vdp1.draw ^ 1, 50, 50), 0);
 
     saturn_destroy(sat);
 }

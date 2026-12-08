@@ -344,30 +344,31 @@ static void erase(saturn_t *sat, int which)
 
 /* Called once per frame, at the start of the display period.
  *
- * The VDP1 erases the frame buffer that is on screen, as it is scanned
+ * The VDP1 erases the frame buffer that is on screen while it is scanned
  * out, and a frame buffer change then hands that clean buffer to the
  * drawing side. In automatic mode both happen every frame. In manual mode
  * the program asks for each one separately: a typical 30 frames per second
- * loop asks for an erase in one frame and for a change in the next. An
- * erase asked on its own must therefore wait until the frame it acts on
- * has been shown. */
+ * loop asks for an erase in one frame and for a change in the next.
+ *
+ * Whether a frame gets erased is settled when its display starts, so the
+ * erase itself is carried out here one frame later, on the buffer that
+ * has just left the screen. */
 void vdp1_frame_start(saturn_t *sat)
 {
     vdp1_t *v = &sat->vdp1;
     bool automatic = !(v->reg[R_FBCR] & 2);
-    bool change = automatic || v->manual_change;
 
-    if (v->erase_pending || (change && (automatic || v->manual_erase)))
-        erase(sat, v->draw ^ 1); /* the buffer that was on screen until now */
-    v->erase_pending = !change && v->manual_erase;
+    if (v->erase_pending)
+        erase(sat, v->draw ^ 1);
 
-    if (change) {
+    if (automatic || v->manual_change) {
         v->draw ^= 1;
         v->edsr = (u16)((v->edsr >> 1) & 1); /* CEF moves into BEF */
         v->lopr = v->copr;
         if ((v->reg[R_PTMR] & 3) == 2)
             draw_list(sat);
     }
+    v->erase_pending = automatic || v->manual_erase;
     v->manual_change = v->manual_erase = false;
 }
 
@@ -404,8 +405,9 @@ static void reg_write(saturn_t *sat, unsigned idx, u16 value)
     v->reg[idx] = value;
     switch (idx) {
     case R_FBCR:
-        if ((value & 3) == 3) v->manual_change = true;
-        if ((value & 3) == 2) v->manual_erase = true;
+        /* one request per write; the last one before the frame ends counts */
+        v->manual_change = (value & 3) == 3;
+        v->manual_erase = (value & 3) == 2;
         break;
     case R_PTMR:
         if ((value & 3) == 1) /* draw right now */
