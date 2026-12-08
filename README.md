@@ -27,7 +27,7 @@ som e boa parte do vídeo.
 | Imagens de disco | CHD v5 (descompressores LZMA e deflate próprios, verificação por CRC), CUE/BIN e ISO |
 | Disassembler SH-2 | Completo, usado pelo `--trace` e pelo `--dasm` |
 | 68000 (CPU de som) | Conjunto de instruções completo, exceções, interrupções autovetoradas, STOP |
-| SCSP | Registradores, três timers e os dois controladores de interrupção (68000 e CPU principal). O driver de som dos jogos roda de verdade, mas ainda não há geração de som |
+| SCSP | Registradores, três timers, os dois controladores de interrupção (68000 e CPU principal) e os 32 slots PCM (afinação, laços, envelope, nível, pan), mixados na saída direta e gravados com `--wav` |
 | Janela e teclado | Linux, protocolo X11 falado direto pelo socket (sem Xlib), um controle digital no teclado |
 | Cartucho, áudio | Ainda não |
 
@@ -41,7 +41,9 @@ subcódigo, placa MPEG e a interrupção para o host. No CHD, as faixas de áudi
 FLAC ainda não são decodificadas (leem como silêncio) e o CUE/BIN e o ISO só
 foram exercitados por testes sintéticos. No 68000 não há
 exceção de erro de endereço nem modo trace, e o tempo é aproximado em quatro
-ciclos por acesso ao barramento. No SCSP faltam os slots, o DSP, o DMA e o MIDI.
+ciclos por acesso ao barramento. No SCSP faltam o DSP de efeitos e seus envios (a vinheta da BIOS
+passa só por ele, então ainda sai muda), FM entre slots, LFOs, DMA e MIDI, e os
+tempos de envelope seguem a forma da tabela do chip, não o padrão exato de passos.
 
 ## Uso
 
@@ -61,7 +63,8 @@ build/saton --dasm programa.bin 06004000
 
 A BIOS e os jogos não acompanham o projeto: use a BIOS do seu próprio console
 (imagem de 512 KB) e cópias dos seus próprios discos. O `--ppm` grava o último
-quadro completo em formato PPM. O `--pad QUADRO:HEX` roteiriza o controle sem
+quadro completo em formato PPM. O `--wav` grava a saída de som (44,1 kHz, 16
+bits, estéreo). O `--pad QUADRO:HEX` roteiriza o controle sem
 janela (bits ativos em zero, na ordem do Saturn: Direita, Esquerda, Baixo, Cima,
 Start, A, C, B, R, X, Y, Z, L). O `--disc-info --verify` confere cada bloco de um
 CHD contra o CRC gravado no arquivo.
@@ -97,7 +100,7 @@ tests/           testes do núcleo
 
 ## Próximos passos
 
-1. Geração de som no SCSP (slots, envelopes, DSP) e saída de áudio.
+1. DSP de efeitos do SCSP e saída de áudio ao vivo.
 2. Restante do VDP2 (rotação, janelas, color calculation, entrelaçado) e do VDP1 (framebuffer de 8 bits).
 3. Decodificador FLAC para as faixas de áudio dos CHD e áudio de CD.
 4. Backup RAM persistente em arquivo.
