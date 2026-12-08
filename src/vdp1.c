@@ -1,0 +1,432 @@
+/* VDP1: sprite and polygon processor.
+ *
+ * Walks the command table in VRAM and draws into the back frame buffer.
+ * Done: normal, scaled and distorted sprites, polygons, polylines, lines,
+ * clipping, local coordinates, all colour modes, mesh, half luminance, half
+ * transparency, shadow, Gouraud shading, frame change and erase.
+ * Not yet: 8-bit and high resolution frame buffers, rotation, exact end code
+ * handling, drawing time limits. */
+#include "saturn.h"
+
+#include <stdlib.h>
+#include <string.h>
+
+enum {
+    R_TVMR = 0, R_FBCR, R_PTMR, R_EWDR, R_EWLR, R_EWRR, R_ENDR,
+    R_EDSR = 0x10 / 2, R_LOPR, R_COPR, R_MODR
+};
+
+#define FB_W 512
+#define FB_H 256
+#define VRAM_MASK 0x7FFFFu
+
+typedef struct {
+    saturn_t *sat;
+    u16  pmod, colr;
+    u32  src;
+    int  w, h;
+    bool textured, gouraud;
+    int  gr[4][3]; /* Gouraud corrections for A, B, C, D */
+} cmd_t;
+
+static inline u16 vr16(const saturn_t *sat, u32 addr)
+{
+    return (u16)be_read(&sat->vdp1_vram[addr & VRAM_MASK & ~1u], 2);
+}
+
+/* Fetches texel (u, v). Returns false when it is transparent. */
+static bool texel(const cmd_t *c, int u, int v, u16 *pix)
+{
+    const saturn_t *sat = c->sat;
+    const u8 *vram = sat->vdp1_vram;
+    bool spd = (c->pmod & 0x40) != 0; /* transparent pixels disabled */
+    bool ecd = (c->pmod & 0x80) != 0; /* end codes disabled */
+    u32 dot;
+
+    if (!c->textured) {
+        *pix = c->colr;
+        return true;
+    }
+
+    switch ((c->pmod >> 3) & 7) {
+    case 0: case 1:
+        dot = vram[(c->src + (u32)v * (u32)(c->w / 2) + (u32)(u / 2)) & VRAM_MASK];
+        dot = (u & 1) ? (dot & 0xF) : (dot >> 4);
+        if ((!dot && !spd) || (dot == 0xF && !ecd)) return false;
+        if (((c->pmod >> 3) & 7) == 0)
+            *pix = (u16)((c->colr & 0xFFF0) | dot);
+        else
+            *pix = vr16(sat, (u32)c->colr * 8 + dot * 2);
+        return true;
+    case 2: case 3: case 4: {
+        static const u16 mask[3] = { 0x3F, 0x7F, 0xFF };
+        u16 mk = mask[((c->pmod >> 3) & 7) - 2];
+        dot = vram[(c->src + (u32)v * (u32)c->w + (u32)u) & VRAM_MASK];
+        if ((!dot && !spd) || (dot == 0xFF && !ecd)) return false;
+        *pix = (u16)((c->colr & ~mk) | (dot & mk));
+        return true;
+    }
+    default:
+        dot = vr16(sat, c->src + ((u32)v * (u32)c->w + (u32)u) * 2);
+        if ((!dot && !spd) || (dot == 0x7FFF && !ecd)) return false;
+        *pix = (u16)dot;
+        return true;
+    }
+}
+
+static inline int clamp5(int v)
+{
+    return v < 0 ? 0 : v > 31 ? 31 : v;
+}
+
+/* gu, gv: position inside the primitive, 0-256, for Gouraud interpolation */
+static void plot(const cmd_t *c, int x, int y, u16 pix, int gu, int gv)
+{
+    vdp1_t *v = &c->sat->vdp1;
+
+    if (x < 0 || y < 0 || x > v->sys_x || y > v->sys_y || x >= FB_W || y >= FB_H)
+        return;
+    if (c->pmod & 0x400) { /* user clipping */
+        bool inside = x >= v->user_x0 && x <= v->user_x1 && y >= v->user_y0 && y <= v->user_y1;
+        if (inside == ((c->pmod & 0x200) != 0))
+            return;
+    }
+    if ((c->pmod & 0x100) && ((x ^ y) & 1)) /* mesh */
+        return;
+
+    u8 *p = &v->fb[v->draw][(y * FB_W + x) * 2];
+    u16 dst = (u16)be_read(p, 2);
+
+    if (c->pmod & 0x8000) { /* MSB on: only flags the pixel */
+        be_write(p, dst | 0x8000, 2);
+        return;
+    }
+
+    if (c->gouraud && (pix & 0x8000)) {
+        int ch[3];
+        for (int i = 0; i < 3; i++) {
+            int top = c->gr[0][i] * 256 + (c->gr[1][i] - c->gr[0][i]) * gu;
+            int bot = c->gr[3][i] * 256 + (c->gr[2][i] - c->gr[3][i]) * gu;
+            int g = (top * 256 + (bot - top) * gv) / 65536;
+            ch[i] = clamp5(((pix >> (5 * i)) & 0x1F) + g - 16);
+        }
+        pix = (u16)(0x8000 | ch[0] | (ch[1] << 5) | (ch[2] << 10));
+    }
+
+    switch (c->pmod & 3) {
+    case 1: /* shadow: darkens what is already there */
+        if (!(dst & 0x8000)) return;
+        pix = (u16)(((dst & 0x7BDE) >> 1) | 0x8000);
+        break;
+    case 2: /* half luminance */
+        if (pix & 0x8000) pix = (u16)(((pix & 0x7BDE) >> 1) | 0x8000);
+        break;
+    case 3: /* half transparency */
+        if ((pix & 0x8000) && (dst & 0x8000))
+            pix = (u16)((((pix & 0x7BDE) >> 1) + ((dst & 0x7BDE) >> 1)) | 0x8000);
+        break;
+    }
+    be_write(p, pix, 2);
+}
+
+/* Axis aligned sprite, top left at (x0, y0), drawn dw x dh pixels. */
+static void draw_rect(const cmd_t *c, int x0, int y0, int dw, int dh, bool xflip, bool yflip)
+{
+    const vdp1_t *v = &c->sat->vdp1;
+
+    if (dw <= 0 || dh <= 0)
+        return;
+    for (int j = 0; j < dh; j++) {
+        int y = y0 + j;
+        if (y < 0 || y > v->sys_y)
+            continue;
+        int tv = j * c->h / dh;
+        if (yflip) tv = c->h - 1 - tv;
+        for (int i = 0; i < dw; i++) {
+            int x = x0 + i;
+            if (x < 0 || x > v->sys_x)
+                continue;
+            int tu = i * c->w / dw;
+            if (xflip) tu = c->w - 1 - tu;
+            u16 pix;
+            if (texel(c, tu, tv, &pix))
+                plot(c, x, y, pix, i * 256 / dw, j * 256 / dh);
+        }
+    }
+}
+
+/* One textured line from (x0, y0) to (x1, y1) using texture row tv. */
+static void draw_line(const cmd_t *c, int x0, int y0, int x1, int y1, int tv, int gv, bool xflip)
+{
+    int dx = x1 - x0, dy = y1 - y0;
+    int n = abs(dx) > abs(dy) ? abs(dx) : abs(dy);
+    int px = x0, py = y0;
+
+    if (n > 4096)
+        return;
+    for (int j = 0; j <= n; j++) {
+        int x = n ? x0 + (dx * j + (dx >= 0 ? n / 2 : -n / 2)) / n : x0;
+        int y = n ? y0 + (dy * j + (dy >= 0 ? n / 2 : -n / 2)) / n : y0;
+        int tu = c->textured ? j * c->w / (n + 1) : 0;
+        int gu = j * 256 / (n + 1);
+        u16 pix;
+
+        if (xflip) tu = c->w - 1 - tu;
+        if (texel(c, tu, tv, &pix)) {
+            /* a diagonal step gets one more pixel so no holes are left */
+            if (j && x != px && y != py)
+                plot(c, px, y, pix, gu, gv);
+            plot(c, x, y, pix, gu, gv);
+        }
+        px = x;
+        py = y;
+    }
+}
+
+/* Quadrilateral A-B-C-D (clockwise from the top left), the way the hardware
+ * does it: a bundle of lines running from edge A-D to edge B-C. */
+static void draw_quad(const cmd_t *c, const int p[8], bool xflip, bool yflip)
+{
+    int ax = p[0], ay = p[1], bx = p[2], by = p[3], cx = p[4], cy = p[5], dx = p[6], dy = p[7];
+    int n = abs(dx - ax);
+    if (abs(dy - ay) > n) n = abs(dy - ay);
+    if (abs(cx - bx) > n) n = abs(cx - bx);
+    if (abs(cy - by) > n) n = abs(cy - by);
+
+    if (n > 4096)
+        return;
+    for (int i = 0; i <= n; i++) {
+        int lx = n ? ax + (dx - ax) * i / n : ax, ly = n ? ay + (dy - ay) * i / n : ay;
+        int rx = n ? bx + (cx - bx) * i / n : bx, ry = n ? by + (cy - by) * i / n : by;
+        int tv = c->textured ? i * c->h / (n + 1) : 0;
+        if (yflip) tv = c->h - 1 - tv;
+        draw_line(c, lx, ly, rx, ry, tv, i * 256 / (n + 1), xflip);
+    }
+}
+
+static void execute(saturn_t *sat, u32 addr, u16 ctrl)
+{
+    vdp1_t *v = &sat->vdp1;
+    cmd_t c;
+    int p[8];
+
+    for (int i = 0; i < 8; i++)
+        p[i] = (s16)vr16(sat, addr + 0x0C + (u32)i * 2);
+
+    switch (ctrl & 0xF) {
+    case 8: case 11: /* user clipping */
+        v->user_x0 = p[0]; v->user_y0 = p[1]; v->user_x1 = p[4]; v->user_y1 = p[5];
+        return;
+    case 9: /* system clipping */
+        v->sys_x = p[4]; v->sys_y = p[5];
+        return;
+    case 10: /* local coordinates */
+        v->local_x = p[0]; v->local_y = p[1];
+        return;
+    default:
+        break;
+    }
+    if ((ctrl & 0xF) > 7)
+        return;
+
+    u16 size = vr16(sat, addr + 0x0A);
+    c.sat = sat;
+    c.pmod = vr16(sat, addr + 0x04);
+    c.colr = vr16(sat, addr + 0x06);
+    c.src = (u32)vr16(sat, addr + 0x08) * 8;
+    c.w = ((size >> 8) & 0x3F) * 8;
+    c.h = size & 0xFF;
+    c.textured = (ctrl & 0xF) < 4;
+    c.gouraud = (c.pmod & 4) != 0;
+    if (c.gouraud) {
+        u32 tab = (u32)vr16(sat, addr + 0x1C) * 8;
+        for (int i = 0; i < 4; i++) {
+            u16 g = vr16(sat, tab + (u32)i * 2);
+            c.gr[i][0] = g & 0x1F; c.gr[i][1] = (g >> 5) & 0x1F; c.gr[i][2] = (g >> 10) & 0x1F;
+        }
+    }
+    if (c.textured && (c.w == 0 || c.h == 0))
+        return;
+
+    bool xflip = (ctrl & 0x10) != 0, yflip = (ctrl & 0x20) != 0;
+    for (int i = 0; i < 8; i += 2) {
+        p[i] += v->local_x;
+        p[i + 1] += v->local_y;
+    }
+    v->commands++;
+
+    switch (ctrl & 0xF) {
+    case 0: /* normal sprite */
+        draw_rect(&c, p[0], p[1], c.w, c.h, xflip, yflip);
+        break;
+    case 1: { /* scaled sprite */
+        unsigned zp = (ctrl >> 8) & 0xF;
+        int x0 = p[0], y0 = p[1], dw, dh;
+        if (zp == 0) { /* two corners: A and C */
+            dw = p[4] - p[0]; dh = p[5] - p[1];
+            if (dw < 0) { x0 = p[4]; dw = -dw; xflip = !xflip; }
+            if (dh < 0) { y0 = p[5]; dh = -dh; yflip = !yflip; }
+        } else {       /* zoom point plus display size in B */
+            dw = p[2] - v->local_x; dh = p[3] - v->local_y;
+            if (dw < 0) { dw = -dw; xflip = !xflip; }
+            if (dh < 0) { dh = -dh; yflip = !yflip; }
+            switch (zp & 3)        { case 2: x0 -= dw / 2; break; case 3: x0 -= dw; break; }
+            switch ((zp >> 2) & 3) { case 2: y0 -= dh / 2; break; case 3: y0 -= dh; break; }
+        }
+        draw_rect(&c, x0, y0, dw + 1, dh + 1, xflip, yflip);
+        break;
+    }
+    case 2: case 3: /* distorted sprite */
+    case 4:         /* polygon */
+        draw_quad(&c, p, xflip, yflip);
+        break;
+    case 5: case 7: /* polyline */
+        draw_line(&c, p[0], p[1], p[2], p[3], 0, 0, false);
+        draw_line(&c, p[2], p[3], p[4], p[5], 0, 0, false);
+        draw_line(&c, p[4], p[5], p[6], p[7], 0, 0, false);
+        draw_line(&c, p[6], p[7], p[0], p[1], 0, 0, false);
+        break;
+    case 6: /* line */
+        draw_line(&c, p[0], p[1], p[2], p[3], 0, 0, false);
+        break;
+    }
+}
+
+static void draw_list(saturn_t *sat)
+{
+    vdp1_t *v = &sat->vdp1;
+    u32 addr = 0, ret = 0;
+    bool in_call = false;
+
+    for (int count = 0; count < 4096; count++) {
+        u16 ctrl = vr16(sat, addr);
+        u32 next = addr + 0x20;
+
+        if (ctrl & 0x8000)
+            break;
+        if (!(ctrl & 0x4000))
+            execute(sat, addr, ctrl);
+        v->copr = (u16)(addr >> 3);
+
+        switch ((ctrl >> 12) & 3) {
+        case 1: /* jump */
+            next = (u32)vr16(sat, addr + 2) * 8;
+            break;
+        case 2: /* call */
+            if (!in_call) { ret = addr + 0x20; in_call = true; }
+            next = (u32)vr16(sat, addr + 2) * 8;
+            break;
+        case 3: /* return */
+            if (in_call) { next = ret; in_call = false; }
+            break;
+        }
+        addr = next & VRAM_MASK & ~0x1Fu;
+    }
+
+    v->edsr |= 2; /* CEF: drawing finished in this frame */
+    scu_raise(sat, SCU_INT_SPRITE_END);
+    scu_dma_trigger(sat, SCU_DMA_SPRITE_END);
+}
+
+static void erase(saturn_t *sat)
+{
+    vdp1_t *v = &sat->vdp1;
+    int x0 = ((v->reg[R_EWLR] >> 9) & 0x3F) * 8, y0 = v->reg[R_EWLR] & 0x1FF;
+    int x1 = ((v->reg[R_EWRR] >> 9) & 0x7F) * 8, y1 = v->reg[R_EWRR] & 0x1FF;
+    u8 *fb = v->fb[v->draw];
+
+    if (x1 > FB_W) x1 = FB_W;
+    if (y1 >= FB_H) y1 = FB_H - 1;
+    for (int y = y0; y <= y1; y++)
+        for (int x = x0; x < x1; x++)
+            be_write(&fb[(y * FB_W + x) * 2], v->reg[R_EWDR], 2);
+}
+
+void vdp1_frame_start(saturn_t *sat)
+{
+    vdp1_t *v = &sat->vdp1;
+    bool automatic = !(v->reg[R_FBCR] & 2);
+
+    if (automatic || v->manual_change) {
+        v->draw ^= 1;
+        v->edsr = (u16)((v->edsr >> 1) & 1); /* CEF moves into BEF */
+        v->lopr = v->copr;
+        if (automatic || v->manual_erase)
+            erase(sat);
+        v->manual_change = v->manual_erase = false;
+        if ((v->reg[R_PTMR] & 3) == 2)
+            draw_list(sat);
+    } else if (v->manual_erase) {
+        erase(sat);
+        v->manual_erase = false;
+    }
+}
+
+static u16 reg_read(saturn_t *sat, unsigned idx)
+{
+    vdp1_t *v = &sat->vdp1;
+    switch (idx) {
+    case R_EDSR: return v->edsr;
+    case R_LOPR: return v->lopr;
+    case R_COPR: return v->copr;
+    case R_MODR: return (u16)(0x1000 | ((v->reg[R_PTMR] & 2) << 7) |
+                              ((v->reg[R_FBCR] & 0x1E) << 3) | (v->reg[R_TVMR] & 0xF));
+    default:     return 0; /* the others are write only */
+    }
+}
+
+u32 vdp1_reg_read(saturn_t *sat, u32 addr, unsigned size)
+{
+    unsigned idx = (addr & 0x1E) >> 1;
+    u16 val = reg_read(sat, idx);
+    if (size == 4)
+        return ((u32)val << 16) | reg_read(sat, (idx + 1) & 0xF);
+    if (size == 2)
+        return val;
+    return (addr & 1) ? (val & 0xFF) : (val >> 8);
+}
+
+static void reg_write(saturn_t *sat, unsigned idx, u16 value)
+{
+    vdp1_t *v = &sat->vdp1;
+
+    if (idx > R_ENDR)
+        return;
+    v->reg[idx] = value;
+    switch (idx) {
+    case R_FBCR:
+        if ((value & 3) == 3) v->manual_change = true;
+        if ((value & 3) == 2) v->manual_erase = true;
+        break;
+    case R_PTMR:
+        if ((value & 3) == 1) /* draw right now */
+            draw_list(sat);
+        break;
+    }
+}
+
+void vdp1_reg_write(saturn_t *sat, u32 addr, u32 value, unsigned size)
+{
+    unsigned idx = (addr & 0x1E) >> 1;
+
+    if (size == 4) {
+        reg_write(sat, idx, (u16)(value >> 16));
+        reg_write(sat, (idx + 1) & 0xF, (u16)value);
+    } else if (size == 2) {
+        reg_write(sat, idx, (u16)value);
+    } else {
+        u16 old = sat->vdp1.reg[idx];
+        reg_write(sat, idx, (addr & 1) ? (u16)((old & 0xFF00) | (value & 0xFF))
+                                       : (u16)((old & 0x00FF) | ((value & 0xFF) << 8)));
+    }
+}
+
+void vdp1_reset(saturn_t *sat)
+{
+    vdp1_t *v = &sat->vdp1;
+    memset(v, 0, sizeof *v);
+    v->sys_x = FB_W - 1;
+    v->sys_y = FB_H - 1;
+    v->user_x1 = FB_W - 1;
+    v->user_y1 = FB_H - 1;
+}

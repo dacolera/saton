@@ -767,6 +767,107 @@ static void test_vdp2_render(void)
     saturn_destroy(sat);
 }
 
+static void vdp1_cmd(saturn_t *sat, int n, u16 ctrl, u16 pmod, u16 colr, u16 srca, u16 size,
+                     const s16 xy[8])
+{
+    u32 a = 0x05C00000 + (u32)n * 0x20;
+    saturn_write(sat, a + 0x00, ctrl, 2);
+    saturn_write(sat, a + 0x04, pmod, 2);
+    saturn_write(sat, a + 0x06, colr, 2);
+    saturn_write(sat, a + 0x08, srca, 2);
+    saturn_write(sat, a + 0x0A, size, 2);
+    for (int i = 0; i < 8; i++)
+        saturn_write(sat, a + 0x0C + (u32)i * 2, (u16)xy[i], 2);
+}
+
+static u32 vdp1_px(saturn_t *sat, int x, int y)
+{
+    return saturn_read(sat, 0x05C80000 + (u32)(y * 512 + x) * 2, 2);
+}
+
+static void test_vdp1(void)
+{
+    saturn_t *sat = idle_machine();
+    if (!sat) { fails++; puts("FAIL: saturn_create"); return; }
+
+    static const s16 clip[8]  = { 0, 0, 0, 0, 319, 223, 0, 0 };
+    static const s16 local[8] = { 10, 20, 0, 0, 0, 0, 0, 0 };
+    static const s16 quad[8]  = { 0, 0, 3, 0, 3, 3, 0, 3 };
+    static const s16 spr[8]   = { 8, 0, 0, 0, 0, 0, 0, 0 };
+    static const s16 spr2[8]  = { 8, 2, 0, 0, 0, 0, 0, 0 };
+    static const s16 scl[8]   = { 40, 0, 0, 0, 55, 1, 0, 0 };
+    static const s16 pal[8]   = { 0, 8, 0, 0, 0, 0, 0, 0 };
+    static const s16 out[8]   = { 400, 0, 403, 0, 403, 3, 400, 3 };
+
+    vdp1_cmd(sat, 0, 0x0009, 0, 0, 0, 0, clip);                  /* system clip */
+    vdp1_cmd(sat, 1, 0x000A, 0, 0, 0, 0, local);                 /* local coordinates */
+    vdp1_cmd(sat, 2, 0x0004, 0x00C0, 0x801F, 0, 0, quad);        /* red polygon */
+    vdp1_cmd(sat, 3, 0x0000, 0x00A8, 0, 0x200, 0x0101, spr);     /* RGB sprite 8x1 */
+    vdp1_cmd(sat, 4, 0x0010, 0x00A8, 0, 0x200, 0x0101, spr2);    /* same, x flipped */
+    vdp1_cmd(sat, 5, 0x0001, 0x00A8, 0, 0x200, 0x0101, scl);     /* scaled 2x */
+    vdp1_cmd(sat, 6, 0x0000, 0x0080, 0x0010, 0x210, 0x0101, pal);/* 16 colour bank sprite */
+    vdp1_cmd(sat, 7, 0x0004, 0x00C0, 0x801F, 0, 0, out);         /* outside the clip */
+    saturn_write(sat, 0x05C00000 + 8 * 0x20, 0x8000, 2);         /* end */
+
+    saturn_write(sat, 0x05C01000, 0x83E0, 2);  /* texel 0: green */
+    saturn_write(sat, 0x05C01002, 0x0000, 2);  /* texel 1: transparent */
+    saturn_write(sat, 0x05C01004, 0xFC00, 2);  /* texel 2: blue */
+    saturn_write(sat, 0x05C01080, 0x20, 1);    /* 4-bit texels: 2, 0 */
+
+    saturn_write(sat, 0x05D00004, 1, 2);       /* PTMR: draw now */
+
+    CHECK_EQ(vdp1_px(sat, 10, 20), 0x801F);
+    CHECK_EQ(vdp1_px(sat, 13, 23), 0x801F);
+    CHECK_EQ(vdp1_px(sat, 11, 22), 0x801F);
+    CHECK_EQ(vdp1_px(sat, 14, 20), 0);
+    CHECK_EQ(vdp1_px(sat, 10, 24), 0);
+    CHECK_EQ(vdp1_px(sat, 18, 20), 0x83E0);
+    CHECK_EQ(vdp1_px(sat, 19, 20), 0);
+    CHECK_EQ(vdp1_px(sat, 20, 20), 0xFC00);
+    CHECK_EQ(vdp1_px(sat, 25, 22), 0x83E0);    /* flipped */
+    CHECK_EQ(vdp1_px(sat, 23, 22), 0xFC00);
+    CHECK_EQ(vdp1_px(sat, 50, 20), 0x83E0);    /* scaled: each texel twice */
+    CHECK_EQ(vdp1_px(sat, 51, 21), 0x83E0);
+    CHECK_EQ(vdp1_px(sat, 52, 20), 0);
+    CHECK_EQ(vdp1_px(sat, 54, 20), 0xFC00);
+    CHECK_EQ(vdp1_px(sat, 10, 28), 0x0012);    /* colour bank 0x0010 + dot 2 */
+    CHECK_EQ(vdp1_px(sat, 11, 28), 0);
+    CHECK_EQ(vdp1_px(sat, 410, 20), 0);        /* clipped away */
+    CHECK_EQ(saturn_read(sat, 0x05D00010, 2) & 2, 2);  /* EDSR: drawing ended */
+    CHECK_EQ(sat->scu.ist & (1u << SCU_INT_SPRITE_END), 1u << SCU_INT_SPRITE_END);
+    CHECK_EQ(sat->vdp1.commands, 6);
+
+    /* frame change: what was drawn goes on screen, the other buffer is erased */
+    saturn_write(sat, 0x05D00006, 0x0000, 2);  /* EWDR */
+    saturn_write(sat, 0x05D00008, 0x0000, 2);  /* EWLR */
+    saturn_write(sat, 0x05D0000A, 0x50DF, 2);  /* EWRR: 320 x 224 */
+    vdp1_frame_start(sat);
+    CHECK_EQ(vdp1_px(sat, 10, 20), 0);         /* CPU now sees the new back buffer */
+    CHECK_EQ(saturn_read(sat, 0x05D00010, 2), 1); /* BEF set, CEF cleared */
+
+    /* VDP2 shows the front buffer as the sprite layer */
+    saturn_write(sat, 0x05F80000, 0x8000, 2);  /* display on */
+    saturn_write(sat, 0x05F800E0, 0x0020, 2);  /* SPCTL: type 0, RGB allowed */
+    saturn_write(sat, 0x05F800F0, 0x0003, 2);  /* PRISA: priority 3 */
+    saturn_write(sat, 0x05F00024, 0x03E0, 2);  /* CRAM 0x12: green */
+    vdp2_render_line(sat, 20);
+    CHECK_EQ(sat->vdp2.fb[20 * VDP2_MAX_W + 10], 0xF80000);
+    CHECK_EQ(sat->vdp2.fb[20 * VDP2_MAX_W + 14], 0);
+    CHECK_EQ(sat->vdp2.fb[20 * VDP2_MAX_W + 20], 0x0000F8);
+    vdp2_render_line(sat, 28);
+    CHECK_EQ(sat->vdp2.fb[28 * VDP2_MAX_W + 10], 0x00F800); /* palette pixel */
+    saturn_write(sat, 0x05F800F0, 0x0000, 2);  /* priority 0 hides sprites */
+    vdp2_render_line(sat, 20);
+    CHECK_EQ(sat->vdp2.fb[20 * VDP2_MAX_W + 10], 0);
+
+    /* drawing at frame change (PTMR = 2) */
+    saturn_write(sat, 0x05D00004, 2, 2);
+    vdp1_frame_start(sat);
+    CHECK_EQ(vdp1_px(sat, 10, 20), 0x801F);
+
+    saturn_destroy(sat);
+}
+
 int main(void)
 {
     test_arith();
@@ -783,6 +884,7 @@ int main(void)
     test_smpc();
     test_scu_and_timing();
     test_vdp2_render();
+    test_vdp1();
 
     printf("%d checks, %d failures\n", checks, fails);
     return fails ? 1 : 0;

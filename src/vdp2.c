@@ -107,6 +107,7 @@ void vdp2_tick(saturn_t *sat, int cycles)
             v->vblank = false;
             v->odd = !v->odd;
             v->frame++;
+            vdp1_frame_start(sat);
             scu_raise(sat, SCU_INT_VBLANK_OUT);
             scu_dma_trigger(sat, SCU_DMA_VBLANK_OUT);
         }

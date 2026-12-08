@@ -2,3 +2,5 @@ build/
 *.bin
 *.iso
 *.cue
+*.ppm
+*.png
