@@ -99,10 +99,15 @@ static void execute(saturn_t *sat, int cmd)
     case CMD_CDOFF:    s->cdres = true; break;
     case CMD_SYSRES:   saturn_reset(sat); return;
     case CMD_CKCHG352:
-    case CMD_CKCHG320: /* clock change: slave off, then NMI to the master */
+    case CMD_CKCHG320: /* clock change: slave and sound CPU off, then NMI to the master */
         s->dotsel = cmd == CMD_CKCHG352;
         vdp2_set_clock(sat, s->dotsel);
         sat->slave_on = false;
+        /* Programs load their sound driver after a clock change and only
+         * then send SNDON, with no SNDOFF before: the 68000 has to be
+         * stopped here, or the old driver runs over the new one while it
+         * is being written. */
+        s->sndres = true;
         sh2_nmi(&sat->master);
         break;
     case CMD_INTBACK:  intback(sat); break;
