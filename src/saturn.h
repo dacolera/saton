@@ -79,7 +79,7 @@ typedef struct vdp1 {
     u8   fb[2][0x40000];   /* two 512x256 16-bit frame buffers */
     int  draw;             /* which one is being drawn; the other is on screen */
     bool manual_change, manual_erase;
-    bool erase_pending;    /* erase the displayed buffer once it has been shown */
+    bool erase_pending;    /* the buffer on screen is erased when it leaves it */
     u16  edsr, copr, lopr;
     int  local_x, local_y;
     int  sys_x, sys_y;                 /* system clipping, lower right */
