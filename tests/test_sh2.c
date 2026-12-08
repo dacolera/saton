@@ -1473,6 +1473,68 @@ static void test_cdblock(void)
     remove(path);
 }
 
+/* An audio track played into the queue the sound chip reads from. */
+static void test_cd_audio(void)
+{
+    const char *bin = "build/test_audio.bin", *cue = "build/test_audio.cue";
+    char err[128] = "";
+    static u8 pcm[4 * 2352];
+    saturn_t *sat = idle_machine();
+    if (!sat) { fails++; puts("FAIL: saturn_create"); return; }
+
+    for (int i = 0; i < 4 * 588; i++) {           /* left counts up, right counts down */
+        pcm[i * 4] = (u8)i;      pcm[i * 4 + 1] = (u8)(i >> 8);
+        pcm[i * 4 + 2] = (u8)-i; pcm[i * 4 + 3] = (u8)(-i >> 8);
+    }
+    FILE *f = fopen(bin, "wb");
+    if (!f || fwrite(pcm, 1, sizeof pcm, f) != sizeof pcm) { fails++; puts("FAIL: cannot write the audio image"); return; }
+    fclose(f);
+    f = fopen(cue, "w");
+    if (!f) { fails++; puts("FAIL: cannot write the cue sheet"); return; }
+    fputs("FILE \"test_audio.bin\" BINARY\n  TRACK 01 AUDIO\n    INDEX 01 00:00:00\n", f);
+    fclose(f);
+
+    sat->cd.disc = disc_open(cue, err, sizeof err);
+    if (!sat->cd.disc) { fails++; printf("FAIL: disc_open: %s\n", err); return; }
+    saturn_reset(sat);
+
+    cd_command(sat, 0x1000, 0x0100, 0x0100, 0x0100);  /* play track 1, repeat once */
+    CHECK_EQ(sat->cd.status & 0x0F, 0x03);
+    u32 first = sat->cd.fad;
+
+    /* single speed: one sector for every two steps of the drive */
+    cdblock_tick(sat, 200000);
+    CHECK_EQ(sat->cd.cdda_len, 0);
+    cdblock_tick(sat, 200000);
+    CHECK_EQ(sat->cd.cdda_len, 588 * 2);
+    CHECK_EQ(sat->cd.fad, first + 1);
+
+    s32 l = 99, r = 99;
+    cdblock_audio_sample(sat, &l, &r);
+    CHECK_EQ(l, 0); CHECK_EQ(r, 0);
+    cdblock_audio_sample(sat, &l, &r);
+    CHECK_EQ(l, 1); CHECK_EQ(r, -1);
+    for (int i = 2; i < 588; i++)
+        cdblock_audio_sample(sat, &l, &r);
+    CHECK_EQ(l, 587); CHECK_EQ(r, -587);
+    cdblock_audio_sample(sat, &l, &r);            /* queue empty: silence */
+    CHECK_EQ(l, 0); CHECK_EQ(r, 0);
+
+    /* the end of the track sends the pickup back once, then the drive pauses */
+    for (int i = 0; i < 6; i++)
+        cdblock_tick(sat, 200000);
+    CHECK_EQ(sat->cd.fad, first);
+    CHECK_EQ(sat->cd.repcnt, 1);
+    CHECK_EQ(sat->cd.status & 0x0F, 0x03);
+    for (int i = 0; i < 8; i++)
+        cdblock_tick(sat, 200000);
+    CHECK_EQ(sat->cd.status & 0x0F, 0x01);
+
+    saturn_destroy(sat);
+    remove(bin);
+    remove(cue);
+}
+
 int main(void)
 {
     test_arith();
@@ -1500,6 +1562,7 @@ int main(void)
     test_dmac();
     test_scu_dsp();
     test_cdblock();
+    test_cd_audio();
 
     printf("%d checks, %d failures\n", checks, fails);
     return fails ? 1 : 0;

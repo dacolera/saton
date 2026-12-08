@@ -4,7 +4,8 @@
  * answered directly. Done: status and periodic reports, table of contents,
  * session and hardware info, play, seek, filters, buffer partitions, sector
  * data transfer, the file system commands and authentication.
- * Not yet: CD audio output, subcode, scan, MPEG card, put / copy / move
+ * Audio tracks play at single speed into the sound chip's external input.
+ * Not yet: subcode, scan, MPEG card, put / copy / move
  * sector, host interrupt, mode 2 file attributes. */
 #include "saturn.h"
 #include "hal.h"
@@ -119,7 +120,25 @@ static void play_sector(saturn_t *sat)
     const disc_track_t *t = track_at(cd, cd->fad);
 
     update_position(cd);
-    if (t && !t->audio) {
+    if (t && t->audio) {
+        /* Audio goes by at single speed, half the rate of these steps, and
+         * straight to the sound chip: 588 sample pairs per sector, low
+         * byte first. When the queue is full the oldest samples are lost. */
+        u8 raw[DISC_SECTOR_SIZE];
+
+        cd->audio_skip = !cd->audio_skip;
+        if (cd->audio_skip)
+            return;
+        disc_read_sector(cd->disc, cd->fad, raw);
+        for (int i = 0; i < 588 * 2; i++) {
+            if (cd->cdda_len == CD_AUDIO_FIFO * 2) {
+                cd->cdda_pos = (cd->cdda_pos + 1) % (CD_AUDIO_FIFO * 2);
+                cd->cdda_len--;
+            }
+            cd->cdda[(cd->cdda_pos + cd->cdda_len++) % (CD_AUDIO_FIFO * 2)] =
+                (s16)(raw[i * 2] | (raw[i * 2 + 1] << 8));
+        }
+    } else if (t) {
         cd_sector_t sec;
         int part = -1;
 
@@ -157,7 +176,13 @@ static void play_sector(saturn_t *sat)
     }
 
     cd->fad++;
-    if (cd->fad >= cd->play_end) {
+    if (cd->fad >= cd->play_end && !cd->file_play &&
+        (cd->max_repeat == 15 || cd->repcnt < cd->max_repeat)) {
+        /* play it again, as many times as the play mode asked for */
+        if (cd->repcnt < 14)
+            cd->repcnt++;
+        cd->fad = cd->play_fad;
+    } else if (cd->fad >= cd->play_end) {
         cd->status = ST_PAUSE;
         cd->hirq |= HIRQ_PEND;
         if (cd->file_play)
@@ -350,6 +375,10 @@ static void execute(saturn_t *sat)
             else                 cd->play_end = disc_leadout_fad(cd->disc);
         } else if (start != 0xFFFFFF) {
             cd->play_end = disc_leadout_fad(cd->disc);
+        }
+        if ((c3 >> 8) != 0xFF) { /* play mode: how many times to repeat */
+            cd->max_repeat = (c3 >> 8) & 15;
+            cd->repcnt = 0;
         }
         cd->file_play = false;
         cd->buffer_full = false;
@@ -713,6 +742,19 @@ void cdblock_write(saturn_t *sat, u32 addr, u32 value, unsigned size)
         cd->hold_report = true; /* give the host time to read the response */
         break;
     }
+}
+
+void cdblock_audio_sample(saturn_t *sat, s32 *left, s32 *right)
+{
+    cdblock_t *cd = &sat->cd;
+
+    *left = *right = 0;
+    if (cd->cdda_len < 2)
+        return;
+    *left = cd->cdda[cd->cdda_pos];
+    *right = cd->cdda[(cd->cdda_pos + 1) % (CD_AUDIO_FIFO * 2)];
+    cd->cdda_pos = (cd->cdda_pos + 2) % (CD_AUDIO_FIFO * 2);
+    cd->cdda_len -= 2;
 }
 
 void cdblock_tick(saturn_t *sat, int cycles)

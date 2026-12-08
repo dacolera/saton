@@ -109,10 +109,16 @@ typedef struct cd_file {
 } cd_file_t;
 
 /* CD block, emulated at the command level (no SH-1 firmware). */
+#define CD_AUDIO_FIFO (588 * 4) /* sample pairs: four sectors */
+
 typedef struct cdblock {
     disc_t *disc;
     u16  hirq, hirq_mask, cr[4];
     u8   status, options, repcnt, ctrladdr, track, index;
+    u8   max_repeat;       /* 0 = play once, 15 = for ever */
+    bool audio_skip;       /* audio plays at single speed: every other step is idle */
+    s16  cdda[CD_AUDIO_FIFO * 2]; /* samples on their way to the sound chip */
+    int  cdda_pos, cdda_len;
     u32  fad, play_fad, play_end;
     bool file_play, buffer_full, host_busy, hold_report;
     u8   cd_conn, last_buffer, auth;
@@ -241,6 +247,8 @@ void cdblock_reset(saturn_t *sat);
 u32  cdblock_read(saturn_t *sat, u32 addr, unsigned size);
 void cdblock_write(saturn_t *sat, u32 addr, u32 value, unsigned size);
 void cdblock_tick(saturn_t *sat, int cycles);
+/* next pair of CD audio samples for the sound chip, silence when there is none */
+void cdblock_audio_sample(saturn_t *sat, s32 *left, s32 *right);
 
 /* vdp1.c */
 void vdp1_reset(saturn_t *sat);

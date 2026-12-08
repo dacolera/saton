@@ -277,6 +277,12 @@ bool disc_read_sector(disc_t *d, u32 fad, u8 *out)
             continue;
         if (d->chd) {
             ok = chd_read_frame(d->chd, s->chd_frame + (fad - t->fad_begin), out);
+            if (t->audio) /* CHD keeps audio samples high byte first; a disc has the low one first */
+                for (int k = 0; k < DISC_SECTOR_SIZE; k += 2) {
+                    u8 hi = out[k];
+                    out[k] = out[k + 1];
+                    out[k + 1] = hi;
+                }
         } else {
             s64 off = s->file_offset + (s64)(fad - s->stored_fad) * s->sector_size;
             ok = hal_file_read(s->f, (u64)off, out, (size_t)s->sector_size);

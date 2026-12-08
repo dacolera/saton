@@ -358,6 +358,16 @@ static void mix_sample(saturn_t *sat)
     for (int n = 0; n < 32; n++)
         if (s->slot[n].on)
             slot_run(sat, n, &left, &right);
+
+    /* The external input is the CD drive's audio. Its two channels go to
+     * the output through the effect send level and pan of slots 16 and 17,
+     * and are there for the DSP to read as well. */
+    cdblock_audio_sample(sat, &s->exts[0], &s->exts[1]);
+    for (int n = 0; n < 2; n++) {
+        u32 out = slot_reg(s, 16 + n, 0x16);
+        if (s->exts[n])
+            output(s, s->exts[n], (out >> 5) & 7, out & 31, &left, &right);
+    }
     if (s->dsp_steps) {
         /* the DSP outputs come back through the effect sends of slots 0 to 15 */
         dsp_run(sat);
