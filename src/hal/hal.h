@@ -6,7 +6,7 @@
  * Everything the emulator needs from the machine it runs on goes through
  * these functions, and each platform (src/platform/NAME) implements them.
  * The core in src/core only uses the memory, string and formatting parts
- * of the C library: no files, no clock, no threads, no terminal.
+ * of the C library: no files, no clock, no threads of its own, no terminal.
  *
  * The first part is used by the core itself; the second part by the front
  * end that owns the main loop. */
@@ -39,6 +39,23 @@ typedef struct hal_date {
 } hal_date_t;
 
 void hal_date_now(hal_date_t *d);
+
+/* Threads, for the work the core can hand to another processor. A
+ * platform without them returns NULL from hal_thread_start and the core
+ * does that work in line. */
+typedef struct hal_thread hal_thread_t;
+
+hal_thread_t *hal_thread_start(void (*fn)(void *arg), void *arg);
+void hal_thread_join(hal_thread_t *t); /* waits for fn to return and frees t */
+void hal_thread_yield(void);           /* lets another thread run */
+
+/* A counting semaphore: wait sleeps until there is a post to take. */
+typedef struct hal_sem hal_sem_t;
+
+hal_sem_t *hal_sem_create(void);
+void hal_sem_post(hal_sem_t *s);
+void hal_sem_wait(hal_sem_t *s);
+void hal_sem_destroy(hal_sem_t *s);
 
 /* ---- used by the front end --------------------------------------------- */
 

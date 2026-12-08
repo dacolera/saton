@@ -74,6 +74,9 @@ CHD contra o CRC gravado no arquivo.
 Com `--window` o emulador abre uma janela, roda a 59,83 quadros por segundo e
 toca o som pelo servidor PulseAudio da sessão (`--volume 0` a `100`; sem servidor
 de som, segue mudo).
+As linhas da imagem são desenhadas em uma thread própria, com resultado
+idêntico ao do desenho em linha; `--no-threads` desliga isso.
+
 Teclas: setas no direcional, Enter no Start, Z X C em A B C, A S D em X Y Z,
 Q W em L R, Esc para sair.
 
@@ -87,7 +90,7 @@ que permite reproduzir um travamento sempre no mesmo quadro.
 ## Estrutura
 
 O núcleo não fala com o sistema operacional. Tudo o que depende de plataforma
-(arquivos, relógio, log, vídeo, controle e som) passa pela HAL, e cada
+(arquivos, relógio, log, threads, vídeo, controle e som) passa pela HAL, e cada
 plataforma tem a sua implementação em `src/platform/NOME`. O `make test`
 confere isso: o núcleo só pode depender da HAL e de funções de memória, texto
 e formatação da libc.

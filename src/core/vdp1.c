@@ -377,6 +377,8 @@ static void erase(saturn_t *sat, int which)
 void vdp1_frame_start(saturn_t *sat)
 {
     vdp1_t *v = &sat->vdp1;
+
+    vdp2_flush(sat); /* the frame buffer on display is about to change */
     bool automatic = !(v->reg[R_FBCR] & 2);
 
     /* VBE: in manual mode, erase during the vertical blanking that just
@@ -443,6 +445,7 @@ static void reg_write(saturn_t *sat, unsigned idx, u16 value)
 
 void vdp1_reg_write(saturn_t *sat, u32 addr, u32 value, unsigned size)
 {
+    vdp2_flush(sat); /* the sprite screen is drawn from these too */
     unsigned idx = (addr & 0x1E) >> 1;
 
     if (size == 4) {

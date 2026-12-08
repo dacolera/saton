@@ -49,7 +49,7 @@ static void flat_write(void *ctx, u32 addr, u32 value, unsigned size)
 
 static void begin(void)
 {
-    sh2_bus_t bus = { NULL, flat_read, flat_write, NULL };
+    sh2_bus_t bus = { .read = flat_read, .write = flat_write };
     memset(ram, 0, sizeof ram);
     be_write(&ram[0], CODE, 4);
     be_write(&ram[4], STACK, 4);
@@ -1143,6 +1143,45 @@ static void test_vdp2_colour_calculation(void)
     saturn_destroy(sat);
 }
 
+/* A frame drawn on the thread is the frame drawn in line, also when the
+ * program changes the picture half way down. */
+static u32 frame_sum(bool threaded, u32 *top, u32 *bottom)
+{
+    saturn_t *sat = idle_machine();
+    u32 sum = 0;
+    if (!sat) { fails++; puts("FAIL: saturn_create"); return 0; }
+
+    sat->vdp2.render = true;
+    if (threaded)
+        CHECK_EQ(vdp2_thread_start(sat), true);
+    saturn_write(sat, 0x05F80000, 0x8000, 2);     /* display on */
+    saturn_write(sat, 0x05F800AE, 0x1000, 2);     /* back screen colour at 0x2000 */
+    saturn_write(sat, 0x05E02000, 0x7C00, 2);     /* blue */
+    while (sat->vdp2.line != 0 || sat->vdp2.vblank)
+        vdp2_tick(sat, 16);
+    while (sat->vdp2.line < 100)
+        vdp2_tick(sat, 16);
+    saturn_write(sat, 0x05E02000, 0x03E0, 2);     /* green from line 100 on */
+    while (!sat->vdp2.vblank)
+        vdp2_tick(sat, 16);
+    *top = sat->vdp2.out[50 * VDP2_MAX_W + 7];
+    *bottom = sat->vdp2.out[150 * VDP2_MAX_W + 7];
+    for (int i = 0; i < sat->vdp2.out_h * VDP2_MAX_W; i++)
+        sum = sum * 31 + sat->vdp2.out[i];
+    saturn_destroy(sat);
+    return sum;
+}
+
+static void test_vdp2_thread(void)
+{
+    u32 t1, b1, t2, b2;
+    u32 plain = frame_sum(false, &t1, &b1), threaded = frame_sum(true, &t2, &b2);
+
+    CHECK_EQ(t1, 0x0000F8); CHECK_EQ(b1, 0x00F800);
+    CHECK_EQ(t2, 0x0000F8); CHECK_EQ(b2, 0x00F800);
+    CHECK_EQ(threaded, plain);
+}
+
 /* FLAC frames built bit by bit. */
 static u8  flac_buf[64];
 static int flac_bits;
@@ -1650,6 +1689,7 @@ int main(void)
     test_vdp1_hires();
     test_vdp2_interlace();
     test_vdp2_colour_calculation();
+    test_vdp2_thread();
     test_flac();
     test_codecs();
     test_dmac();

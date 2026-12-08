@@ -183,8 +183,11 @@ void saturn_write(saturn_t *sat, u32 addr, u32 value, unsigned size)
         unmapped(sat, "write", addr, size);
         return;
     }
-    if (!ro)
-        be_write(p + (addr & mask), value, size);
+    if (ro)
+        return;
+    if (p == sat->vdp2_vram || p == sat->vdp2_cram)
+        vdp2_flush(sat); /* lines not drawn yet must not see this */
+    be_write(p + (addr & mask), value, size);
 }
 
 static u32 bus_read(void *ctx, u32 addr, unsigned size)
@@ -226,8 +229,10 @@ saturn_t *saturn_create(void)
 
 void saturn_destroy(saturn_t *sat)
 {
-    if (sat)
+    if (sat) {
+        vdp2_thread_stop(sat);
         disc_close(sat->cd.disc);
+    }
     free(sat);
 }
 

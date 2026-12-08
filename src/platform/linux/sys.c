@@ -1,10 +1,13 @@
-/* Linux: files, log and clock for the HAL, straight from the C library. */
+/* Linux: files, log, clock and threads for the HAL, straight from the C library. */
 #define _POSIX_C_SOURCE 200809L
 #define _FILE_OFFSET_BITS 64
 
 #include "hal.h"
 
 #include <errno.h>
+#include <pthread.h>
+#include <sched.h>
+#include <semaphore.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -73,6 +76,82 @@ void hal_date_now(hal_date_t *d)
     }
     *d = (hal_date_t){ tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday, tm.tm_wday,
                        tm.tm_hour, tm.tm_min, tm.tm_sec };
+}
+
+struct hal_thread {
+    pthread_t id;
+    void (*fn)(void *);
+    void *arg;
+};
+
+static void *thread_entry(void *p)
+{
+    hal_thread_t *t = p;
+
+    t->fn(t->arg);
+    return NULL;
+}
+
+hal_thread_t *hal_thread_start(void (*fn)(void *arg), void *arg)
+{
+    hal_thread_t *t = calloc(1, sizeof *t);
+
+    if (!t)
+        return NULL;
+    t->fn = fn;
+    t->arg = arg;
+    if (pthread_create(&t->id, NULL, thread_entry, t)) {
+        free(t);
+        return NULL;
+    }
+    return t;
+}
+
+void hal_thread_join(hal_thread_t *t)
+{
+    if (!t)
+        return;
+    pthread_join(t->id, NULL);
+    free(t);
+}
+
+void hal_thread_yield(void)
+{
+    sched_yield();
+}
+
+struct hal_sem {
+    sem_t s;
+};
+
+hal_sem_t *hal_sem_create(void)
+{
+    hal_sem_t *s = calloc(1, sizeof *s);
+
+    if (s && sem_init(&s->s, 0, 0)) {
+        free(s);
+        s = NULL;
+    }
+    return s;
+}
+
+void hal_sem_post(hal_sem_t *s)
+{
+    sem_post(&s->s);
+}
+
+void hal_sem_wait(hal_sem_t *s)
+{
+    while (sem_wait(&s->s) && errno == EINTR)
+        ;
+}
+
+void hal_sem_destroy(hal_sem_t *s)
+{
+    if (!s)
+        return;
+    sem_destroy(&s->s);
+    free(s);
 }
 
 bool hal_platform_init(void)
