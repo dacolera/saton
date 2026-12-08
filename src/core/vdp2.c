@@ -1,6 +1,9 @@
 /* VDP2: registers and video timing. Rendering lives in vdp2_render.c. */
 #include "saturn.h"
+#include "hal.h"
 
+#include <stdatomic.h>
+#include <stdlib.h>
 #include <string.h>
 
 enum { REG_TVMD = 0x00 / 2, REG_TVSTAT = 0x04 / 2, REG_HCNT = 0x08 / 2, REG_VCNT = 0x0A / 2 };
@@ -45,6 +48,7 @@ u32 vdp2_reg_read(saturn_t *sat, u32 addr, unsigned size)
 
 void vdp2_reg_write(saturn_t *sat, u32 addr, u32 value, unsigned size)
 {
+    vdp2_flush(sat);
     vdp2_t *v = &sat->vdp2;
     unsigned idx = (addr & 0x1FE) >> 1;
 
@@ -58,6 +62,102 @@ void vdp2_reg_write(saturn_t *sat, u32 addr, u32 value, unsigned size)
     } else {
         v->reg[idx] = (u16)((v->reg[idx] & 0x00FF) | ((value & 0xFF) << 8));
     }
+}
+
+/* ---- drawing on another thread ---------------------------------------
+ *
+ * A line is drawn from the registers, the video and colour memory and the
+ * sprite frame buffer on display. Handing it to another thread is exact
+ * as long as none of that changes before the line is done, so everything
+ * that writes to any of it calls vdp2_flush first, which waits for the
+ * lines still to be drawn. Programs mostly write during the blanking, when
+ * there is nothing to wait for. */
+
+struct vdp2_worker {
+    saturn_t     *sat;
+    hal_thread_t *thread;
+    hal_sem_t    *wake;         /* one post per line handed over */
+    int           line[1024];   /* ring of line numbers */
+    unsigned      handed;       /* lines handed over so far */
+    atomic_uint   done;         /* lines drawn so far */
+    atomic_bool   quit;
+};
+
+static void worker_main(void *arg)
+{
+    struct vdp2_worker *w = arg;
+
+    for (;;) {
+        hal_sem_wait(w->wake);
+        if (atomic_load(&w->quit))
+            return;
+        unsigned n = atomic_load_explicit(&w->done, memory_order_relaxed);
+        vdp2_render_line(w->sat, w->line[n & 1023]);
+        atomic_store(&w->done, n + 1);
+    }
+}
+
+void vdp2_flush_wait(saturn_t *sat)
+{
+    struct vdp2_worker *w = sat->vdp2.worker;
+
+    /* the lines are short: it is cheaper to stay awake than to sleep */
+    for (unsigned spins = 0; atomic_load(&w->done) != w->handed; spins++)
+        if (spins > 2000)
+            hal_thread_yield();
+    sat->vdp2.queued = 0;
+}
+
+bool vdp2_thread_start(saturn_t *sat)
+{
+    struct vdp2_worker *w = calloc(1, sizeof *w);
+
+    if (sat->vdp2.worker || !w) {
+        free(w);
+        return sat->vdp2.worker != NULL;
+    }
+    w->sat = sat;
+    atomic_init(&w->done, 0);
+    atomic_init(&w->quit, false);
+    w->wake = hal_sem_create();
+    if (w->wake)
+        w->thread = hal_thread_start(worker_main, w);
+    if (!w->thread) {
+        hal_sem_destroy(w->wake);
+        free(w);
+        return false;
+    }
+    sat->vdp2.worker = w;
+    return true;
+}
+
+void vdp2_thread_stop(saturn_t *sat)
+{
+    struct vdp2_worker *w = sat->vdp2.worker;
+
+    if (!w)
+        return;
+    vdp2_flush(sat);
+    atomic_store(&w->quit, true);
+    hal_sem_post(w->wake);
+    hal_thread_join(w->thread);
+    hal_sem_destroy(w->wake);
+    free(w);
+    sat->vdp2.worker = NULL;
+}
+
+static void draw_line(saturn_t *sat, int line)
+{
+    struct vdp2_worker *w = sat->vdp2.worker;
+
+    if (!w) {
+        vdp2_render_line(sat, line);
+        return;
+    }
+    w->line[w->handed & 1023] = line;
+    w->handed++;
+    sat->vdp2.queued++;
+    hal_sem_post(w->wake);
 }
 
 void vdp2_set_clock(saturn_t *sat, bool mode352)
@@ -76,7 +176,7 @@ void vdp2_tick(saturn_t *sat, int cycles)
     if (!v->hblank && v->line_cycles >= hblank_start) {
         v->hblank = true;
         if (v->render && v->line < active_lines(v))
-            vdp2_render_line(sat, v->line);
+            draw_line(sat, v->line);
         scu_raise(sat, SCU_INT_HBLANK_IN);
         scu_slave_irq(sat, 0);
         scu_dma_trigger(sat, SCU_DMA_HBLANK_IN);
@@ -94,6 +194,7 @@ void vdp2_tick(saturn_t *sat, int cycles)
 
         if (v->line == active_lines(v)) {
             v->vblank = true;
+            vdp2_flush(sat);
             if (v->render) {
                 memcpy(v->out, v->fb, sizeof v->out);
                 v->out_w = v->fb_w;
@@ -119,8 +220,12 @@ void vdp2_reset(saturn_t *sat)
 {
     vdp2_t *v = &sat->vdp2;
     bool pal = v->pal, render = v->render;
+    struct vdp2_worker *worker = v->worker;
+
+    vdp2_flush(sat);
     memset(v, 0, sizeof *v);
     v->pal = pal;
     v->render = render;
+    v->worker = worker;
     vdp2_set_clock(sat, false);
 }

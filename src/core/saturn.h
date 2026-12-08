@@ -69,6 +69,8 @@ typedef struct vdp2 {
     u64  frame;
 
     bool render;                       /* draw lines into fb (costs time) */
+    struct vdp2_worker *worker;        /* thread that draws the lines, if any */
+    int  queued;                       /* lines handed to it and not known to be done */
     int  fb_w, fb_h, out_w, out_h;
     u32  fb[VDP2_MAX_W * VDP2_MAX_H];  /* frame being drawn, 0x00RRGGBB */
     u32  out[VDP2_MAX_W * VDP2_MAX_H]; /* last complete frame */
@@ -267,5 +269,16 @@ void vdp2_reg_write(saturn_t *sat, u32 addr, u32 value, unsigned size);
 void vdp2_tick(saturn_t *sat, int cycles);
 void vdp2_set_clock(saturn_t *sat, bool mode352);
 void vdp2_render_line(saturn_t *sat, int line);
+/* Draws the lines on a thread of their own from now on. False, and
+ * nothing changes, when the platform has no threads to give. */
+bool vdp2_thread_start(saturn_t *sat);
+void vdp2_thread_stop(saturn_t *sat);
+/* To be called before anything a line is drawn from changes. */
+void vdp2_flush_wait(saturn_t *sat);
+static inline void vdp2_flush(saturn_t *sat)
+{
+    if (sat->vdp2.queued)
+        vdp2_flush_wait(sat);
+}
 
 #endif

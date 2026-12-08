@@ -36,7 +36,8 @@ static void usage(void)
         "  --region N   SMPC area code: 1 Japan, 4 North America, 12 Europe...\n"
         "  --trace      print every executed instruction\n"
         "  --trace-after N  start tracing only after N instructions\n"
-        "  --verbose    log accesses to unmapped addresses\n",
+        "  --verbose    log accesses to unmapped addresses\n"
+        "  --no-threads draw the picture on the same thread as everything else\n",
         stderr);
 }
 
@@ -149,7 +150,7 @@ int main(int argc, char **argv)
     const char *bios = NULL, *bin = NULL, *ppm = NULL, *disc = NULL, *wav = NULL;
     u64 steps = 1000000, frames = 0, trace_after = 0;
     unsigned region = 0;
-    bool trace = false, verbose = false, use_window = false, fullscreen = false;
+    bool trace = false, verbose = false, threads = true, use_window = false, fullscreen = false;
     int stall_exit = 0;
     bool autoplay = false;
     int volume = 100;
@@ -182,6 +183,7 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "--volume") && i + 1 < argc) volume = atoi(argv[++i]);
         else if (!strcmp(argv[i], "--trace-after") && i + 1 < argc) { trace = true; trace_after = strtoull(argv[++i], NULL, 0); }
         else if (!strcmp(argv[i], "--verbose")) verbose = true;
+        else if (!strcmp(argv[i], "--no-threads")) threads = false;
         else { usage(); return 1; }
     }
     if (!bios && !bin) { usage(); return 1; }
@@ -191,6 +193,8 @@ int main(int argc, char **argv)
     sat->verbose = verbose;
     sat->vdp2.render = ppm != NULL || use_window || autoplay || stall_exit;
     sat->smpc.region = (u8)(region & 0xF);
+    if (sat->vdp2.render && threads)
+        vdp2_thread_start(sat);
 
     if (disc) {
         char err[256] = "";
