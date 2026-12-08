@@ -48,6 +48,7 @@ não o padrão exato de passos.
 ```
 make            # gera build/saton
 make test       # roda a suíte de testes e a conferência do núcleo
+make ARCH=-march=znver2   # mesmo binário, afinado para o Steam Deck
 
 build/saton --bios bios.bin --disc jogo.chd --window
 build/saton --bios bios.bin --disc jogo.chd --frames 2500 --ppm quadro.ppm
@@ -58,6 +59,9 @@ build/saton --disc-info jogo.chd --verify
 build/saton --bin programa.bin@06004000
 build/saton --dasm programa.bin 06004000
 ```
+
+O binário padrão exige um processador x86-64 com AVX2 (de 2013 para cá).
+A variável `ARCH` troca o conjunto de instruções usado na compilação.
 
 A BIOS e os jogos não acompanham o projeto: use a BIOS do seu próprio console
 (imagem de 512 KB) e cópias dos seus próprios discos. O `--ppm` grava o último

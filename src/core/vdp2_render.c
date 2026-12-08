@@ -13,6 +13,7 @@
  * and per dot modes, the line colour screen, the extended (three screen)
  * mode, the gradation and the colour calculation window. */
 #include "saturn.h"
+#include <string.h>
 
 enum {
     R_TVMD = 0x00 / 2, R_RAMCTL = 0x0E / 2, R_BGON = 0x20 / 2, R_CHCTLA = 0x28 / 2,
@@ -49,7 +50,7 @@ static inline u32 rgb555(u32 c)
     return ((c & 0x1F) << 19) | ((c & 0x3E0) << 6) | ((c >> 7) & 0xF8);
 }
 
-static u32 cram_color(saturn_t *sat, u32 idx)
+static inline u32 cram_color(saturn_t *sat, u32 idx)
 {
     switch ((sat->vdp2.reg[R_RAMCTL] >> 12) & 3) {
     case 0:  return rgb555(be_read(&sat->vdp2_cram[(idx & 0x3FF) * 2], 2));
@@ -62,7 +63,7 @@ static u32 cram_color(saturn_t *sat, u32 idx)
 }
 
 /* Reads dot number index from pixel data starting at base. */
-static bool fetch_dot(saturn_t *sat, const layer_t *L, u32 base, u32 index, u32 pal, u32 *rgb)
+static inline bool fetch_dot(saturn_t *sat, const layer_t *L, u32 base, u32 index, u32 pal, u32 *rgb)
 {
     const u8 *vram = sat->vdp2_vram;
     u32 dot;
@@ -97,19 +98,25 @@ static bool fetch_dot(saturn_t *sat, const layer_t *L, u32 base, u32 index, u32 
     }
 }
 
-static bool cell_pixel(saturn_t *sat, const layer_t *L, u32 x, u32 y, u32 *rgb)
+/* Where the dots of one row of eight of a character are, as its pattern
+ * name says. Neighbouring dots of a line share it, so the map is looked up
+ * once for every eight dots and not once per dot. */
+typedef struct {
+    u32 key;           /* row and column of eight in the map, ~0 = nothing kept */
+    u32 base, row;     /* pixel data address and number of the first dot of the row */
+    u32 flip;          /* 7 when the row is read backwards */
+    u32 pal;
+} cell_t;
+
+static void cell_lookup(saturn_t *sat, const layer_t *L, u32 x, u32 y, cell_t *cell)
 {
     const u8 *vram = sat->vdp2_vram;
     const unsigned pxs = 9 + (unsigned)L->plane_xs, pys = 9 + (unsigned)L->plane_ys;
-
-    x &= (2u << pxs) - 1;
-    y &= (2u << pys) - 1;
+    const unsigned cs = (unsigned)L->cell_shift;
     unsigned plane = ((y >> pys) << 1) | (x >> pxs);
     u32 px = x & ((1u << pxs) - 1), py = y & ((1u << pys) - 1);
     u32 page = ((py >> 9) << L->plane_xs) + (px >> 9);
     u32 addr = L->map[plane] + page * L->page_bytes;
-
-    const unsigned cs = (unsigned)L->cell_shift;
     const u32 cells = 512u >> cs;
     u32 cx = (px & 511) >> cs, cy = (py & 511) >> cs;
     u32 ch, pal;
@@ -146,22 +153,37 @@ static bool cell_pixel(saturn_t *sat, const layer_t *L, u32 x, u32 y, u32 *rgb)
 
     static const u32 cell_bytes[5] = { 32, 64, 128, 128, 256 };
     u32 base = ch * 0x20;
-    if (cs == 4) {
+    if (cs == 4) { /* four 8x8 cells side by side and one pair over the other */
         base += (((dy >> 3) << 1) | (dx >> 3)) * cell_bytes[L->depth];
-        dx &= 7;
         dy &= 7;
     }
-    return fetch_dot(sat, L, base, dy * 8 + dx, pal, rgb);
+    cell->base = base;
+    cell->row = dy * 8;
+    cell->flip = xflip ? 7 : 0;
+    cell->pal = pal;
 }
 
-static bool layer_pixel(saturn_t *sat, const layer_t *L, u32 x, u32 y, u32 *rgb)
+static inline bool cell_pixel(saturn_t *sat, const layer_t *L, u32 x, u32 y, cell_t *cell, u32 *rgb)
+{
+    x &= (1024u << L->plane_xs) - 1;
+    y &= (1024u << L->plane_ys) - 1;
+    u32 key = (y << 12) | (x >> 3);
+
+    if (key != cell->key) {
+        cell_lookup(sat, L, x, y, cell);
+        cell->key = key;
+    }
+    return fetch_dot(sat, L, cell->base, cell->row + ((x & 7) ^ cell->flip), cell->pal, rgb);
+}
+
+static inline bool layer_pixel(saturn_t *sat, const layer_t *L, u32 x, u32 y, cell_t *cell, u32 *rgb)
 {
     if (L->bitmap) {
         x &= (1u << L->bm_ws) - 1;
         y &= (1u << L->bm_hs) - 1;
         return fetch_dot(sat, L, L->bm_base, (y << L->bm_ws) + x, L->bm_pal, rgb);
     }
-    return cell_pixel(sat, L, x, y, rgb);
+    return cell_pixel(sat, L, x, y, cell, rgb);
 }
 
 static int sext9(u32 v)
@@ -420,23 +442,11 @@ void vdp2_render_line(saturn_t *sat, int line)
     color_offset(reg, 5, bofs);
     u32 back_raw = rgb555(be_read(&sat->vdp2_vram[bk & VRAM_MASK & ~1u], 2));
     u32 back = apply_offset(back_raw, bofs);
-    for (int x = 0; x < width; x++)
-        out[x] = back;
 
     /* Colour calculation: a screen that has it enabled is mixed with
-     * whatever is right under it at that dot. The screens are painted from
-     * the lowest priority up, so while any of them is enabled raw[] keeps
-     * the colour of the top one so far, before mixing and before the colour
-     * offset, and uratio[] its ratio. The offset goes on the result. */
+     * whatever is right under it at that dot. */
     bool cc_on = (reg[R_CCCTL] & 0x4F) != 0;
     bool cc_add = (reg[R_CCCTL] & 0x100) != 0, cc_second = (reg[R_CCCTL] & 0x200) != 0;
-    u32 raw[VDP2_MAX_W];
-    u8  uratio[VDP2_MAX_W];
-    if (cc_on)
-        for (int x = 0; x < width; x++) {
-            raw[x] = back_raw;
-            uratio[x] = (reg[R_CCRLB] >> 8) & 31;
-        }
 
     layer_t layers[4];
     for (int n = 0; n < 4; n++)
@@ -454,9 +464,49 @@ void vdp2_render_line(saturn_t *sat, int line)
         for (int x = 0; x < width; x++)
             if (hide[x]) sprio[x] = 0;
 
-    /* lowest priority first; on a tie sprites go over NBG0, NBG0 over NBG1... */
-    for (int prio = 1; prio <= 7; prio++) {
-        for (int n = 3; n >= 0; n--) {
+    /* The screens are gone through from the highest priority down (on a
+     * tie sprites are over NBG0, NBG0 over NBG1...), so a dot that is
+     * already settled is never fetched from the screens under it. A dot
+     * is settled by the first screen that shows there, unless that one
+     * asks for colour calculation: then it waits for the next one down,
+     * which it is mixed with. The colour offset is the top screen's and
+     * goes on the result. */
+    enum { OPEN, WAITING, DONE };
+    u8  state[VDP2_MAX_W];
+    u32 top[VDP2_MAX_W];            /* colour of a waiting dot */
+    u8  tratio[VDP2_MAX_W], twho[VDP2_MAX_W];
+    const int *ofs_of[5] = { layers[0].ofs, layers[1].ofs, layers[2].ofs, layers[3].ofs, sofs };
+    bool has_ofs[5];
+    int left = width;               /* dots not settled yet */
+
+    memset(state, OPEN, (size_t)width);
+    for (int n = 0; n < 4; n++)
+        has_ofs[n] = layers[n].ofs[0] || layers[n].ofs[1] || layers[n].ofs[2];
+    has_ofs[4] = s_has_ofs;
+
+/* A screen shows colour c at dot x; cc and ratio are its colour calculation. */
+#define SHOW(x, c, who, cc, ratio) do { \
+    if (state[x] == OPEN) { \
+        if (cc) { \
+            top[x] = (c); tratio[x] = (u8)(ratio); twho[x] = (u8)(who); state[x] = WAITING; \
+        } else { \
+            out[x] = has_ofs[who] ? apply_offset((c), ofs_of[who]) : (c); \
+            state[x] = DONE; left--; \
+        } \
+    } else { \
+        u32 m_ = blend(top[x], (c), cc_second ? (unsigned)(ratio) : tratio[x], cc_add); \
+        out[x] = has_ofs[twho[x]] ? apply_offset(m_, ofs_of[twho[x]]) : m_; \
+        state[x] = DONE; left--; \
+    } \
+} while (0)
+
+    for (int prio = 7; prio >= 1 && left > 0; prio--) {
+        for (int x = 0; x < width; x++) {
+            if (sprio[x] != prio || state[x] == DONE)
+                continue;
+            SHOW(x, srgb[x], 4, cc_on && scc[x], scc[x] & 31);
+        }
+        for (int n = 0; n < 4 && left > 0; n++) {
             const layer_t *L = &layers[n];
             if (!L->on || L->prio != prio)
                 continue;
@@ -464,7 +514,6 @@ void vdp2_render_line(saturn_t *sat, int line)
             u32 xf = L->scx, zmx = L->zmx;
             const u8 *vcs = NULL;
             int vcs_step = 4;
-            bool has_ofs = L->ofs[0] || L->ofs[1] || L->ofs[2];
             /* only the whole screen mode of colour calculation is handled */
             bool lcc = cc_on && ((reg[R_CCCTL] >> n) & 1) && !((reg[R_SFCCMD] >> (n * 2)) & 3);
             unsigned lratio = (reg[R_CCRNA + (n >> 1)] >> ((n & 1) * 8)) & 31;
@@ -491,35 +540,27 @@ void vdp2_render_line(saturn_t *sat, int line)
                     vcs = &sat->vdp2_vram[addr & VRAM_MASK & ~3u];
                 }
             }
+            cell_t cell = { ~0u, 0, 0, 0, 0 };
             for (int x = 0; x < width; x++, xf += zmx) {
                 u32 rgb, y = yf;
-                if (windowed && hide[x])
+                if (state[x] == DONE || (windowed && hide[x]))
                     continue;
                 if (vcs)
                     y += be_read(vcs + (x >> 3) * vcs_step, 4) & 0x07FFFF00;
-                if (!layer_pixel(sat, L, xf >> 16, y >> 16, &rgb))
+                if (!layer_pixel(sat, L, xf >> 16, y >> 16, &cell, &rgb))
                     continue;
-                if (cc_on) {
-                    u32 c = lcc ? blend(rgb, raw[x], cc_second ? uratio[x] : lratio, cc_add) : rgb;
-                    raw[x] = rgb;
-                    uratio[x] = (u8)lratio;
-                    rgb = c;
-                }
-                out[x] = has_ofs ? apply_offset(rgb, L->ofs) : rgb;
+                SHOW(x, rgb, n, lcc, lratio);
             }
-        }
-        for (int x = 0; x < width; x++) {
-            if (sprio[x] != prio)
-                continue;
-            u32 rgb = srgb[x];
-            if (cc_on) {
-                unsigned r = scc[x] & 31;
-                if (scc[x])
-                    rgb = blend(rgb, raw[x], cc_second ? uratio[x] : r, cc_add);
-                raw[x] = srgb[x];
-                uratio[x] = (u8)r;
-            }
-            out[x] = s_has_ofs ? apply_offset(rgb, sofs) : rgb;
         }
     }
+
+    /* what is left shows the back screen, or is mixed with it */
+    unsigned bratio = (reg[R_CCRLB] >> 8) & 31;
+    for (int x = 0; x < width && left > 0; x++) {
+        if (state[x] == OPEN)
+            out[x] = back;
+        else if (state[x] == WAITING)
+            SHOW(x, back_raw, 4, false, bratio);
+    }
+#undef SHOW
 }
