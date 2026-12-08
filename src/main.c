@@ -242,7 +242,11 @@ int main(int argc, char **argv)
     printf("frame %llu, line %d, slave %s, TVMD=%04X, SCU IMS=%04X IST=%04X\n",
            (unsigned long long)sat->vdp2.frame, sat->vdp2.line, sat->slave_on ? "on" : "off",
            sat->vdp2.reg[0], (unsigned)sat->scu.ims, (unsigned)sat->scu.ist);
-    printf("CD block: %llu commands, %llu sectors read, status %02X, FAD %u, HIRQ=%04X\n",
+printf("sound CPU: %s, PC=%06X SR=%04X, %llu instructions, SCIPD=%03X MCIPD=%03X\n",
+           sat->smpc.sndres ? "off" : sat->sound_cpu.stopped ? "stopped" : "running",
+           (unsigned)sat->sound_cpu.pc, sat->sound_cpu.sr,
+           (unsigned long long)sat->sound_cpu.instructions, sat->scsp.scipd, sat->scsp.mcipd);
+        printf("CD block: %llu commands, %llu sectors read, status %02X, FAD %u, HIRQ=%04X\n",
            (unsigned long long)sat->cd.commands, (unsigned long long)sat->cd.sectors_read,
            sat->cd.status, (unsigned)sat->cd.fad, sat->cd.hirq);
     if (verbose) {

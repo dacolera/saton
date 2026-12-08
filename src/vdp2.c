@@ -108,12 +108,6 @@ void vdp2_tick(saturn_t *sat, int cycles)
             v->odd = !v->odd;
             v->frame++;
             vdp1_frame_start(sat);
-            /* Stand-in for the sound CPU, which is not emulated yet: the BIOS
-             * and most games hand commands to the 68000 sound driver through
-             * sound RAM at 0x700 and wait for it to clear the command byte.
-             * Acknowledge them so the main CPU does not wait forever. To be
-             * removed once the 68000 and the SCSP exist. */
-            memset(&sat->sound_ram[0x700], 0, 0x80);
             scu_raise(sat, SCU_INT_VBLANK_OUT);
             scu_dma_trigger(sat, SCU_DMA_VBLANK_OUT);
         }
