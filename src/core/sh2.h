@@ -47,11 +47,44 @@ typedef struct sh2 {
     u32 dvsr, dvdnt, dvcr, vcrdiv, dvdnth, dvdntl; /* DIVU */
     u16 frc, ocra, ocrb, ficr;                     /* FRT */
     u32 frt_acc;
+
+    /* Wait loop detection, see sh2_idle_cycles */
+    struct {
+        u32  pc;               /* top of the loop */
+        u32  regs[22];         /* registers at the top */
+        u32  addr[8], value[8];/* what one turn of the loop read */
+        u8   size[8];
+        int  nreads;
+        u16  op[8];            /* the instructions of that turn */
+        int  nops;
+        u32  step[16];         /* what one turn adds to each register (a turn counter) */
+        bool counting;         /* some step is not zero */
+        int  countdown;        /* register a DT in the loop counts down to its end, or -1 */
+        int  cycles;           /* length of one turn */
+        u64  start;            /* cycle count at the top */
+        bool tracking, dirty;  /* a turn is being watched; it did something a wait loop does not */
+        bool at_top;           /* the CPU sits at the top of a loop known to be waiting */
+    } idle;
 } sh2_t;
 
 void sh2_init(sh2_t *s, const sh2_bus_t *bus, bool is_slave);
 void sh2_reset(sh2_t *s);
 int  sh2_step(sh2_t *s); /* runs one instruction, returns cycles spent */
+
+/* Wait loops. A loop that comes back to its top with every register as it
+ * was, having written nothing and read only plain memory (or the timer
+ * status), will do the same again for as long as what it read stays the
+ * same and no interrupt comes in. A loop that also counts its turns in a
+ * register nothing else in it looks at is taken the same way, and the
+ * count is kept right. sh2_idle_cycles returns the length of
+ * one turn when the CPU is at the top of such a loop right now and nothing
+ * it reads has changed (1 for a CPU halted by SLEEP), and 0 otherwise.
+ * sh2_idle_skip lets that many turns go by without running them. */
+int  sh2_idle_cycles(sh2_t *s);
+void sh2_idle_skip(sh2_t *s, unsigned turns);
+/* how many turns may be skipped at most: a delay loop that counts down
+ * has to run its last turn for real */
+unsigned sh2_idle_limit(const sh2_t *s);
 
 void sh2_set_irl(sh2_t *s, unsigned level, unsigned vector);
 void sh2_nmi(sh2_t *s);

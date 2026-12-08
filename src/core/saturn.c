@@ -259,11 +259,36 @@ void saturn_reset(saturn_t *sat)
 
 int saturn_step(saturn_t *sat)
 {
-    int cyc = sh2_step(&sat->master);
+    /* A CPU that is only waiting does not have to be run: the master's
+     * whole turns of a wait loop that fit before the devices are next due
+     * go by at once, and so do the slave's inside the time it is owed. */
+    int cyc, turn = sh2_idle_cycles(&sat->master);
+    int room = sat->deadline - sat->pending - 1;
+
+    unsigned turns = turn && room >= turn ? (unsigned)(room / turn) : 0;
+
+    if (turns > sh2_idle_limit(&sat->master))
+        turns = sh2_idle_limit(&sat->master);
+    if (turns) {
+        cyc = (int)turns * turn;
+        sh2_idle_skip(&sat->master, turns);
+    } else {
+        cyc = sh2_step(&sat->master);
+    }
     if (sat->slave_on) {
         sat->slave_debt += cyc;
-        while (sat->slave_debt > 0)
-            sat->slave_debt -= sh2_step(&sat->slave);
+        while (sat->slave_debt > 0) {
+            turn = sh2_idle_cycles(&sat->slave);
+            unsigned n = turn ? (unsigned)((sat->slave_debt + turn - 1) / turn) : 0;
+            if (n > sh2_idle_limit(&sat->slave))
+                n = sh2_idle_limit(&sat->slave);
+            if (n) {
+                sh2_idle_skip(&sat->slave, n);
+                sat->slave_debt -= (s64)n * turn;
+            } else {
+                sat->slave_debt -= sh2_step(&sat->slave);
+            }
+        }
     }
     sat->pending += cyc;
     if (sat->pending >= sat->deadline)
