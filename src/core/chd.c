@@ -3,9 +3,9 @@
  * reconstruction. FLAC hunks (cdfl, audio tracks) are not decoded yet and
  * read back as silence. */
 #include "disc.h"
+#include "hal.h"
 #include "codecs.h"
 
-#include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -18,7 +18,7 @@ enum { MAP_TYPE0 = 0, MAP_NONE = 4, MAP_SELF = 5, MAP_PARENT = 6, MAP_RLE_SMALL 
        MAP_PARENT0 = 12, MAP_PARENT1 = 13 };
 
 struct chd {
-    FILE *f;
+    hal_file_t *f;
     u32  comp[4];
     u64  logical, map_offset, meta_offset;
     u32  hunk_bytes, unit_bytes, hunk_count;
@@ -37,9 +37,7 @@ static u64 be64(const u8 *p) { return ((u64)be_read(p, 4) << 32) | be_read(p + 4
 
 static bool read_at(chd_t *c, u64 off, void *buf, size_t len)
 {
-    if (fseek(c->f, (long)off, SEEK_SET) != 0)
-        return false;
-    return fread(buf, 1, len, c->f) == len;
+    return hal_file_read(c->f, off, buf, len);
 }
 
 static u16 crc16(const u8 *p, size_t len)
@@ -443,7 +441,7 @@ void chd_close(chd_t *c)
 {
     if (!c)
         return;
-    if (c->f) fclose(c->f);
+    hal_file_close(c->f);
     free(c->type); free(c->offset); free(c->length); free(c->crc);
     free(c->cache); free(c->cbuf); free(c->tmp);
     free(c);
@@ -456,13 +454,12 @@ chd_t *chd_open(const char *path, char *err, size_t errcap)
 
     if (!c) { snprintf(err, errcap, "out of memory"); return NULL; }
     c->cache_hunk = 0xFFFFFFFFu;
-    c->f = fopen(path, "rb");
+    c->f = hal_file_open(path, err, errcap);
     if (!c->f) {
-        snprintf(err, errcap, "cannot open the file (%s)", strerror(errno));
         chd_close(c);
         return NULL;
     }
-    if (fread(hdr, 1, sizeof hdr, c->f) != sizeof hdr || memcmp(hdr, "MComprHD", 8)) {
+    if (!hal_file_read(c->f, 0, hdr, sizeof hdr) || memcmp(hdr, "MComprHD", 8)) {
         snprintf(err, errcap, "not a CHD file");
         chd_close(c);
         return NULL;

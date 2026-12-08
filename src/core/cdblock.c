@@ -7,8 +7,8 @@
  * Not yet: CD audio output, subcode, scan, MPEG card, put / copy / move
  * sector, host interrupt, mode 2 file attributes. */
 #include "saturn.h"
+#include "hal.h"
 
-#include <stdio.h>
 #include <string.h>
 
 enum { HIRQ_CMOK = 0x0001, HIRQ_DRDY = 0x0002, HIRQ_CSCT = 0x0004, HIRQ_BFUL = 0x0008,
@@ -124,7 +124,7 @@ static void play_sector(saturn_t *sat)
         int part = -1;
 
         if (!disc_read_sector(cd->disc, cd->fad, sec.data) && sat->verbose)
-            fprintf(stderr, "[cd] read error at FAD %u\n", (unsigned)cd->fad);
+            hal_log("[cd] read error at FAD %u", (unsigned)cd->fad);
         sec.fad = cd->fad;
         sec.fn = sec.data[16]; sec.cn = sec.data[17]; sec.sm = sec.data[18]; sec.ci = sec.data[19];
 
@@ -260,7 +260,7 @@ static void execute(saturn_t *sat)
 
     cd->commands++;
     if (sat->verbose && cd->commands <= 400)
-        fprintf(stderr, "[cd] command %02X: %04X %04X %04X %04X (status %02X, FAD %u)\n",
+        hal_log("[cd] command %02X: %04X %04X %04X %04X (status %02X, FAD %u)",
                 cmd, c1, c2, c3, c4, cd->status, (unsigned)cd->fad);
 
     switch (cmd) {
@@ -623,7 +623,7 @@ static void execute(saturn_t *sat)
 
     default:
         if (sat->verbose)
-            fprintf(stderr, "[cd] command %02X is not implemented\n", cmd);
+            hal_log("[cd] command %02X is not implemented", cmd);
         report(cd, cd->status);
         break;
     }

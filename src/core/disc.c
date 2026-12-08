@@ -1,15 +1,15 @@
 /* Disc images: CHD, CUE/BIN and plain ISO behind one sector interface. */
 #include "disc.h"
+#include "hal.h"
 
 #include <ctype.h>
-#include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
 typedef struct {
-    FILE *f;            /* CUE/BIN and ISO */
-    long  file_offset;  /* of the first stored sector */
+    hal_file_t *f;      /* CUE/BIN and ISO */
+    s64   file_offset;  /* of the first stored sector */
     int   sector_size;  /* 2352 or 2048 as stored */
     u32   stored_fad;   /* disc position of the first stored sector */
     u32   chd_frame;    /* CHD */
@@ -17,7 +17,7 @@ typedef struct {
 
 struct disc {
     chd_t *chd;
-    FILE  *files[DISC_MAX_TRACKS];
+    hal_file_t *files[DISC_MAX_TRACKS];
     int    nfiles;
     int    ntracks;
     disc_track_t track[DISC_MAX_TRACKS];
@@ -39,7 +39,7 @@ void disc_close(disc_t *d)
         return;
     chd_close(d->chd);
     for (int i = 0; i < d->nfiles; i++)
-        fclose(d->files[i]);
+        hal_file_close(d->files[i]);
     free(d);
 }
 
@@ -52,14 +52,6 @@ static bool has_ext(const char *path, const char *ext)
         if (tolower((unsigned char)path[n - m + i]) != ext[i])
             return false;
     return true;
-}
-
-static long file_size(FILE *f)
-{
-    fseek(f, 0, SEEK_END);
-    long size = ftell(f);
-    fseek(f, 0, SEEK_SET);
-    return size;
 }
 
 /* ---- CHD ---------------------------------------------------------------- */
@@ -116,13 +108,14 @@ static bool open_chd(disc_t *d, const char *path, char *err, size_t errcap)
 
 static bool open_iso(disc_t *d, const char *path, char *err, size_t errcap)
 {
-    FILE *f = fopen(path, "rb");
-    if (!f) { snprintf(err, errcap, "cannot open the file (%s)", strerror(errno)); return false; }
+    hal_file_t *f = hal_file_open(path, err, errcap);
+    if (!f)
+        return false;
 
-    long size = file_size(f);
+    s64 size = hal_file_size(f);
     u8 head[16] = { 0 };
     static const u8 sync[12] = { 0, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0 };
-    if (fread(head, 1, 16, f) != 16) { /* too small, treated as empty below */ }
+    if (!hal_file_read(f, 0, head, 16)) { /* too small, treated as empty below */ }
     int ss = !memcmp(head, sync, 12) ? 2352 : 2048;
 
     d->files[d->nfiles++] = f;
@@ -135,8 +128,20 @@ static bool open_iso(disc_t *d, const char *path, char *err, size_t errcap)
 
 static bool open_cue(disc_t *d, const char *path, char *err, size_t errcap)
 {
-    FILE *cue = fopen(path, "r");
-    if (!cue) { snprintf(err, errcap, "cannot open the file (%s)", strerror(errno)); return false; }
+    /* the cue sheet is a small text file: read it whole, then go line by line */
+    hal_file_t *cue = hal_file_open(path, err, errcap);
+    if (!cue)
+        return false;
+    s64 cue_size = hal_file_size(cue);
+    char *text = cue_size >= 0 && cue_size < (1 << 20) ? malloc((size_t)cue_size + 1) : NULL;
+    if (!text || !hal_file_read(cue, 0, text, (size_t)cue_size)) {
+        snprintf(err, errcap, "cannot read the cue sheet");
+        free(text);
+        hal_file_close(cue);
+        return false;
+    }
+    text[cue_size] = 0;
+    hal_file_close(cue);
 
     char dir[1024] = "";
     const char *slash = strrchr(path, '/');
@@ -144,14 +149,18 @@ static bool open_cue(disc_t *d, const char *path, char *err, size_t errcap)
         snprintf(dir, sizeof dir, "%.*s", (int)(slash - path + 1), path);
 
     char line[1024];
-    FILE *bin = NULL;
-    long bin_size = 0;
+    const char *next = text;
+    hal_file_t *bin = NULL;
+    s64 bin_size = 0;
     u32 file_fad = 150;      /* disc position of the current file's first sector */
     int cur = -1;            /* track being described */
     int first_in_file = -1;
     bool ok = true;
 
-    while (ok && fgets(line, sizeof line, cue)) {
+    while (ok && *next) {
+        size_t n = strcspn(next, "\n");
+        snprintf(line, sizeof line, "%.*s", (int)(n < sizeof line - 1 ? n : sizeof line - 1), next);
+        next += n + (next[n] == '\n');
         char *p = line;
         while (isspace((unsigned char)*p)) p++;
 
@@ -172,14 +181,15 @@ static bool open_cue(disc_t *d, const char *path, char *err, size_t errcap)
             }
             char full[1600];
             snprintf(full, sizeof full, "%s%s", name[0] == '/' ? "" : dir, name);
-            bin = fopen(full, "rb");
-            if (!bin || d->nfiles >= DISC_MAX_TRACKS) {
-                snprintf(err, errcap, "cannot open %s (%s)", full, strerror(errno));
+            char why[160] = "too many files";
+            bin = d->nfiles < DISC_MAX_TRACKS ? hal_file_open(full, why, sizeof why) : NULL;
+            if (!bin) {
+                snprintf(err, errcap, "%s: %s", full, why);
                 ok = false;
                 break;
             }
             d->files[d->nfiles++] = bin;
-            bin_size = file_size(bin);
+            bin_size = hal_file_size(bin);
             first_in_file = -1;
         } else if (!strncmp(p, "TRACK", 5) && bin) {
             int num = 0;
@@ -210,7 +220,7 @@ static bool open_cue(disc_t *d, const char *path, char *err, size_t errcap)
                 d->track[cur - 1].frames = d->track[cur].fad_begin - d->track[cur - 1].fad_begin;
         }
     }
-    fclose(cue);
+    free(text);
 
     if (ok && bin && cur >= 0) {
         u32 end = file_fad + (u32)(bin_size / d->src[cur].sector_size);
@@ -268,9 +278,8 @@ bool disc_read_sector(disc_t *d, u32 fad, u8 *out)
         if (d->chd) {
             ok = chd_read_frame(d->chd, s->chd_frame + (fad - t->fad_begin), out);
         } else {
-            long off = s->file_offset + (long)(fad - s->stored_fad) * s->sector_size;
-            ok = fseek(s->f, off, SEEK_SET) == 0 &&
-                 fread(out, 1, (size_t)s->sector_size, s->f) == (size_t)s->sector_size;
+            s64 off = s->file_offset + (s64)(fad - s->stored_fad) * s->sector_size;
+            ok = hal_file_read(s->f, (u64)off, out, (size_t)s->sector_size);
         }
         if (ok && s->sector_size == 2048)
             wrap_mode1(out, fad);

@@ -48,7 +48,7 @@ não o padrão exato de passos.
 
 ```
 make            # gera build/saton
-make test       # roda a suíte de testes
+make test       # roda a suíte de testes e a conferência do núcleo
 
 build/saton --bios bios.bin --disc jogo.chd --window
 build/saton --bios bios.bin --disc jogo.chd --frames 2500 --ppm quadro.ppm
@@ -83,29 +83,35 @@ que permite reproduzir um travamento sempre no mesmo quadro.
 
 ## Estrutura
 
+O núcleo não fala com o sistema operacional. Tudo o que depende de plataforma
+(arquivos, relógio, log, vídeo, controle e som) passa pela HAL, e cada
+plataforma tem a sua implementação em `src/platform/NOME`. O `make test`
+confere isso: o núcleo só pode depender da HAL e de funções de memória, texto
+e formatação da libc.
+
 ```
-src/types.h      tipos e leitura/escrita big-endian
-src/sh2.c        CPU SH-2 e periféricos internos
-src/sh2_dasm.c   disassembler
-src/saturn.c     mapa de memória e ligação das duas CPUs
-src/smpc.c       SMPC
-src/scu.c        SCU
-src/vdp1.c       VDP1
-src/vdp2.c       registradores e temporização do VDP2
-src/vdp2_render.c  renderização do VDP2
-src/m68k.c       CPU 68000
-src/scsp.c       SCSP e ligação do 68000 à RAM de som
-src/cdblock.c    CD block
-src/disc.c       imagens de disco (CHD, CUE/BIN, ISO)
-src/chd.c        leitor de CHD
-src/inflate.c    descompressor deflate
-src/lzma.c       descompressor LZMA
-src/window.h     interface de janela e teclado
-src/x11.c        janela e teclado pelo protocolo X11
-src/audio.h      interface de saída de som
-src/pulse.c      saída de som pelo protocolo do PulseAudio
-src/main.c       linha de comando
-tests/           testes do núcleo
+src/core/types.h        tipos e leitura/escrita big-endian
+src/core/sh2.c          CPU SH-2 e periféricos internos
+src/core/sh2_dasm.c     disassembler
+src/core/saturn.c       mapa de memória e ligação das duas CPUs
+src/core/smpc.c         SMPC
+src/core/scu.c          SCU
+src/core/vdp1.c         VDP1
+src/core/vdp2.c         registradores e temporização do VDP2
+src/core/vdp2_render.c  renderização do VDP2
+src/core/m68k.c         CPU 68000
+src/core/scsp.c         SCSP e ligação do 68000 à RAM de som
+src/core/cdblock.c      CD block
+src/core/disc.c         imagens de disco (CHD, CUE/BIN, ISO)
+src/core/chd.c          leitor de CHD
+src/core/inflate.c      descompressor deflate
+src/core/lzma.c         descompressor LZMA
+src/hal/hal.h           interface entre o núcleo, o front end e a plataforma
+src/platform/linux/sys.c    arquivos, relógio e log
+src/platform/linux/x11.c    janela e teclado pelo protocolo X11
+src/platform/linux/pulse.c  saída de som pelo protocolo do PulseAudio
+src/main.c              linha de comando
+tests/                  testes do núcleo
 ```
 
 ## Próximos passos

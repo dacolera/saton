@@ -1,8 +1,7 @@
 /* Saton: command line front end (headless for now). */
 #include "saturn.h"
 #include "disc.h"
-#include "window.h"
-#include "audio.h"
+#include "hal.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -143,6 +142,10 @@ static int do_disc_info(const char *path, bool verify)
 
 int main(int argc, char **argv)
 {
+    if (!hal_platform_init()) { /* before anything else: see hal.h */
+        fprintf(stderr, "this platform cannot run the emulator\n");
+        return 1;
+    }
     const char *bios = NULL, *bin = NULL, *ppm = NULL, *disc = NULL, *wav = NULL;
     u64 steps = 1000000, frames = 0, trace_after = 0;
     unsigned region = 0;
@@ -224,10 +227,10 @@ int main(int argc, char **argv)
         }
     }
 
-    window_t *win = NULL;
+    hal_video_t *win = NULL;
     if (use_window) {
         char err[256] = "";
-        win = window_open("Saton", 704, 528, fullscreen, err, sizeof err);
+        win = hal_video_open("Saton", 704, 528, fullscreen, err, sizeof err);
         if (!win) {
             fprintf(stderr, "cannot open a window: %s\n", err);
             return 1;
@@ -239,10 +242,10 @@ int main(int argc, char **argv)
     u32 stall_hash = 0;
     u16 script_pad = 0xFFFF;
 
-    audio_t *audio = NULL;
+    hal_audio_t *audio = NULL;
     if (win && volume > 0) {
         char err[256] = "";
-        audio = audio_open("Saton", volume, err, sizeof err);
+        audio = hal_audio_open("Saton", volume, err, sizeof err);
         if (!audio)
             fprintf(stderr, "no sound: %s\n", err); /* carry on silent */
     }
@@ -286,15 +289,15 @@ int main(int argc, char **argv)
             }
             wav_frames += (u32)sat->scsp.audio_len;
         }
-        audio_write(audio, sat->scsp.audio, sat->scsp.audio_len);
+        hal_audio_write(audio, sat->scsp.audio, sat->scsp.audio_len);
         sat->scsp.audio_len = 0;
         while (script_pos < nscript && script[script_pos].frame <= shown)
             sat->smpc.pad1 = script_pad = script[script_pos++].pad;
         /* the keyboard works together with a scripted pad (active low) */
         u16 keys = 0xFFFF;
         if (win) {
-            window_present(win, sat->vdp2.out, VDP2_MAX_W, sat->vdp2.out_w, sat->vdp2.out_h);
-            if (!window_poll(win, &keys))
+            hal_video_present(win, sat->vdp2.out, VDP2_MAX_W, sat->vdp2.out_w, sat->vdp2.out_h);
+            if (!hal_input_poll(win, &keys))
                 break;
         }
         sat->smpc.pad1 = (u16)(keys & script_pad);
@@ -321,12 +324,12 @@ int main(int argc, char **argv)
             }
         }
         if (win)
-            window_wait_frame(win, 16715200L); /* 263 lines at 15734.26 Hz: 59.83 frames per second */
+            hal_video_wait_frame(win, 16715200L); /* 263 lines at 15734.26 Hz: 59.83 frames per second */
     }
-    window_close(win);
+    hal_video_close(win);
     if (audio)
-        printf("sound output: %u underruns\n", audio_underruns(audio));
-    audio_close(audio);
+        printf("sound output: %u underruns\n", hal_audio_underruns(audio));
+    hal_audio_close(audio);
     if (wav_file) {
         wav_header(wav_file, wav_frames);
         fclose(wav_file);

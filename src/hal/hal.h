@@ -1,0 +1,78 @@
+#ifndef SATON_HAL_H
+#define SATON_HAL_H
+
+/* Hardware abstraction layer.
+ *
+ * Everything the emulator needs from the machine it runs on goes through
+ * these functions, and each platform (src/platform/NAME) implements them.
+ * The core in src/core only uses the memory, string and formatting parts
+ * of the C library: no files, no clock, no threads, no terminal.
+ *
+ * The first part is used by the core itself; the second part by the front
+ * end that owns the main loop. */
+
+#include <stdarg.h>
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+/* ---- used by the core -------------------------------------------------- */
+
+/* Files, read only, addressed by offset so that no position is shared. */
+typedef struct hal_file hal_file_t;
+
+/* On failure returns NULL and writes the reason to err. */
+hal_file_t *hal_file_open(const char *path, char *err, size_t errcap);
+int64_t hal_file_size(hal_file_t *f);
+/* Reads exactly len bytes at offset; false when that is not possible. */
+bool hal_file_read(hal_file_t *f, uint64_t offset, void *buf, size_t len);
+void hal_file_close(hal_file_t *f);
+
+/* Diagnostics for whoever is running the emulator; one line per call. */
+void hal_log(const char *fmt, ...);
+
+/* Local date and time, for the battery backed clock of the console. */
+typedef struct hal_date {
+    int year, month, day;      /* month 1-12, day 1-31 */
+    int weekday;               /* 0 = Sunday */
+    int hour, minute, second;
+} hal_date_t;
+
+void hal_date_now(hal_date_t *d);
+
+/* ---- used by the front end --------------------------------------------- */
+
+/* Called first thing in main, before any thread exists and before any
+ * other HAL function: a platform that has to change its privileges or
+ * prepare its directories does it here. Returns false when it cannot run. */
+bool hal_platform_init(void);
+void hal_platform_exit(void);
+
+/* A screen to show frames on, with the events that come with it.
+ *
+ * Keys on a keyboard: arrows = d-pad, Enter = Start, Z X C = A B C,
+ * A S D = X Y Z, Q W = L R, Esc = quit. */
+typedef struct hal_video hal_video_t;
+
+hal_video_t *hal_video_open(const char *title, int width, int height, bool fullscreen,
+                            char *err, size_t errcap);
+void hal_video_close(hal_video_t *v);
+/* Shows a frame of 0x00RRGGBB pixels, scaled to the screen in 4:3. */
+void hal_video_present(hal_video_t *v, const uint32_t *fb, int stride, int width, int height);
+/* Sleeps until the next frame is due. */
+void hal_video_wait_frame(hal_video_t *v, long frame_ns);
+
+/* Handles pending events. Fills in the state of pad 1 (Saturn layout,
+ * active low) and returns false once the user asked to quit. */
+bool hal_input_poll(hal_video_t *v, uint16_t *pad);
+
+/* Sound output: 44.1 kHz, 16 bit, stereo; a platform with another rate
+ * converts on its side. volume: 0 to 100. */
+typedef struct hal_audio hal_audio_t;
+
+hal_audio_t *hal_audio_open(const char *name, int volume, char *err, size_t errcap);
+void hal_audio_write(hal_audio_t *a, const int16_t *samples, int frames);
+unsigned hal_audio_underruns(const hal_audio_t *a); /* times the device ran out of data */
+void hal_audio_close(hal_audio_t *a);
+
+#endif

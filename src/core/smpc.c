@@ -1,8 +1,8 @@
 /* SMPC: system manager and peripheral control (power, clock, RTC, pads). */
 #include "saturn.h"
+#include "hal.h"
 
 #include <string.h>
-#include <time.h>
 
 enum {
     CMD_MSHON = 0x00, CMD_SSHON = 0x02, CMD_SSHOFF = 0x03, CMD_SNDON = 0x06,
@@ -24,19 +24,18 @@ static u8 bcd(int v)
 static void intback_status(saturn_t *sat)
 {
     smpc_t *s = &sat->smpc;
-    time_t now = time(NULL);
-    struct tm *tm = localtime(&now);
-    int year = tm ? tm->tm_year + 1900 : 1995;
+    hal_date_t now;
+    hal_date_now(&now);
 
     memset(s->oreg, 0, sizeof s->oreg);
     s->oreg[0] = (u8)(0x80 | (s->resd ? 0x40 : 0)); /* clock is set */
-    s->oreg[1] = bcd(year / 100);
-    s->oreg[2] = bcd(year % 100);
-    s->oreg[3] = tm ? (u8)((tm->tm_wday << 4) | (tm->tm_mon + 1)) : 0x11;
-    s->oreg[4] = bcd(tm ? tm->tm_mday : 1);
-    s->oreg[5] = bcd(tm ? tm->tm_hour : 0);
-    s->oreg[6] = bcd(tm ? tm->tm_min : 0);
-    s->oreg[7] = bcd(tm ? tm->tm_sec : 0);
+    s->oreg[1] = bcd(now.year / 100);
+    s->oreg[2] = bcd(now.year % 100);
+    s->oreg[3] = (u8)((now.weekday << 4) | now.month);
+    s->oreg[4] = bcd(now.day);
+    s->oreg[5] = bcd(now.hour);
+    s->oreg[6] = bcd(now.minute);
+    s->oreg[7] = bcd(now.second);
     s->oreg[8] = 0; /* cartridge code */
     s->oreg[9] = s->region;
     s->oreg[10] = (u8)(0x34 | (s->dotsel ? 0x40 : 0) | (s->mshnmi ? 0x08 : 0) |
