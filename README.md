@@ -11,8 +11,8 @@ Regra do projeto: nenhuma dependência de terceiros. Só o compilador C, a libc 
 A BIOS original inicializa, autentica o disco e entrega o controle ao jogo. Os
 primeiros jogos comerciais já executam seu próprio código e desenham na tela
 (texto de abertura do Panzer Dragoon, tela de memória do Burning Rangers) e
-respondem ao controle em uma janela própria, e o som do SCSP já sai em gravação,
-mas nenhum é jogável ainda: falta som ao vivo e boa parte do vídeo.
+respondem ao controle em uma janela própria, com o som do SCSP ao vivo, mas
+nenhum é jogável ainda: falta boa parte do vídeo e o áudio de CD.
 
 | Componente | Situação |
 |---|---|
@@ -29,7 +29,8 @@ mas nenhum é jogável ainda: falta som ao vivo e boa parte do vídeo.
 | 68000 (CPU de som) | Conjunto de instruções completo, exceções, interrupções autovetoradas, STOP |
 | SCSP | Registradores, três timers, os dois controladores de interrupção (68000 e CPU principal) e os 32 slots PCM (afinação, laços, envelope, nível, pan) e o DSP de efeitos, mixados e gravados com `--wav`. A vinheta de abertura da BIOS já sai na gravação |
 | Janela e teclado | Linux, protocolo X11 falado direto pelo socket (sem Xlib), um controle digital no teclado |
-| Cartucho, áudio | Ainda não |
+| Saída de som | Linux, protocolo nativo do PulseAudio falado direto pelo socket (sem libpulse), junto com a janela |
+| Cartucho, áudio de CD | Ainda não |
 
 Simplificações conhecidas: contagem de ciclos aproximada, sem emulação de cache,
 sem exceção de erro de endereço, WDT/SCI internos ausentes, DMA indireto da SCU
@@ -69,7 +70,9 @@ janela (bits ativos em zero, na ordem do Saturn: Direita, Esquerda, Baixo, Cima,
 Start, A, C, B, R, X, Y, Z, L). O `--disc-info --verify` confere cada bloco de um
 CHD contra o CRC gravado no arquivo.
 
-Com `--window` o emulador abre uma janela e roda a 59,94 quadros por segundo.
+Com `--window` o emulador abre uma janela, roda a 59,83 quadros por segundo e
+toca o som pelo servidor PulseAudio da sessão (`--volume 0` a `100`; sem servidor
+de som, segue mudo).
 Teclas: setas no direcional, Enter no Start, Z X C em A B C, A S D em X Y Z,
 Q W em L R, Esc para sair.
 
@@ -94,16 +97,17 @@ src/inflate.c    descompressor deflate
 src/lzma.c       descompressor LZMA
 src/window.h     interface de janela e teclado
 src/x11.c        janela e teclado pelo protocolo X11
+src/audio.h      interface de saída de som
+src/pulse.c      saída de som pelo protocolo do PulseAudio
 src/main.c       linha de comando
 tests/           testes do núcleo
 ```
 
 ## Próximos passos
 
-1. Saída de áudio ao vivo.
-2. Restante do VDP2 (rotação, janelas, color calculation, entrelaçado) e do VDP1 (framebuffer de 8 bits).
-3. Decodificador FLAC para as faixas de áudio dos CHD e áudio de CD.
-4. Backup RAM persistente em arquivo.
+1. Restante do VDP2 (rotação, janelas, color calculation, entrelaçado) e do VDP1 (framebuffer de 8 bits).
+2. Decodificador FLAC para as faixas de áudio dos CHD e áudio de CD.
+3. Backup RAM persistente em arquivo.
 
 ## Licença e créditos
 

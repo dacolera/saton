@@ -2,6 +2,7 @@
 #include "saturn.h"
 #include "disc.h"
 #include "window.h"
+#include "audio.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -24,6 +25,7 @@ static void usage(void)
         "  --frames N   run until video frame N instead of counting instructions\n"
         "  --window     open a window and play (Esc quits)\n"
         "               arrows, Enter = Start, Z X C = A B C, A S D = X Y Z, Q W = L R\n"
+        "  --volume N   sound volume with --window, 0 to 100 (default 100, 0 = no sound)\n"
         "  --pad F:HEX  from video frame F on, pad 1 reads HEX (active low, FFFF = idle);\n"
         "               may be given several times, in frame order\n"
         "  --ppm FILE   save the last complete frame as a PPM image\n"
@@ -141,6 +143,7 @@ int main(int argc, char **argv)
     u64 steps = 1000000, frames = 0, trace_after = 0;
     unsigned region = 0;
     bool trace = false, verbose = false, use_window = false;
+    int volume = 100;
     struct { u64 frame; u16 pad; } script[64];
     int nscript = 0, script_pos = 0;
 
@@ -164,6 +167,7 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "--region") && i + 1 < argc) region = (unsigned)strtoul(argv[++i], NULL, 0);
         else if (!strcmp(argv[i], "--trace"))   trace = true;
         else if (!strcmp(argv[i], "--window"))  use_window = true;
+        else if (!strcmp(argv[i], "--volume") && i + 1 < argc) volume = atoi(argv[++i]);
         else if (!strcmp(argv[i], "--trace-after") && i + 1 < argc) { trace = true; trace_after = strtoull(argv[++i], NULL, 0); }
         else if (!strcmp(argv[i], "--verbose")) verbose = true;
         else { usage(); return 1; }
@@ -224,6 +228,14 @@ int main(int argc, char **argv)
     }
     u64 shown = 0;
 
+    audio_t *audio = NULL;
+    if (win && volume > 0) {
+        char err[256] = "";
+        audio = audio_open("Saton", volume, err, sizeof err);
+        if (!audio)
+            fprintf(stderr, "no sound: %s\n", err); /* carry on silent */
+    }
+
     FILE *wav_file = NULL;
     u32 wav_frames = 0;
     s64 wav_peak = 0;
@@ -263,6 +275,7 @@ int main(int argc, char **argv)
             }
             wav_frames += (u32)sat->scsp.audio_len;
         }
+        audio_write(audio, sat->scsp.audio, sat->scsp.audio_len);
         sat->scsp.audio_len = 0;
         while (script_pos < nscript && script[script_pos].frame <= shown)
             sat->smpc.pad1 = script[script_pos++].pad;
@@ -273,10 +286,13 @@ int main(int argc, char **argv)
                 break;
             if (!nscript)
                 sat->smpc.pad1 = keys;
-            window_wait_frame(win, 16683350L); /* 59.94 Hz */
+            window_wait_frame(win, 16715200L); /* 263 lines at 15734.26 Hz: 59.83 frames per second */
         }
     }
     window_close(win);
+    if (audio)
+        printf("sound output: %u underruns\n", audio_underruns(audio));
+    audio_close(audio);
     if (wav_file) {
         wav_header(wav_file, wav_frames);
         fclose(wav_file);

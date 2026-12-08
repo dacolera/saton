@@ -475,11 +475,14 @@ void window_wait_frame(window_t *w, long frame_ns)
         w->next_frame.tv_sec++;
     }
     clock_gettime(CLOCK_MONOTONIC, &now);
-    if (now.tv_sec > w->next_frame.tv_sec ||
-        (now.tv_sec == w->next_frame.tv_sec && now.tv_nsec > w->next_frame.tv_nsec)) {
-        w->next_frame = now; /* running late: do not try to catch up */
+    long long late = (long long)(now.tv_sec - w->next_frame.tv_sec) * 1000000000LL +
+                     (now.tv_nsec - w->next_frame.tv_nsec);
+    if (late > 4 * (long long)frame_ns) {
+        w->next_frame = now; /* far behind: give up on catching up */
         return;
     }
+    if (late >= 0)
+        return;              /* a little behind: make it up on the next frames */
     while (clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &w->next_frame, NULL) == EINTR)
         ;
 }
