@@ -25,6 +25,10 @@ static void usage(void)
         "  --frames N   run until video frame N instead of counting instructions\n"
         "  --window     open a window and play (Esc quits)\n"
         "               arrows, Enter = Start, Z X C = A B C, A S D = X Y Z, Q W = L R\n"
+        "  --fullscreen like --window, covering the whole screen\n"
+        "  --stall-exit N  with a window, quit when the picture has not changed for N seconds\n"
+        "  --autoplay   press buttons without anyone at the keyboard: A and C in turns, Start\n"
+        "               now and then during the first 90 seconds and whenever the picture stops\n"
         "  --volume N   sound volume with --window, 0 to 100 (default 100, 0 = no sound)\n"
         "  --pad F:HEX  from video frame F on, pad 1 reads HEX (active low, FFFF = idle);\n"
         "               may be given several times, in frame order\n"
@@ -142,7 +146,9 @@ int main(int argc, char **argv)
     const char *bios = NULL, *bin = NULL, *ppm = NULL, *disc = NULL, *wav = NULL;
     u64 steps = 1000000, frames = 0, trace_after = 0;
     unsigned region = 0;
-    bool trace = false, verbose = false, use_window = false;
+    bool trace = false, verbose = false, use_window = false, fullscreen = false;
+    int stall_exit = 0;
+    bool autoplay = false;
     int volume = 100;
     struct { u64 frame; u16 pad; } script[64];
     int nscript = 0, script_pos = 0;
@@ -167,6 +173,9 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "--region") && i + 1 < argc) region = (unsigned)strtoul(argv[++i], NULL, 0);
         else if (!strcmp(argv[i], "--trace"))   trace = true;
         else if (!strcmp(argv[i], "--window"))  use_window = true;
+        else if (!strcmp(argv[i], "--fullscreen")) use_window = fullscreen = true;
+        else if (!strcmp(argv[i], "--stall-exit") && i + 1 < argc) stall_exit = atoi(argv[++i]);
+        else if (!strcmp(argv[i], "--autoplay")) autoplay = true;
         else if (!strcmp(argv[i], "--volume") && i + 1 < argc) volume = atoi(argv[++i]);
         else if (!strcmp(argv[i], "--trace-after") && i + 1 < argc) { trace = true; trace_after = strtoull(argv[++i], NULL, 0); }
         else if (!strcmp(argv[i], "--verbose")) verbose = true;
@@ -218,7 +227,7 @@ int main(int argc, char **argv)
     window_t *win = NULL;
     if (use_window) {
         char err[256] = "";
-        win = window_open("Saton", 704, 448, err, sizeof err);
+        win = window_open("Saton", 704, 528, fullscreen, err, sizeof err);
         if (!win) {
             fprintf(stderr, "cannot open a window: %s\n", err);
             return 1;
@@ -226,7 +235,9 @@ int main(int argc, char **argv)
         if (!frames && steps == 1000000)
             steps = UINT64_MAX; /* run until the window is closed */
     }
-    u64 shown = 0;
+    u64 shown = 0, stall_since = 0;
+    u32 stall_hash = 0;
+    u16 script_pad = 0xFFFF;
 
     audio_t *audio = NULL;
     if (win && volume > 0) {
@@ -278,14 +289,36 @@ int main(int argc, char **argv)
         audio_write(audio, sat->scsp.audio, sat->scsp.audio_len);
         sat->scsp.audio_len = 0;
         while (script_pos < nscript && script[script_pos].frame <= shown)
-            sat->smpc.pad1 = script[script_pos++].pad;
+            sat->smpc.pad1 = script_pad = script[script_pos++].pad;
         if (win) {
             window_present(win, sat->vdp2.out, VDP2_MAX_W, sat->vdp2.out_w, sat->vdp2.out_h);
             u16 keys;
             if (!window_poll(win, &keys))
                 break;
-            if (!nscript)
-                sat->smpc.pad1 = keys;
+            /* the keyboard works together with a scripted pad (active low) */
+            sat->smpc.pad1 = nscript ? (u16)(keys & script_pad) : keys;
+            if (autoplay) {
+                u64 still = shown - stall_since;
+                u16 pad = 0xFFFF;
+                if (shown % 120 < 8)        pad &= 0xFBFF; /* A */
+                if ((shown + 60) % 120 < 8) pad &= 0xFDFF; /* C */
+                if ((shown < 5400 && shown % 300 >= 150 && shown % 300 < 158) ||
+                    (still >= 480 && still % 480 < 8))
+                    pad &= 0xF7FF;                         /* Start */
+                sat->smpc.pad1 &= pad;
+            }
+            if (stall_exit || autoplay) {
+                u32 h = 2166136261u;
+                for (int y = 0; y < sat->vdp2.out_h; y += 4)
+                    for (int x = 0; x < sat->vdp2.out_w; x += 4)
+                        h = (h ^ sat->vdp2.out[y * VDP2_MAX_W + x]) * 16777619u;
+                if (h != stall_hash) { stall_hash = h; stall_since = shown; }
+                if (stall_exit && shown - stall_since > (u64)stall_exit * 60) {
+                    printf("picture unchanged for %d seconds, stopping at frame %llu\n",
+                           stall_exit, (unsigned long long)shown);
+                    break;
+                }
+            }
             window_wait_frame(win, 16715200L); /* 263 lines at 15734.26 Hz: 59.83 frames per second */
         }
     }

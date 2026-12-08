@@ -9,7 +9,7 @@
  * Q W = L R, Esc = quit. */
 typedef struct window window_t;
 
-window_t *window_open(const char *title, int width, int height, char *err, size_t errcap);
+window_t *window_open(const char *title, int width, int height, bool fullscreen, char *err, size_t errcap);
 void window_close(window_t *w);
 
 /* Handles pending events. Fills in the pad state (Saturn layout, active

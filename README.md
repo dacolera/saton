@@ -75,6 +75,12 @@ de som, segue mudo).
 Teclas: setas no direcional, Enter no Start, Z X C em A B C, A S D em X Y Z,
 Q W em L R, Esc para sair.
 
+`--fullscreen` faz o mesmo ocupando a tela inteira; a imagem mantém a proporção
+4:3. `--autoplay` aperta botões sozinho (A e C alternados, Start de tempos em
+tempos e quando a imagem para), junto com o teclado, e `--stall-exit N` encerra
+quando a imagem fica N segundos sem mudar. Os dois juntos servem para ver até
+onde um jogo chega sem ninguém no controle.
+
 ## Estrutura
 
 ```
