@@ -208,19 +208,55 @@ void sh2_frt_input_capture(sh2_t *s)
  * Memory access
  * ---------------------------------------------------------------------- */
 
+/* A read made while a turn of a candidate wait loop is being watched. */
+static void idle_note(sh2_t *s, u32 addr, unsigned size, u32 value)
+{
+    int n = s->idle.nreads;
+
+    if (n == 8) {
+        s->idle.dirty = true;
+        return;
+    }
+    s->idle.addr[n] = addr;
+    s->idle.size[n] = (u8)size;
+    s->idle.value[n] = value;
+    s->idle.nreads = n + 1;
+}
+
+/* An instruction run while a turn is being watched. */
+static inline void idle_op(sh2_t *s, u16 op)
+{
+    if (s->idle.nops < 8)
+        s->idle.op[s->idle.nops] = op;
+    s->idle.nops++;
+}
+
+#define FTCSR_ADDR 0xFFFFFE11u
+
 u32 sh2_mem_read(sh2_t *s, u32 addr, unsigned size)
 {
     addr &= ~(u32)(size - 1);
     switch (addr >> 29) {
     case 0: case 1: { /* cached and cache-through views of the same bus */
         const u8 *page = s->bus.rpage[(addr >> 19) & 0xFF];
-        if (page)
-            return be_read(page + (addr & 0x7FFFF), size);
+        if (page) {
+            u32 v = be_read(page + (addr & 0x7FFFF), size);
+            if (s->idle.tracking)
+                idle_note(s, addr, size, v);
+            return v;
+        }
+        s->idle.dirty = true; /* a device: reading it may not be repeatable */
         return s->bus.read(s->bus.ctx, addr & 0x07FFFFFF, size);
     }
     case 6:
+        s->idle.dirty = true;
         return be_read(&s->cache_ram[addr & 0xFFF], size);
     case 7:
+        if (addr == FTCSR_ADDR && size == 1 && s->idle.tracking) {
+            idle_note(s, addr, 1, s->io[IO_FTCSR]);
+            return s->io[IO_FTCSR];
+        }
+        s->idle.dirty = true;
         if (addr >= 0xFFFFFE00u)
             return onchip_read(s, addr & 0x1FF, size);
         return 0;
@@ -232,6 +268,7 @@ u32 sh2_mem_read(sh2_t *s, u32 addr, unsigned size)
 void sh2_mem_write(sh2_t *s, u32 addr, u32 value, unsigned size)
 {
     addr &= ~(u32)(size - 1);
+    s->idle.dirty = true;
     switch (addr >> 29) {
     case 0: case 1: {
         u8 *page = s->bus.wpage[(addr >> 19) & 0xFF];
@@ -251,6 +288,16 @@ void sh2_mem_write(sh2_t *s, u32 addr, u32 value, unsigned size)
     default:
         break;
     }
+}
+
+/* Instruction fetch: the same read, kept out of the wait loop bookkeeping. */
+static inline u32 fetch16(sh2_t *s, u32 pc)
+{
+    const u8 *page = pc < 0x40000000u ? s->bus.rpage[(pc >> 19) & 0xFF] : NULL;
+
+    if (page)
+        return be_read(page + (pc & 0x7FFFE), 2);
+    return sh2_mem_read(s, pc, 2);
 }
 
 #define mr8(a)      sh2_mem_read(s, (a), 1)
@@ -282,17 +329,10 @@ void sh2_nmi(sh2_t *s)
     s->nmi_pending = true;
 }
 
-/* Returns the cycles spent entering an interrupt, or 0 if none was taken. */
-static int check_interrupts(sh2_t *s)
+/* The strongest interrupt request there is right now, external or from
+ * the on-chip modules. True when the CPU would accept it. */
+static bool interrupt_request(const sh2_t *s, unsigned *plevel, unsigned *pvector, bool *pexternal)
 {
-    if (s->nmi_pending) {
-        s->nmi_pending = false;
-        exception(s, 11, s->pc);
-        s->sr |= 0xF0;
-        s->sleeping = false;
-        return 13;
-    }
-
     unsigned level = s->irl_level, vector = s->irl_vector;
     bool external = level > 0;
     unsigned lv;
@@ -322,7 +362,26 @@ static int check_interrupts(sh2_t *s)
         else                   vector = s->io[IO_VCRD] & 0x7F;     /* OVI */
     }
 
-    if (level <= ((s->sr >> 4) & 0xF))
+    *plevel = level;
+    *pvector = vector;
+    *pexternal = external;
+    return level > ((s->sr >> 4) & 0xF);
+}
+
+/* Returns the cycles spent entering an interrupt, or 0 if none was taken. */
+static int check_interrupts(sh2_t *s)
+{
+    unsigned level, vector;
+    bool external;
+
+    if (s->nmi_pending) {
+        s->nmi_pending = false;
+        exception(s, 11, s->pc);
+        s->sr |= 0xF0;
+        s->sleeping = false;
+        return 13;
+    }
+    if (!interrupt_request(s, &level, &vector, &external))
         return 0;
 
     exception(s, vector, s->pc);
@@ -360,9 +419,11 @@ static bool is_branch_op(u16 op)
  * The target is computed by the caller before the slot executes. */
 static int delay_branch(sh2_t *s, u32 target)
 {
-    u16 op = (u16)mr16(s->pc);
+    u16 op = (u16)fetch16(s, s->pc);
     int cyc = 0;
 
+    if (s->idle.tracking)
+        idle_op(s, op);
     if (!is_branch_op(op)) {
         s->pc += 2;
         cyc = exec(s, op);
@@ -759,15 +820,167 @@ void sh2_reset(sh2_t *s)
     s->r[15] = mr32(4);
 }
 
+/* Which general registers an instruction reads and writes, for the few
+ * instructions a wait loop is made of. False for anything else. */
+static bool idle_op_regs(u16 op, u32 *reads, u32 *writes)
+{
+    u32 n = 1u << ((op >> 8) & 15), m = 1u << ((op >> 4) & 15);
+
+    *reads = *writes = 0;
+    switch (op >> 12) {
+    case 0x0: return op == 0x0009;                               /* NOP */
+    case 0x2: if ((op & 15) != 8) return false;                  /* TST Rm,Rn */
+              *reads = m | n; return true;
+    case 0x3: switch (op & 15) {                                 /* CMP/xx Rm,Rn */
+              case 0: case 2: case 3: case 6: case 7: *reads = m | n; return true;
+              default: return false;
+              }
+    case 0x4: if ((op & 0xFF) == 0x10) { *reads = *writes = n; return true; }  /* DT */
+              if ((op & 0xFF) != 0x11 && (op & 0xFF) != 0x15) return false;   /* CMP/PZ, CMP/PL */
+              *reads = n; return true;
+    case 0x5: *reads = m; *writes = n; return true;              /* MOV.L @(disp,Rm),Rn */
+    case 0x6: switch (op & 15) {                                 /* MOV @Rm,Rn, MOV, EXTU, EXTS */
+              case 0: case 1: case 2: case 3: case 12: case 13: case 14: case 15:
+                  *reads = m; *writes = n; return true;
+              default: return false;
+              }
+    case 0x7: *reads = *writes = n; return true;                 /* ADD #imm,Rn */
+    case 0x8: switch ((op >> 8) & 15) {
+              case 4: case 5: *reads = m; *writes = 1; return true;  /* MOV.B/W @(disp,Rm),R0 */
+              case 8: *reads = 1; return true;                       /* CMP/EQ #imm,R0 */
+              case 9: case 11: case 13: case 15: return true;        /* BT, BF, BT/S, BF/S */
+              default: return false;
+              }
+    case 0x9: case 0xD: case 0xE: *writes = n; return true;      /* MOV @(disp,PC),Rn, MOV #imm,Rn */
+    case 0xA: return true;                                       /* BRA */
+    case 0xC: switch ((op >> 8) & 15) {
+              case 4: case 5: case 6: *writes = 1; return true;      /* MOV @(disp,GBR),R0 */
+              case 8: *reads = 1; return true;                       /* TST #imm,R0 */
+              case 9: case 11: *reads = *writes = 1; return true;    /* AND, OR #imm,R0 */
+              default: return false;
+              }
+    default:  return false;
+    }
+}
+
+/* A turn changed some registers. That is still a wait loop when each of
+ * them is only ever touched by ADD #imm on itself: a turn counter that
+ * nothing in the loop looks at. One register may instead be counted down
+ * by DT, as in a delay loop: that one decides when the loop ends, so the
+ * skipping stops short of it. */
+static bool idle_counting(sh2_t *s)
+{
+    u32 changed = 0;
+
+    if (s->idle.nops > 8 || memcmp(&s->idle.regs[16], &s->sr, 6 * sizeof(u32)))
+        return false; /* SR, GBR, VBR, MACH, MACL and PR must be as they were */
+    for (int i = 0; i < 16; i++) {
+        s->idle.step[i] = s->r[i] - s->idle.regs[i];
+        if (s->idle.step[i])
+            changed |= 1u << i;
+    }
+    if (changed & 0x8000)
+        return false; /* not the stack pointer */
+    s->idle.countdown = -1;
+    for (int i = 0; i < s->idle.nops; i++) {
+        u16 op = s->idle.op[i];
+        u32 reads, writes;
+        if (!idle_op_regs(op, &reads, &writes))
+            return false;
+        if ((op & 0xF0FF) == 0x4010) { /* DT: one per loop, one step down per turn */
+            int n = (op >> 8) & 15;
+            if (s->idle.countdown >= 0 || s->idle.step[n] != 0xFFFFFFFFu)
+                return false;
+            s->idle.countdown = n;
+        } else if (((reads | writes) & changed) && (op >> 12) != 7) {
+            return false;
+        }
+    }
+    return true;
+}
+
+/* The CPU has just jumped a short way back: the top of a loop. If the turn
+ * that ended here was being watched, did nothing but read, and left every
+ * register as it found it (or only counted), the loop is waiting.
+ * Otherwise start watching the turn that begins now. */
+static void idle_edge(sh2_t *s)
+{
+    if (s->idle.tracking && !s->idle.dirty && s->idle.pc == s->pc) {
+        bool same = !memcmp(s->idle.regs, s->r, sizeof s->idle.regs);
+        if (same || idle_counting(s)) {
+            s->idle.counting = !same;
+            s->idle.cycles = (int)(s->cycles - s->idle.start);
+            s->idle.at_top = s->idle.cycles > 0;
+            s->idle.tracking = false;
+            return;
+        }
+    }
+    s->idle.nops = 0;
+    s->idle.pc = s->pc;
+    memcpy(s->idle.regs, s->r, sizeof s->idle.regs);
+    s->idle.nreads = 0;
+    s->idle.start = s->cycles;
+    s->idle.dirty = false;
+    s->idle.tracking = true;
+}
+
+int sh2_idle_cycles(sh2_t *s)
+{
+    unsigned level, vector;
+    bool external;
+
+    if (!s->sleeping && !s->idle.at_top)
+        return 0;
+    if (s->nmi_pending || interrupt_request(s, &level, &vector, &external))
+        return 0;
+    if (s->sleeping)
+        return 1;
+    for (int i = 0; i < s->idle.nreads; i++) {
+        u32 addr = s->idle.addr[i], v;
+        if (addr == FTCSR_ADDR)
+            v = s->io[IO_FTCSR];
+        else
+            v = be_read(s->bus.rpage[(addr >> 19) & 0xFF] + (addr & 0x7FFFF), s->idle.size[i]);
+        if (v != s->idle.value[i]) {
+            s->idle.at_top = false;
+            return 0;
+        }
+    }
+    return s->idle.cycles;
+}
+
+unsigned sh2_idle_limit(const sh2_t *s)
+{
+    if (s->sleeping || !s->idle.counting || s->idle.countdown < 0)
+        return 0xFFFFFFFFu;
+    u32 left = s->r[s->idle.countdown];
+    return left > 1 ? left - 1 : 0;
+}
+
+void sh2_idle_skip(sh2_t *s, unsigned turns)
+{
+    unsigned cyc = turns * (unsigned)(s->sleeping ? 1 : s->idle.cycles);
+
+    if (!s->sleeping && s->idle.counting)
+        for (int i = 0; i < 15; i++)
+            s->r[i] += s->idle.step[i] * turns;
+    frt_tick(s, cyc);
+    s->cycles += cyc;
+}
+
 int sh2_step(sh2_t *s)
 {
     int cyc = check_interrupts(s);
+    u32 before = s->pc;
 
+    s->idle.at_top = false;
     if (cyc == 0) {
         if (s->sleeping) {
             cyc = 1;
         } else {
-            u16 op = (u16)mr16(s->pc);
+            u16 op = (u16)fetch16(s, s->pc);
+            if (s->idle.tracking)
+                idle_op(s, op);
             s->pc += 2;
             cyc = exec(s, op);
             if (cyc == 0) { /* general illegal instruction */
@@ -778,5 +991,7 @@ int sh2_step(sh2_t *s)
     }
     frt_tick(s, (unsigned)cyc);
     s->cycles += (u64)cyc;
+    if (s->pc < before && before - s->pc <= 64)
+        idle_edge(s);
     return cyc;
 }

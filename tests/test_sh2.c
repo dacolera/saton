@@ -112,6 +112,98 @@ static void test_arith(void)
     step(1); CHECK_EQ(cpu.r[2], 0xFFFFFFFF); CHECK_EQ(T(), 1);
 }
 
+/* Wait loops: found, skipped, and left alone when they are not. */
+static void begin_direct(void)
+{
+    begin();
+    /* the detection only trusts memory the CPU reaches by itself */
+    cpu.bus.rpage[0] = cpu.bus.wpage[0] = ram;
+    cpu.bus.rpage[1] = cpu.bus.wpage[1] = ram + 0x80000;
+}
+
+static void test_idle_loops(void)
+{
+    /* a loop that polls a byte in memory */
+    begin_direct();
+    emit(0xE220); /* 1000 mov #0x20,r2 */
+    emit(0x4218); /* 1002 shll8 r2 */
+    emit(0x6020); /* 1004 mov.b @r2,r0 */
+    emit(0x2008); /* 1006 tst r0,r0 */
+    emit(0x89FC); /* 1008 bt 0x1004 */
+    halt();
+    step(2);
+    CHECK_EQ(sh2_idle_cycles(&cpu), 0);
+    step(6);                                  /* two turns */
+    int turn = sh2_idle_cycles(&cpu);
+    CHECK_EQ(turn > 0, true);
+    CHECK_EQ(sh2_idle_limit(&cpu), 0xFFFFFFFFu);
+    u64 before = cpu.cycles;
+    sh2_idle_skip(&cpu, 10);
+    CHECK_EQ(cpu.cycles - before, (u64)(10 * turn));
+    CHECK_EQ(cpu.pc, 0x1004);
+    CHECK_EQ(sh2_idle_cycles(&cpu), turn);    /* still waiting */
+    ram[0x2000] = 1;                          /* what it waits for */
+    CHECK_EQ(sh2_idle_cycles(&cpu), 0);
+    run(); CHECK_EQ(cpu.pc, 0x100A);
+
+    /* the same with a turn counter nothing else looks at */
+    begin_direct();
+    emit(0xE220); /* 1000 mov #0x20,r2 */
+    emit(0x4218); /* 1002 shll8 r2 */
+    emit(0x6020); /* 1004 mov.b @r2,r0 */
+    emit(0x7401); /* 1006 add #1,r4 */
+    emit(0x2008); /* 1008 tst r0,r0 */
+    emit(0x89FB); /* 100A bt 0x1004 */
+    halt();
+    step(2 + 8);
+    CHECK_EQ(sh2_idle_cycles(&cpu) > 0, true);
+    CHECK_EQ(cpu.r[4], 2);
+    sh2_idle_skip(&cpu, 5);
+    CHECK_EQ(cpu.r[4], 7);
+
+    /* a counter the loop compares is not a wait loop */
+    begin_direct();
+    emit(0xE164); /* 1000 mov #100,r1 */
+    emit(0x7401); /* 1002 add #1,r4 */
+    emit(0x3410); /* 1004 cmp/eq r1,r4 */
+    emit(0x8BFC); /* 1006 bf 0x1002 */
+    halt();
+    step(1 + 12);
+    CHECK_EQ(sh2_idle_cycles(&cpu), 0);
+    run(); CHECK_EQ(cpu.r[4], 100);
+
+    /* a loop that writes is not one either */
+    begin_direct();
+    emit(0xE220); /* 1000 mov #0x20,r2 */
+    emit(0x4218); /* 1002 shll8 r2 */
+    emit(0x2200); /* 1004 mov.b r0,@r2 */
+    emit(0xAFFD); /* 1006 bra 0x1004 */
+    emit(NOP);
+    step(2 + 12);
+    CHECK_EQ(sh2_idle_cycles(&cpu), 0);
+
+    /* a delay loop: skipped up to its last turn, which runs for real */
+    begin_direct();
+    emit(0xE040); /* 1000 mov #64,r0 */
+    emit(0x4010); /* 1002 dt r0 */
+    emit(0x8BFD); /* 1004 bf 0x1002 */
+    halt();
+    step(1 + 4);
+    CHECK_EQ(sh2_idle_cycles(&cpu) > 0, true);
+    CHECK_EQ(cpu.r[0], 62);
+    CHECK_EQ(sh2_idle_limit(&cpu), 61);
+    sh2_idle_skip(&cpu, 61);
+    CHECK_EQ(cpu.r[0], 1);
+    CHECK_EQ(sh2_idle_limit(&cpu), 0);
+    run(); CHECK_EQ(cpu.r[0], 0); CHECK_EQ(T(), 1); CHECK_EQ(cpu.pc, 0x1006);
+
+    /* a CPU halted by SLEEP waits one cycle at a time */
+    begin_direct();
+    emit(0x001B); /* 1000 sleep */
+    step(2);
+    CHECK_EQ(sh2_idle_cycles(&cpu), 1);
+}
+
 static void test_branches(void)
 {
     /* bra executes its delay slot */
@@ -1539,6 +1631,7 @@ int main(void)
 {
     test_arith();
     test_branches();
+    test_idle_loops();
     test_div1();
     test_mul();
     test_memory();
