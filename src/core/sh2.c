@@ -41,6 +41,7 @@ static void divu_run(sh2_t *s)
     /* Overflow or division by zero. The quotient saturates; the exact
      * contents of DVDNTH after an overflow are not modelled yet. */
     s->dvcr |= 1;
+    s->irq_stale = true;
     bool neg = divisor == 0 ? dividend < 0 : (dividend < 0) != (divisor < 0);
     s->dvdnt = s->dvdntl = neg ? 0x80000000u : 0x7FFFFFFFu;
 }
@@ -93,6 +94,8 @@ static u8 onchip_read8(sh2_t *s, unsigned off)
     }
 }
 
+static void frt_set_clock(sh2_t *s);
+
 static void onchip_write8(sh2_t *s, unsigned off, u8 v)
 {
     bool ocrb = (s->io[IO_TOCR] & 0x10) != 0;
@@ -112,6 +115,8 @@ static void onchip_write8(sh2_t *s, unsigned off, u8 v)
         break;
     default:
         s->io[off] = v;
+        if (off == IO_TCR)
+            frt_set_clock(s);
         break;
     }
 }
@@ -130,6 +135,7 @@ static void dmac_run(sh2_t *s)
 {
     static const u8 unit[4] = { 1, 2, 4, 4 };
 
+    s->irq_stale = true;
     if ((be_read(&s->io[IO_DMAOR], 4) & 7) != 1) /* DME set, no NMIF / AE */
         return;
     for (unsigned ch = 0; ch < 2; ch++) {
@@ -159,6 +165,7 @@ static void dmac_run(sh2_t *s)
 
 static void onchip_write(sh2_t *s, unsigned off, u32 v, unsigned size)
 {
+    s->irq_stale = true; /* priorities, enables, flags: any of them may be in this */
     if (off >= IO_DIVU && off < IO_DIVU_END) {
         unsigned idx = (off >> 2) & 7;
         if (size < 4) { /* partial write: merge into the 32-bit register */
@@ -175,14 +182,20 @@ static void onchip_write(sh2_t *s, unsigned off, u32 v, unsigned size)
         dmac_run(s);
 }
 
-static void frt_tick(sh2_t *s, unsigned cycles)
+/* The counter moves once every 8, 32 or 128 CPU cycles; the fourth choice
+ * is an external clock that is not connected. */
+static void frt_set_clock(sh2_t *s)
 {
     unsigned sel = s->io[IO_TCR] & 3;
-    if (sel == 3)
-        return; /* external clock, not connected */
 
-    unsigned div = 8u << (2 * sel); /* 8, 32, 128 */
-    s->frt_acc += cycles;
+    s->frt_div = sel == 3 ? 0 : 8u << (2 * sel);
+}
+
+static void frt_count(sh2_t *s)
+{
+    unsigned div = s->frt_div;
+    u8 before = s->io[IO_FTCSR];
+
     while (s->frt_acc >= div) {
         s->frt_acc -= div;
         s->frc++;
@@ -196,12 +209,24 @@ static void frt_tick(sh2_t *s, unsigned cycles)
                 s->frc = 0;
         }
     }
+    if (s->io[IO_FTCSR] != before)
+        s->irq_stale = true;
+}
+
+static inline void frt_tick(sh2_t *s, unsigned cycles)
+{
+    if (!s->frt_div)
+        return;
+    s->frt_acc += cycles;
+    if (s->frt_acc >= s->frt_div)
+        frt_count(s);
 }
 
 void sh2_frt_input_capture(sh2_t *s)
 {
     s->ficr = s->frc;
     s->io[IO_FTCSR] |= 0x80; /* ICF */
+    s->irq_stale = true;
 }
 
 /* ------------------------------------------------------------------------
@@ -214,7 +239,7 @@ static void idle_note(sh2_t *s, u32 addr, unsigned size, u32 value)
     int n = s->idle.nreads;
 
     if (n == 8) {
-        s->idle.dirty = true;
+        s->idle.tracking = false;
         return;
     }
     s->idle.addr[n] = addr;
@@ -245,18 +270,18 @@ u32 sh2_mem_read(sh2_t *s, u32 addr, unsigned size)
                 idle_note(s, addr, size, v);
             return v;
         }
-        s->idle.dirty = true; /* a device: reading it may not be repeatable */
+        s->idle.tracking = false; /* a device: reading it may not be repeatable */
         return s->bus.read(s->bus.ctx, addr & 0x07FFFFFF, size);
     }
     case 6:
-        s->idle.dirty = true;
+        s->idle.tracking = false;
         return be_read(&s->cache_ram[addr & 0xFFF], size);
     case 7:
         if (addr == FTCSR_ADDR && size == 1 && s->idle.tracking) {
             idle_note(s, addr, 1, s->io[IO_FTCSR]);
             return s->io[IO_FTCSR];
         }
-        s->idle.dirty = true;
+        s->idle.tracking = false;
         if (addr >= 0xFFFFFE00u)
             return onchip_read(s, addr & 0x1FF, size);
         return 0;
@@ -268,7 +293,7 @@ u32 sh2_mem_read(sh2_t *s, u32 addr, unsigned size)
 void sh2_mem_write(sh2_t *s, u32 addr, u32 value, unsigned size)
 {
     addr &= ~(u32)(size - 1);
-    s->idle.dirty = true;
+    s->idle.tracking = false;
     switch (addr >> 29) {
     case 0: case 1: {
         u8 *page = s->bus.wpage[(addr >> 19) & 0xFF];
@@ -322,6 +347,7 @@ void sh2_set_irl(sh2_t *s, unsigned level, unsigned vector)
 {
     s->irl_level = (u8)(level & 0xF);
     s->irl_vector = (u8)vector;
+    s->irq_stale = true;
 }
 
 void sh2_nmi(sh2_t *s)
@@ -368,11 +394,27 @@ static bool interrupt_request(const sh2_t *s, unsigned *plevel, unsigned *pvecto
     return level > ((s->sr >> 4) & 0xF);
 }
 
-/* Returns the cycles spent entering an interrupt, or 0 if none was taken. */
-static int check_interrupts(sh2_t *s)
+/* The same, from what was worked out last time when nothing changed since. */
+static inline bool interrupt_wanted(sh2_t *s)
 {
-    unsigned level, vector;
-    bool external;
+    if (s->irq_stale) {
+        unsigned level, vector;
+        bool external;
+
+        interrupt_request(s, &level, &vector, &external);
+        s->irq_level = (u8)level;
+        s->irq_vector = (u8)vector;
+        s->irq_external = external;
+        s->irq_stale = false;
+    }
+    return s->irq_level > ((s->sr >> 4) & 0xF);
+}
+
+/* Enters an interrupt and returns the cycles that takes. */
+static int take_interrupt(sh2_t *s)
+{
+    unsigned level = s->irq_level, vector = s->irq_vector;
+    bool external = s->irq_external;
 
     if (s->nmi_pending) {
         s->nmi_pending = false;
@@ -381,8 +423,6 @@ static int check_interrupts(sh2_t *s)
         s->sleeping = false;
         return 13;
     }
-    if (!interrupt_request(s, &level, &vector, &external))
-        return 0;
 
     exception(s, vector, s->pc);
     s->sr = (s->sr & ~0xF0u) | (level << 4);
@@ -390,6 +430,14 @@ static int check_interrupts(sh2_t *s)
     if (external && s->bus.irq_ack)
         s->bus.irq_ack(s->bus.ctx, s, level);
     return 13;
+}
+
+/* Returns the cycles spent entering an interrupt, or 0 if none was taken. */
+static inline int check_interrupts(sh2_t *s)
+{
+    if (s->nmi_pending || interrupt_wanted(s))
+        return take_interrupt(s);
+    return 0;
 }
 
 /* ------------------------------------------------------------------------
@@ -810,11 +858,13 @@ void sh2_reset(sh2_t *s)
     s->irl_level = s->irl_vector = 0;
     s->dvsr = s->dvdnt = s->dvcr = s->vcrdiv = s->dvdnth = s->dvdntl = 0;
     s->frc = 0; s->ficr = 0; s->frt_acc = 0;
+    s->irq_stale = true;
     s->ocra = s->ocrb = 0xFFFF;
     s->io[IO_TIER] = 0x01;
     s->io[IO_TOCR] = 0xE0;
     s->io[IO_BCR1 + 2] = (u8)(0x03 | (s->is_slave ? 0x80 : 0));
     s->io[IO_BCR1 + 3] = 0xF0;
+    frt_set_clock(s);
 
     s->pc = mr32(0);
     s->r[15] = mr32(4);
@@ -905,7 +955,7 @@ static bool idle_counting(sh2_t *s)
  * Otherwise start watching the turn that begins now. */
 static void idle_edge(sh2_t *s)
 {
-    if (s->idle.tracking && !s->idle.dirty && s->idle.pc == s->pc) {
+    if (s->idle.tracking && s->idle.pc == s->pc) {
         bool same = !memcmp(s->idle.regs, s->r, sizeof s->idle.regs);
         if (same || idle_counting(s)) {
             s->idle.counting = !same;
@@ -920,18 +970,14 @@ static void idle_edge(sh2_t *s)
     memcpy(s->idle.regs, s->r, sizeof s->idle.regs);
     s->idle.nreads = 0;
     s->idle.start = s->cycles;
-    s->idle.dirty = false;
     s->idle.tracking = true;
 }
 
-int sh2_idle_cycles(sh2_t *s)
+int sh2_idle_check(sh2_t *s)
 {
-    unsigned level, vector;
-    bool external;
-
     if (!s->sleeping && !s->idle.at_top)
         return 0;
-    if (s->nmi_pending || interrupt_request(s, &level, &vector, &external))
+    if (s->nmi_pending || interrupt_wanted(s))
         return 0;
     if (s->sleeping)
         return 1;
