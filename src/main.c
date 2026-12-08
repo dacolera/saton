@@ -27,6 +27,7 @@ static void usage(void)
         "  --pad F:HEX  from video frame F on, pad 1 reads HEX (active low, FFFF = idle);\n"
         "               may be given several times, in frame order\n"
         "  --ppm FILE   save the last complete frame as a PPM image\n"
+        "  --wav FILE   record the sound output (44.1 kHz, 16 bit, stereo)\n"
         "  --region N   SMPC area code: 1 Japan, 4 North America, 12 Europe...\n"
         "  --trace      print every executed instruction\n"
         "  --trace-after N  start tracing only after N instructions\n"
@@ -74,6 +75,24 @@ static int do_dasm(const char *path, u32 base)
     return 0;
 }
 
+/* WAV header for 16 bit stereo at 44.1 kHz; written again at the end with
+ * the real length. */
+static void wav_header(FILE *f, u32 frames)
+{
+    u8 h[44] = "RIFF....WAVEfmt ";
+    u32 bytes = frames * 4;
+
+    h[4] = (u8)(bytes + 36); h[5] = (u8)((bytes + 36) >> 8); h[6] = (u8)((bytes + 36) >> 16); h[7] = (u8)((bytes + 36) >> 24);
+    h[16] = 16; h[20] = 1; h[22] = 2;
+    h[24] = 0x44; h[25] = 0xAC;               /* 44100 */
+    h[28] = 0x10; h[29] = 0xB1; h[30] = 0x02; /* 176400 bytes per second */
+    h[32] = 4; h[34] = 16;
+    memcpy(h + 36, "data", 4);
+    h[40] = (u8)bytes; h[41] = (u8)(bytes >> 8); h[42] = (u8)(bytes >> 16); h[43] = (u8)(bytes >> 24);
+    fseek(f, 0, SEEK_SET);
+    fwrite(h, 1, sizeof h, f);
+}
+
 static int do_disc_info(const char *path, bool verify)
 {
     char err[256] = "";
@@ -118,7 +137,7 @@ static int do_disc_info(const char *path, bool verify)
 
 int main(int argc, char **argv)
 {
-    const char *bios = NULL, *bin = NULL, *ppm = NULL, *disc = NULL;
+    const char *bios = NULL, *bin = NULL, *ppm = NULL, *disc = NULL, *wav = NULL;
     u64 steps = 1000000, frames = 0, trace_after = 0;
     unsigned region = 0;
     bool trace = false, verbose = false, use_window = false;
@@ -136,6 +155,7 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "--steps") && i + 1 < argc) steps = strtoull(argv[++i], NULL, 0);
         else if (!strcmp(argv[i], "--frames") && i + 1 < argc) frames = strtoull(argv[++i], NULL, 0);
         else if (!strcmp(argv[i], "--ppm") && i + 1 < argc) ppm = argv[++i];
+        else if (!strcmp(argv[i], "--wav") && i + 1 < argc) wav = argv[++i];
         else if (!strcmp(argv[i], "--pad") && i + 1 < argc && nscript < 64) {
             char *sep = NULL;
             script[nscript].frame = strtoull(argv[++i], &sep, 0);
@@ -204,6 +224,18 @@ int main(int argc, char **argv)
     }
     u64 shown = 0;
 
+    FILE *wav_file = NULL;
+    u32 wav_frames = 0;
+    s64 wav_peak = 0;
+    if (wav) {
+        wav_file = fopen(wav, "wb");
+        if (!wav_file) {
+            fprintf(stderr, "cannot write %s\n", wav);
+            return 1;
+        }
+        wav_header(wav_file, 0);
+    }
+
     clock_t t0 = clock();
     u64 cycles = 0;
     u64 executed = 0;
@@ -221,6 +253,17 @@ int main(int argc, char **argv)
         if (sat->vdp2.frame == shown)
             continue;
         shown = sat->vdp2.frame; /* one frame went by */
+        if (wav_file) {
+            for (int k = 0; k < sat->scsp.audio_len * 2; k++) {
+                s16 v = sat->scsp.audio[k];
+                fputc(v & 0xFF, wav_file);
+                fputc((v >> 8) & 0xFF, wav_file);
+                if (v > wav_peak) wav_peak = v;
+                if (-v > wav_peak) wav_peak = -v;
+            }
+            wav_frames += (u32)sat->scsp.audio_len;
+        }
+        sat->scsp.audio_len = 0;
         while (script_pos < nscript && script[script_pos].frame <= shown)
             sat->smpc.pad1 = script[script_pos++].pad;
         if (win) {
@@ -234,6 +277,11 @@ int main(int argc, char **argv)
         }
     }
     window_close(win);
+    if (wav_file) {
+        wav_header(wav_file, wav_frames);
+        fclose(wav_file);
+        printf("saved %s (%.1f s, peak %lld)\n", wav, wav_frames / 44100.0, (long long)wav_peak);
+    }
     double secs = (double)(clock() - t0) / CLOCKS_PER_SEC;
 
     dump_regs(&sat->master, "master");

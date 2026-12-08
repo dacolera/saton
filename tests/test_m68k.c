@@ -238,7 +238,7 @@ static void test_scsp(void)
 {
     static const u16 prog[] = {
         0x31FC, 0x1234, 0x0700,         /* move.w #$1234,$700.w */
-        0x13FC, 0x0020, 0x0010, 0x0427, /* move.b #$20,$100427 (MCIPD) */
+        0x13FC, 0x0020, 0x0010, 0x042D, /* move.b #$20,$10042D (MCIPD) */
         0x60FE                          /* bra.s  * */
     };
     saturn_t *sat = saturn_create();
@@ -248,8 +248,8 @@ static void test_scsp(void)
     /* timer A, two samples from overflowing, wired to level 3 */
     saturn_write(sat, 0x25B00418, 0x00FE, 2);
     saturn_write(sat, 0x25B0041E, 0x0040, 2); /* SCIEB */
-    saturn_write(sat, 0x25B0042A, 0x0040, 2); /* SCILV0 */
-    saturn_write(sat, 0x25B0042C, 0x0040, 2); /* SCILV1 */
+    saturn_write(sat, 0x25B00424, 0x0040, 2); /* SCILV0 */
+    saturn_write(sat, 0x25B00426, 0x0040, 2); /* SCILV1 */
     scsp_tick(sat, 700);
     CHECK_EQ(saturn_read(sat, 0x25B00420, 2) & 0x40, 0);
     CHECK_EQ(sat->sound_cpu.irq, 0);
@@ -269,7 +269,7 @@ static void test_scsp(void)
     saturn_write(sat, 0x25A00004, 0x00000400, 4);
     for (unsigned i = 0; i < sizeof prog / sizeof prog[0]; i++)
         saturn_write(sat, 0x25A00400 + i * 2, prog[i], 2);
-    saturn_write(sat, 0x25B00424, 0x0020, 2); /* MCIEB */
+    saturn_write(sat, 0x25B0042A, 0x0020, 2); /* MCIEB */
     sat->scu.ist = 0;
     scsp_tick(sat, 2000);
     CHECK_EQ(sat->sound_cpu.instructions, 0); /* held in reset until SNDON */
@@ -278,10 +278,88 @@ static void test_scsp(void)
     scsp_tick(sat, 2000);
     CHECK_EQ(saturn_read(sat, 0x25A00700, 2), 0x1234);
     CHECK_EQ(sat->sound_cpu.pc, 0x40E);
-    CHECK_EQ(saturn_read(sat, 0x25B00426, 2) & 0x20, 0x20);
+    CHECK_EQ(saturn_read(sat, 0x25B0042C, 2) & 0x20, 0x20);
     CHECK_EQ((sat->scu.ist >> SCU_INT_SOUND_REQ) & 1, 1);
-    saturn_write(sat, 0x25B00428, 0x0020, 2); /* MCIRE */
-    CHECK_EQ(saturn_read(sat, 0x25B00426, 2) & 0x20, 0);
+    saturn_write(sat, 0x25B0042E, 0x0020, 2); /* MCIRE */
+    CHECK_EQ(saturn_read(sat, 0x25B0042C, 2) & 0x20, 0);
+
+    saturn_destroy(sat);
+}
+
+static void run_samples(saturn_t *sat, int n)
+{
+    sat->scsp.audio_len = 0;
+    while (sat->scsp.audio_len < n)
+        scsp_tick(sat, 100);
+}
+
+static void test_scsp_slots(void)
+{
+    static const int expect[10] = { 0, 1000, 2000, 3000, 4000, 5000, 6000, 7000, 4000, 5000 };
+    saturn_t *sat = saturn_create();
+    if (!sat) { fails++; puts("FAIL: saturn_create"); return; }
+    saturn_reset(sat);
+
+    /* a 16 bit ramp at 0x1000, played at its natural rate, looping 4..8 */
+    for (unsigned i = 0; i < 16; i++)
+        saturn_write(sat, 0x25A01000 + i * 2, i * 1000, 2);
+    saturn_write(sat, 0x25B00400, 0x000F, 2); /* master volume */
+    saturn_write(sat, 0x25B00002, 0x1000, 2); /* start address */
+    saturn_write(sat, 0x25B00004, 4, 2);      /* loop start */
+    saturn_write(sat, 0x25B00006, 8, 2);      /* loop end */
+    saturn_write(sat, 0x25B00008, 0x001F, 2); /* instant attack, no decay */
+    saturn_write(sat, 0x25B0000A, 0x3C1F, 2); /* no rate scaling, fastest release */
+    saturn_write(sat, 0x25B0000C, 0x0000, 2); /* total level */
+    saturn_write(sat, 0x25B00010, 0x0000, 2); /* pitch: one sample per sample */
+    saturn_write(sat, 0x25B00016, 0xE000, 2); /* direct send at full level, centre */
+    saturn_write(sat, 0x25B00000, 0x1820, 2); /* key on, normal loop, 16 bit */
+    CHECK_EQ(sat->scsp.slot[0].on, 1);
+    CHECK_EQ(saturn_read(sat, 0x25B00000, 2), 0x0820); /* KYONEX reads as zero */
+
+    run_samples(sat, 10);
+    for (int i = 0; i < 10; i++) {
+        CHECK_EQ(sat->scsp.audio[i * 2], expect[i]);
+        CHECK_EQ(sat->scsp.audio[i * 2 + 1], expect[i]);
+    }
+
+    /* total level 0x10 is 6 dB down: exactly half */
+    saturn_write(sat, 0x25B0000C, 0x0010, 2);
+    run_samples(sat, 1);
+    CHECK_EQ(sat->scsp.audio[0] >= 2000 && sat->scsp.audio[0] <= 3500, 1);
+    CHECK_EQ(sat->scsp.audio[0] % 500, 0);
+    saturn_write(sat, 0x25B0000C, 0x0000, 2);
+
+    /* panned all the way to one side */
+    saturn_write(sat, 0x25B00016, 0xFF00, 2);
+    run_samples(sat, 1);
+    CHECK_EQ(sat->scsp.audio[0] >= 4000, 1);
+    CHECK_EQ(sat->scsp.audio[1], 0);
+    saturn_write(sat, 0x25B00016, 0xEF00, 2);
+    run_samples(sat, 1);
+    CHECK_EQ(sat->scsp.audio[0], 0);
+    CHECK_EQ(sat->scsp.audio[1] >= 4000, 1);
+
+    /* half speed: every other output sample falls between two inputs */
+    saturn_write(sat, 0x25B00016, 0xE000, 2);
+    saturn_write(sat, 0x25B00010, 0x7800, 2); /* one octave down */
+    run_samples(sat, 4);
+    CHECK_EQ((sat->scsp.audio[0] % 1000 == 500) || (sat->scsp.audio[2] % 1000 == 500), 1);
+
+    /* key off: the release runs out and the slot stops */
+    saturn_write(sat, 0x25B00000, 0x1020, 2);
+    CHECK_EQ(sat->scsp.slot[0].on, 1);
+    CHECK_EQ(sat->scsp.slot[0].eg_state, 3);
+    run_samples(sat, 400);
+    CHECK_EQ(sat->scsp.slot[0].on, 0);
+    CHECK_EQ(sat->scsp.audio[399 * 2], 0);
+
+    /* without a loop the slot ends at the loop end address */
+    saturn_write(sat, 0x25B00010, 0x0000, 2);
+    saturn_write(sat, 0x25B00000, 0x1800, 2);
+    run_samples(sat, 20);
+    CHECK_EQ(sat->scsp.slot[0].on, 0);
+    CHECK_EQ(sat->scsp.audio[7 * 2], 7000);
+    CHECK_EQ(sat->scsp.audio[8 * 2], 0);
 
     saturn_destroy(sat);
 }
@@ -293,6 +371,7 @@ int main(void)
     test_branches();
     test_exceptions();
     test_scsp();
+    test_scsp_slots();
 
     printf("%d checks, %d failures\n", checks, fails);
     return fails ? 1 : 0;

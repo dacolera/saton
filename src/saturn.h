@@ -140,8 +140,22 @@ typedef struct cdblock {
     u64  commands, sectors_read;
 } cdblock_t;
 
-/* SCSP: registers, timers and interrupts. No sound generation yet. */
+#define SCSP_AUDIO_MAX 4096   /* stereo frames kept for the front end */
+
+typedef struct scsp_slot {
+    bool on, reverse;
+    int  eg_state;         /* 0 attack, 1 decay 1, 2 decay 2, 3 release */
+    u32  eg;               /* attenuation, 10.16 fixed point, 0 = loudest */
+    u64  phase;            /* sample position, 18 fractional bits */
+} scsp_slot_t;
+
+/* SCSP: registers, timers, interrupts and the 32 PCM slots. */
 typedef struct scsp {
+    scsp_slot_t slot[32];
+    u32  noise;
+    s16  audio[SCSP_AUDIO_MAX * 2]; /* left, right at 44.1 kHz */
+    int  audio_len;                 /* frames waiting; the front end resets it */
+
     u8   reg[0x1000];
     u16  scipd, mcipd;     /* pending interrupts: sound CPU side, main CPU side */
     u8   timer[3];
