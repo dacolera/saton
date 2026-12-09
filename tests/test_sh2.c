@@ -1882,6 +1882,16 @@ static void test_vdp1_budget(void)
     CHECK_EQ(sat->vdp1.edsr & 2, 2);
     CHECK_EQ(sat->vdp1.copr, 0x20 / 8);
 
+    /* the link counts in 8 byte steps: a jump to link 1 reads the table
+     * at 0x08, not at the top of the list, which would loop for ever */
+    saturn_write(sat, 0x05C00000 + 2 * 0x20, 0x1000, 2);      /* jump... */
+    saturn_write(sat, 0x05C00000 + 2 * 0x20 + 2, 1, 2);       /* ...to 0x08 */
+    saturn_write(sat, 0x05C00000 + 0x08, 0x8000, 2);          /* an end there */
+    saturn_write(sat, 0x05D00004, 1, 2);
+    draw_done(sat);
+    CHECK_EQ(sat->vdp1.edsr & 2, 2);
+    CHECK_EQ(sat->vdp1.list_count, 3);                        /* clip, polygon, jump */
+
     saturn_destroy(sat);
 }
 

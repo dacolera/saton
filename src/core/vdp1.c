@@ -413,7 +413,12 @@ static void draw_run(saturn_t *sat)
             if (v->list_in_call) { next = v->list_ret; v->list_in_call = false; }
             break;
         }
-        v->list_addr = next & VRAM_MASK & ~0x1Fu;
+        /* the link counts in 8 byte steps and is taken as it is: a table
+         * may start in the middle of another one. Rounding it to the 32
+         * bytes of a command turned the end of the list Dracula X sets
+         * up (a jump to 0x08) into a jump to the top, and a list that
+         * never ended. */
+        v->list_addr = next & VRAM_MASK & ~0x7u;
     }
 }
 
