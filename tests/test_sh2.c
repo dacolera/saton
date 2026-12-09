@@ -741,6 +741,23 @@ static void test_smpc(void)
     saturn_t *sat = idle_machine();
     if (!sat) { fails++; puts("FAIL: saturn_create"); return; }
 
+    /* direct mode: TH and TR select the buttons on port 1 */
+    sat->smpc.pad1 = (u16)~(0x8000 | 0x0800 | 0x0080 | 0x0008);
+    saturn_write(sat, 0x0010007D, 1, 1);    /* IOSEL: port 1 direct */
+    saturn_write(sat, 0x00100079, 0x60, 1); /* DDR1: TH and TR out */
+    saturn_write(sat, 0x00100075, 0x20, 1); /* TH 0 TR 1: Right Left Down Up */
+    CHECK_EQ(saturn_read(sat, 0x00100075, 1), 0x37);
+    saturn_write(sat, 0x00100075, 0x40, 1); /* TH 1 TR 0: Start A C B */
+    CHECK_EQ(saturn_read(sat, 0x00100075, 1), 0x57);
+    saturn_write(sat, 0x00100075, 0x00, 1); /* TH 0 TR 0: R X Y Z */
+    CHECK_EQ(saturn_read(sat, 0x00100075, 1), 0x17);
+    saturn_write(sat, 0x00100075, 0x60, 1); /* TH 1 TR 1: L, 1 0 0 */
+    CHECK_EQ(saturn_read(sat, 0x00100075, 1), 0x74);
+    CHECK_EQ(saturn_read(sat, 0x00100077, 1), 0x00); /* port 2 not direct */
+    saturn_write(sat, 0x0010007D, 0, 1);
+    CHECK_EQ(saturn_read(sat, 0x00100075, 1), 0x60); /* back to SMPC control */
+    sat->smpc.pad1 = 0xFFFF;
+
     /* INTBACK asking for the system status */
     saturn_write(sat, 0x00100063, 1, 1);    /* SF */
     saturn_write(sat, 0x00100001, 1, 1);    /* IREG0 */

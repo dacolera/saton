@@ -138,6 +138,32 @@ void smpc_reset(saturn_t *sat)
     s->cdres = true;
 }
 
+/* PDR1 and PDR2 read in direct mode (IOSEL set for the port): the pins
+ * the program drives (DDR set) read back what it wrote, the others come
+ * from the peripheral. A digital pad answers on D3-D0 the four buttons
+ * TH and TR select, active low, with TL high:
+ *   TH 0 TR 1: Right Left Down Up      TH 1 TR 0: Start A C B
+ *   TH 0 TR 0: R X Y Z                 TH 1 TR 1: L and the pad's ID, 100
+ * Port 2 has nothing connected: every input reads high. */
+static u8 port_read(const smpc_t *s, int n)
+{
+    u8 pdr = s->port[n], ddr = s->port[2 + n] & 0x7F;
+    u8 in = 0x7F;
+
+    if (n == 0 && (s->port[4] & 1)) {
+        bool th = (ddr & 0x40) ? (pdr & 0x40) != 0 : true;
+        bool tr = (ddr & 0x20) ? (pdr & 0x20) != 0 : true;
+        unsigned shift = th ? (tr ? 0 : 8) : (tr ? 12 : 4);
+        u8 nib = (u8)((s->pad1 >> shift) & 0x0F);
+        if (th && tr)
+            nib = (u8)((nib & 0x08) | 0x04);          /* L, then 1 0 0 */
+        in = (u8)(0x70 | nib);
+    } else if (!(s->port[4] & (1 << n))) {
+        return pdr;                                    /* not in direct mode */
+    }
+    return (u8)((pdr & ddr) | (in & ~ddr & 0x7F) | (pdr & 0x80));
+}
+
 u8 smpc_read(saturn_t *sat, u32 addr)
 {
     smpc_t *s = &sat->smpc;
@@ -146,7 +172,8 @@ u8 smpc_read(saturn_t *sat, u32 addr)
     if (reg >= 0x21 && reg <= 0x5F) return s->oreg[(reg - 0x21) >> 1];
     if (reg == 0x61) return s->sr;
     if (reg == 0x63) return s->sf;
-    if (reg >= 0x75) return s->port[(reg - 0x75) >> 1];
+    if (reg == 0x75 || reg == 0x77) return port_read(s, (reg - 0x75) >> 1);
+    if (reg >= 0x79) return s->port[(reg - 0x75) >> 1];
     return 0;
 }
 
