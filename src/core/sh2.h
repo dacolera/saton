@@ -51,6 +51,9 @@ typedef struct sh2 {
     u32 frt_acc;
     u64 run_until;             /* cycle count at which sh2_run comes back */
     u64 executed;              /* instructions run so far */
+    u64 interrupts;            /* interrupts taken so far */
+    u64 illegal;               /* illegal instructions met so far, and where the last one was */
+    u32 illegal_pc;
     u32 frt_div;               /* CPU cycles per count, 0 = not counting */
 
     /* Translated code, see sh2_x64.h. NULL = everything is interpreted. */

@@ -222,6 +222,8 @@ static void jit_interp(sh2_t *s, u32 op, u32 pc2)
     s->pc = pc2;
     int cyc = exec(s, (u16)op);
     if (cyc == 0) { /* general illegal instruction */
+        s->illegal++;
+        s->illegal_pc = pc2 - 2;
         exception(s, 4, pc2 - 2);
         cyc = 8;
     }

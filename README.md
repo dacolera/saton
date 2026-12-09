@@ -133,6 +133,40 @@ quando a imagem fica N segundos sem mudar. Os dois juntos servem para ver até
 onde um jogo chega sem ninguém no controle. Funcionam também sem janela, o
 que permite reproduzir um travamento sempre no mesmo quadro.
 
+### Modo de controle
+
+Com `--control DIR` o emulador fica à espera de comandos em `DIR/saton.sock`
+e só avança quando recebe um pedido; outro programa (um script de teste, por
+exemplo) o conduz pelo jogo. `saton --send DIR COMANDO...` manda os comandos
+como um pedido e mostra a resposta:
+
+```
+saton --bios BIOS --disc JOGO.chd --window --control /tmp/sat &
+saton --send /tmp/sat "speed max" "step 600" "press start" "step 120" "shot"
+```
+
+| Comando | Faz |
+|---|---|
+| `step N` | roda N quadros com os botões seguros |
+| `hold BOTÕES` | botões seguros dali em diante (`a+start`, `none`) |
+| `press BOTÕES [N]` | segura por N quadros (6) e solta |
+| `shot [ARQUIVO]` | o último quadro em PNG (`DIR/screen.png`) |
+| `peek ENDEREÇO N` | N bytes da memória, em hexadecimal |
+| `poke ENDEREÇO VALOR [TAMANHO]` | escreve na memória (1, 2 ou 4 bytes) |
+| `speed real` ou `speed max` | ritmo do console ou o mais rápido possível |
+| `status` | nada; a resposta sempre traz o estado |
+| `quit` | encerra o emulador |
+
+A resposta é um objeto JSON com o quadro, os PCs das CPUs, contagens de
+interrupções e de instruções ilegais, o estado do CD, quantos quadros a imagem
+está parada e o que os comandos imprimiram. Um vigia confere cada quadro:
+instrução ilegal em qualquer CPU, a CPU principal executando fora da memória
+ou passando 10 segundos sem atender interrupção interrompem o pedido na hora,
+gravam `DIR/anomaly.png` e voltam com `"anomaly"` preenchido (e `--send`
+sai com código 2). Com janela, o ritmo padrão é o do console, para quem
+estiver assistindo; sem janela, ou com `speed max`, os quadros correm o mais
+rápido possível e o som fica mudo.
+
 ## Estrutura
 
 O núcleo não fala com o sistema operacional. Tudo o que depende de plataforma

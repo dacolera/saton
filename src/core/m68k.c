@@ -223,7 +223,7 @@ static bool ea_is_control(int mode, int reg)
 
 /* ---- instruction groups ----------------------------------------------------- */
 
-#define ILLEGAL() do { exception(c, 4, c->op_pc); return; } while (0)
+#define ILLEGAL() do { c->illegal++; exception(c, 4, c->op_pc); return; } while (0)
 #define PRIVILEGED() do { if (!(c->sr & M68K_S)) { exception(c, 8, c->op_pc); return; } } while (0)
 
 static const int size_tab[4] = { 1, 2, 4, 0 };

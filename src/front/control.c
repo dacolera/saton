@@ -1,0 +1,348 @@
+/* Control mode, see control.h. */
+#include "control.h"
+#include "hal.h"
+#include "png.h"
+
+#include <stdarg.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#define REQ_MAX  (64 * 1024)
+#define OUT_MAX  (1024 * 1024)
+#define NO_IRQ_FRAMES 600
+
+struct control {
+    hal_ctl_t *ch;
+    char dir[512];
+    bool realtime, quit;
+
+    char req[REQ_MAX];
+    char *next;                 /* the next line of the request, NULL = none running */
+    bool running;
+    int  left;                  /* frames the current command still runs */
+    u16  held, pressed;         /* buttons, Saturn bits set = pressed */
+    u64  start_frame;
+
+    char out[OUT_MAX];          /* what the commands printed, as JSON strings */
+    size_t outlen;
+    char anomaly[256];
+
+    /* watchdog */
+    u32  hash;
+    u64  still_since;
+    bool black;
+    u64  irq_count, irq_frame;
+    u64  illegal_seen[3];
+};
+
+static void out_add(control_t *c, const char *fmt, ...)
+{
+    char line[1024];
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(line, sizeof line, fmt, ap);
+    va_end(ap);
+
+    size_t need = strlen(line) * 2 + 8;
+    if (c->outlen + need >= OUT_MAX)
+        return;
+    char *o = c->out + c->outlen;
+    if (c->outlen)
+        *o++ = ',';
+    *o++ = '"';
+    for (const char *s = line; *s; s++) {
+        if (*s == '"' || *s == '\\')
+            *o++ = '\\';
+        *o++ = (*s == '\n' || *s == '\t') ? ' ' : *s;
+    }
+    *o++ = '"';
+    *o = 0;
+    c->outlen = (size_t)(o - c->out);
+}
+
+control_t *control_open(const char *dir, bool realtime, char *err, size_t errcap)
+{
+    control_t *c = calloc(1, sizeof *c);
+    if (!c) {
+        snprintf(err, errcap, "out of memory");
+        return NULL;
+    }
+    snprintf(c->dir, sizeof c->dir, "%s", dir);
+    char path[600];
+    snprintf(path, sizeof path, "%s/saton.sock", dir);
+    c->ch = hal_ctl_open(path, err, errcap);
+    if (!c->ch) {
+        free(c);
+        return NULL;
+    }
+    c->realtime = realtime;
+    return c;
+}
+
+void control_close(control_t *c)
+{
+    if (!c)
+        return;
+    hal_ctl_close(c->ch);
+    free(c);
+}
+
+bool control_paused(const control_t *c) { return !c->running; }
+bool control_realtime(const control_t *c) { return c->realtime; }
+bool control_quit(const control_t *c) { return c->quit; }
+
+u16 control_pad(const control_t *c)
+{
+    return (u16)~(c->held | c->pressed);
+}
+
+/* Button names to Saturn pad bits (set = pressed). */
+static bool parse_buttons(const char *s, u16 *mask)
+{
+    static const struct { const char *name; u16 bit; } names[] = {
+        { "right", 0x8000 }, { "left", 0x4000 }, { "down", 0x2000 }, { "up", 0x1000 },
+        { "start", 0x0800 }, { "a", 0x0400 }, { "c", 0x0200 }, { "b", 0x0100 },
+        { "r", 0x0080 }, { "x", 0x0040 }, { "y", 0x0020 }, { "z", 0x0010 }, { "l", 0x0008 },
+    };
+    *mask = 0;
+    if (!strcmp(s, "none"))
+        return true;
+    while (*s) {
+        size_t n = strcspn(s, "+,");
+        bool found = false;
+        for (size_t i = 0; i < sizeof names / sizeof names[0]; i++)
+            if (strlen(names[i].name) == n && !strncmp(s, names[i].name, n)) {
+                *mask |= names[i].bit;
+                found = true;
+            }
+        if (!found)
+            return false;
+        s += n;
+        if (*s)
+            s++;
+    }
+    return true;
+}
+
+static void file_path(const control_t *c, const char *name, char *out, size_t cap)
+{
+    if (name[0] == '/')
+        snprintf(out, cap, "%s", name);
+    else
+        snprintf(out, cap, "%s/%s", c->dir, name);
+}
+
+static bool shot(control_t *c, saturn_t *sat, const char *name)
+{
+    char path[1024];
+    file_path(c, name, path, sizeof path);
+    const vdp2_t *v = &sat->vdp2;
+    if (v->out_w <= 0 || v->out_h <= 0) {
+        out_add(c, "shot: no complete frame yet");
+        return false;
+    }
+    if (!png_save(path, v->out, VDP2_MAX_W, v->out_w, v->out_h)) {
+        out_add(c, "shot: cannot write %s", path);
+        return false;
+    }
+    out_add(c, "shot %s %dx%d", path, v->out_w, v->out_h);
+    return true;
+}
+
+static void send_reply(control_t *c, saturn_t *sat)
+{
+    static char reply[OUT_MAX + 4096];
+    const sh2_t *m = &sat->master, *s = &sat->slave;
+    char anomaly[300];
+    if (c->anomaly[0])
+        snprintf(anomaly, sizeof anomaly, "\"%s\"", c->anomaly);
+    else
+        snprintf(anomaly, sizeof anomaly, "null");
+    int n = snprintf(reply, sizeof reply,
+        "{\"frame\": %llu, \"ran\": %llu, \"anomaly\": %s,\n"
+        " \"picture\": {\"width\": %d, \"height\": %d, \"still_frames\": %llu, \"black\": %s},\n"
+        " \"master\": {\"pc\": \"%08X\", \"pr\": \"%08X\", \"sr\": \"%03X\", \"interrupts\": %llu, \"illegal\": %llu},\n"
+        " \"slave\": {\"on\": %s, \"pc\": \"%08X\", \"illegal\": %llu},\n"
+        " \"sound_cpu\": {\"state\": \"%s\", \"pc\": \"%06X\", \"illegal\": %llu},\n"
+        " \"cd\": {\"status\": \"%02X\", \"hirq\": \"%04X\", \"fad\": %u, \"commands\": %llu},\n"
+        " \"vdp1_commands\": %llu, \"unmapped\": %llu, \"held\": \"%04X\",\n"
+        " \"out\": [%s]}\n",
+        (unsigned long long)sat->vdp2.frame, (unsigned long long)(sat->vdp2.frame - c->start_frame), anomaly,
+        sat->vdp2.out_w, sat->vdp2.out_h, (unsigned long long)(sat->vdp2.frame - c->still_since),
+        c->black ? "true" : "false",
+        (unsigned)m->pc, (unsigned)m->pr, (unsigned)m->sr, (unsigned long long)m->interrupts,
+        (unsigned long long)m->illegal,
+        sat->slave_on ? "true" : "false", (unsigned)s->pc, (unsigned long long)s->illegal,
+        sat->smpc.sndres ? "off" : sat->sound_cpu.stopped ? "stopped" : "running",
+        (unsigned)sat->sound_cpu.pc, (unsigned long long)sat->sound_cpu.illegal,
+        sat->cd.status, sat->cd.hirq, (unsigned)sat->cd.fad, (unsigned long long)sat->cd.commands,
+        (unsigned long long)sat->vdp1.commands, (unsigned long long)sat->unmapped_count,
+        (unsigned)(c->held | c->pressed), c->out);
+    if (n < 0)
+        n = 0;
+    if ((size_t)n >= sizeof reply)
+        n = (int)sizeof reply - 1;
+    hal_ctl_reply(c->ch, reply, (size_t)n);
+    c->running = false;
+    c->next = NULL;
+    c->left = 0;
+    c->pressed = 0;
+}
+
+/* Runs commands until one needs frames to go by, or the request ends. */
+static void advance(control_t *c, saturn_t *sat)
+{
+    while (c->running && c->left == 0) {
+        c->pressed = 0;
+        if (!c->next || !*c->next) {
+            send_reply(c, sat);
+            return;
+        }
+        char *line = c->next;
+        size_t len = strcspn(line, "\n;");
+        c->next = line[len] ? line + len + 1 : line + len;
+        line[len] = 0;
+
+        char cmd[32] = "", a1[600] = "", a2[64] = "", a3[16] = "";
+        int k = sscanf(line, " %31s %599s %63s %15s", cmd, a1, a2, a3);
+        if (k <= 0 || cmd[0] == '#')
+            continue;
+        for (char *p = cmd; *p; p++)
+            if (*p >= 'A' && *p <= 'Z') *p = (char)(*p + 32);
+        for (char *p = a1; *p && strcmp(cmd, "shot"); p++)
+            if (*p >= 'A' && *p <= 'Z') *p = (char)(*p + 32);
+
+        if (!strcmp(cmd, "step")) {
+            c->left = k >= 2 ? atoi(a1) : 1;
+        } else if (!strcmp(cmd, "hold")) {
+            if (k < 2 || !parse_buttons(a1, &c->held)) {
+                out_add(c, "hold: unknown buttons '%s'", a1);
+                c->next = NULL;
+            }
+        } else if (!strcmp(cmd, "press")) {
+            u16 mask;
+            if (k < 2 || !parse_buttons(a1, &mask)) {
+                out_add(c, "press: unknown buttons '%s'", a1);
+                c->next = NULL;
+            } else {
+                c->left = k >= 3 ? atoi(a2) : 6;
+                c->pressed = mask;
+            }
+        } else if (!strcmp(cmd, "shot")) {
+            shot(c, sat, k >= 2 ? a1 : "screen.png");
+        } else if (!strcmp(cmd, "peek") && k >= 3) {
+            u32 addr = (u32)strtoul(a1, NULL, 16);
+            unsigned n = (unsigned)strtoul(a2, NULL, 0);
+            if (n > 4096) n = 4096;
+            for (unsigned i = 0; i < n; i += 16) {
+                char hex[64];
+                int h = 0;
+                for (unsigned j = i; j < n && j < i + 16; j++)
+                    h += snprintf(hex + h, sizeof hex - (size_t)h, "%02X", saturn_read(sat, addr + j, 1) & 0xFF);
+                out_add(c, "%08X %s", (unsigned)(addr + i), hex);
+            }
+        } else if (!strcmp(cmd, "poke") && k >= 3) {
+            unsigned size = k >= 4 ? (unsigned)atoi(a3) : 1;
+            if (size != 1 && size != 2 && size != 4) size = 1;
+            saturn_write(sat, (u32)strtoul(a1, NULL, 16), (u32)strtoul(a2, NULL, 16), size);
+        } else if (!strcmp(cmd, "speed") && k >= 2) {
+            c->realtime = strcmp(a1, "max") != 0;
+        } else if (!strcmp(cmd, "status")) {
+            /* the answer has it */
+        } else if (!strcmp(cmd, "quit")) {
+            c->quit = true;
+            send_reply(c, sat);
+            return;
+        } else {
+            out_add(c, "unknown command: %s", line);
+            c->next = NULL;
+        }
+    }
+}
+
+void control_poll(control_t *c, saturn_t *sat, int timeout_ms)
+{
+    if (c->running)
+        return;
+    int n = hal_ctl_wait(c->ch, c->req, sizeof c->req, timeout_ms);
+    if (n < 0)
+        return;
+    c->next = c->req;
+    c->running = true;
+    c->left = 0;
+    c->outlen = 0;
+    c->out[0] = 0;
+    c->anomaly[0] = 0;
+    c->start_frame = sat->vdp2.frame;
+    advance(c, sat);
+}
+
+static bool in_memory(u32 pc)
+{
+    u32 a = pc & 0x07FFFFFF;
+    if ((pc >> 28) == 0xC) return true;                 /* cache used as RAM */
+    return a < 0x00100000                               /* BIOS */
+        || (a >= 0x00200000 && a < 0x00300000)          /* low work RAM */
+        || (a >= 0x06000000);                           /* high work RAM */
+}
+
+static void watchdog(control_t *c, saturn_t *sat)
+{
+    const vdp2_t *v = &sat->vdp2;
+    u32 h = 2166136261u;
+    bool black = true;
+    for (int y = 0; y < v->out_h; y += 4)
+        for (int x = 0; x < v->out_w; x += 4) {
+            u32 p = v->out[y * VDP2_MAX_W + x];
+            h = (h ^ p) * 16777619u;
+            black &= p == 0;
+        }
+    if (h != c->hash) {
+        c->hash = h;
+        c->still_since = v->frame;
+    }
+    c->black = black;
+
+    if (sat->master.interrupts != c->irq_count) {
+        c->irq_count = sat->master.interrupts;
+        c->irq_frame = v->frame;
+    }
+    if (c->anomaly[0])
+        return;
+    const u64 ill[3] = { sat->master.illegal, sat->slave.illegal, sat->sound_cpu.illegal };
+    static const char *who[3] = { "master SH-2", "slave SH-2", "sound 68000" };
+    for (int i = 0; i < 3; i++)
+        if (ill[i] != c->illegal_seen[i]) {
+            c->illegal_seen[i] = ill[i];
+            if (i < 2)
+                snprintf(c->anomaly, sizeof c->anomaly, "%s ran an illegal instruction at %08X", who[i],
+                         (unsigned)(i ? sat->slave.illegal_pc : sat->master.illegal_pc));
+            else
+                snprintf(c->anomaly, sizeof c->anomaly, "%s ran an illegal instruction", who[i]);
+            return;
+        }
+    if (!in_memory(sat->master.pc)) {
+        snprintf(c->anomaly, sizeof c->anomaly, "master SH-2 runs outside memory, PC %08X",
+                 (unsigned)sat->master.pc);
+        return;
+    }
+    if (v->frame - c->irq_frame == NO_IRQ_FRAMES)
+        snprintf(c->anomaly, sizeof c->anomaly, "master SH-2 took no interrupt for %d frames, PC %08X",
+                 NO_IRQ_FRAMES, (unsigned)sat->master.pc);
+}
+
+void control_frame(control_t *c, saturn_t *sat)
+{
+    bool had = c->anomaly[0] != 0;
+    watchdog(c, sat);
+    if (!c->running)
+        return;
+    if (!had && c->anomaly[0]) {
+        shot(c, sat, "anomaly.png");
+        send_reply(c, sat);
+        return;
+    }
+    if (c->left > 0 && --c->left == 0)
+        advance(c, sat);
+}
