@@ -73,13 +73,23 @@ CHD contra o CRC gravado no arquivo.
 
 Com `--window` o emulador abre uma janela, roda a 59,83 quadros por segundo e
 toca o som pelo servidor PulseAudio da sessão (`--volume 0` a `100`; sem servidor
-de som, segue mudo). O som do console, a 44,1 kHz, é convertido para 48 kHz
-por um filtro sinc com janela de Kaiser, e a conversão é acelerada ou freada
-em no máximo 1% (inaudível) para manter o buffer do dispositivo no nível que
+de som, segue mudo). O som do console, a 44,1 kHz, é convertido para a taxa
+do dispositivo por um filtro sinc com janela de Kaiser, e a conversão é
+acelerada ou freada para manter o buffer do dispositivo no nível que
 ele pediu: os relógios do console, da tela e da placa de som nunca batem
-exatamente, e assim o som não falha nem se atrasa em relação à imagem. Ao
+exatamente, e assim o som não falha nem se atrasa em relação à imagem. A
+diferença dos relógios pede poucos décimos de por cento; até 2% (um terço
+de semitom) só por um ou dois segundos, para encher o buffer de novo depois
+de uma travada. Ao
 sair, o emulador informa quantos quadros atrasaram, quantas vezes o som
-faltou, o nível do buffer e a correção aplicada.
+faltou, o nível do buffer e a correção aplicada. O som sai na taxa do
+dispositivo de saída (consultada no servidor), para não ser convertido duas
+vezes, e passa por um filtro que tira o nível contínuo, como o capacitor da
+saída de áudio do console. `--latency MS` (20 a 250, padrão 60) troca a
+latência pedida: mais é mais seguro numa máquina ocupada. Quando um quadro
+usa mais de dois terços do seu tempo, a espera até o próximo é feita
+acordada, para o processador não baixar o clock e atrasar o quadro pesado
+seguinte; uma sequência de quadros leves volta a dormir.
 As linhas da imagem são desenhadas em uma thread própria, com resultado
 idêntico ao do desenho em linha; `--no-threads` desliga isso.
 
