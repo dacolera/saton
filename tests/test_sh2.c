@@ -161,6 +161,13 @@ static void test_idle_loops(void)
     CHECK_EQ(cpu.cycles - before, (u64)(10 * turn));
     CHECK_EQ(cpu.pc, 0x1004);
     CHECK_EQ(sh2_idle_cycles(&cpu), turn);    /* still waiting */
+    {
+        /* a reset leaves the loop: the CPU must run again at once, even
+         * though what the loop read has not changed */
+        sh2_t copy = cpu;
+        sh2_reset(&copy);
+        CHECK_EQ(sh2_idle_cycles(&copy), 0);
+    }
     ram[0x2000] = 1;                          /* what it waits for */
     CHECK_EQ(sh2_idle_cycles(&cpu), 0);
     run(); CHECK_EQ(cpu.pc, 0x100A);
