@@ -34,6 +34,7 @@ nenhum é jogável ainda: falta boa parte do vídeo.
 | Janela, teclado e controles | Linux, protocolo X11 falado direto pelo socket (sem Xlib), um controle digital no teclado e nos controles USB ou Bluetooth, lidos direto do kernel (evdev), inclusive ligados com o jogo aberto. A imagem é ampliada na GPU pelo Vulkan (libvulkan e libxcb carregadas ao abrir a janela); sem Vulkan, a ampliação fica com o servidor X (extensão RENDER), ou com o software quando ela não existe |
 | Saída de som | Linux, protocolo nativo do PulseAudio falado direto pelo socket (sem libpulse), junto com a janela |
 | Áudio de CD | As faixas de áudio tocam em velocidade simples pela entrada externa do SCSP, com repetição |
+| Memória de backup | Os 64 KB do endereço 0180000 ficam num arquivo entre uma execução e outra: com `--window`, em `~/.local/share/saton/backup.bin` (ou `$XDG_DATA_HOME/saton`); com `--backup ARQUIVO`, onde for indicado; `--no-backup` desliga. O arquivo é gravado um segundo depois de o jogo terminar de salvar, e ao sair, sempre por inteiro (um arquivo novo que só toma o lugar do antigo quando está completo). Sem janela e sem `--backup` a memória começa vazia, para as imagens geradas não dependerem de jogos salvos |
 | Cartucho | Ainda não |
 
 Simplificações conhecidas: contagem de ciclos aproximada, sem emulação de cache,

@@ -12,9 +12,12 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <fcntl.h>
 #include <sys/mman.h>
+#include <sys/stat.h>
 #include <sys/types.h>
 #include <time.h>
+#include <unistd.h>
 
 struct hal_file {
     FILE *f;
@@ -192,4 +195,62 @@ bool hal_platform_init(void)
 
 void hal_platform_exit(void)
 {
+}
+
+/* $XDG_DATA_HOME/saton, or ~/.local/share/saton */
+bool hal_data_path(const char *name, char *out, size_t cap)
+{
+    const char *xdg = getenv("XDG_DATA_HOME"), *home = getenv("HOME");
+    char dir[1024];
+    int n;
+    if (xdg && *xdg == '/')
+        n = snprintf(dir, sizeof dir, "%s/saton", xdg);
+    else if (home && *home)
+        n = snprintf(dir, sizeof dir, "%s/.local/share/saton", home);
+    else
+        return false;
+    if (n < 0 || (size_t)n >= sizeof dir)
+        return false;
+    /* every directory on the way */
+    for (char *p = dir + 1; *p; p++)
+        if (*p == '/') {
+            *p = '\0';
+            if (mkdir(dir, 0755) != 0 && errno != EEXIST)
+                return false;
+            *p = '/';
+        }
+    if (mkdir(dir, 0755) != 0 && errno != EEXIST)
+        return false;
+    n = snprintf(out, cap, "%s/%s", dir, name);
+    return n > 0 && (size_t)n < cap;
+}
+
+bool hal_file_save(const char *path, const void *buf, size_t len)
+{
+    char tmp[1100];
+    int n = snprintf(tmp, sizeof tmp, "%s.new", path);
+    if (n < 0 || (size_t)n >= sizeof tmp)
+        return false;
+    int fd = open(tmp, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
+    if (fd < 0)
+        return false;
+    const unsigned char *p = buf;
+    size_t done = 0;
+    while (done < len) {
+        ssize_t w = write(fd, p + done, len - done);
+        if (w < 0 && errno == EINTR)
+            continue;
+        if (w <= 0) {
+            close(fd);
+            unlink(tmp);
+            return false;
+        }
+        done += (size_t)w;
+    }
+    /* on the disk before it takes the old file's place */
+    if (fsync(fd) != 0 || close(fd) != 0 || rename(tmp, path) != 0) {
+        unlink(tmp);
+        return false;
+    }
+    return true;
 }

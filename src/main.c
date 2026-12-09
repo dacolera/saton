@@ -29,6 +29,8 @@ static void usage(void)
         "  --stall-exit N  quit when the picture has not changed for N seconds\n"
         "  --autoplay   press buttons without anyone at the keyboard: A and C in turns, Start\n"
         "               now and then during the first 90 seconds and whenever the picture stops\n"
+        "  --backup FILE  keep the backup RAM (game saves) in FILE; with --window it is\n"
+        "               kept in the user's data directory unless --no-backup is given\n"
         "  --volume N   sound volume with --window, 0 to 100 (default 100, 0 = no sound)\n"
         "  --latency MS time between the console making a sound and the speaker playing it,\n"
         "               20 to 250 (default 60); more is safer on a busy machine\n"
@@ -162,6 +164,8 @@ int main(int argc, char **argv)
     int stall_exit = 0;
     bool autoplay = false;
     int volume = 100, latency = SOUND_LATENCY_MS;
+    const char *backup_arg = NULL;
+    bool no_backup = false;
     struct { u64 frame; u16 pad; } script[64];
     int nscript = 0, script_pos = 0;
 
@@ -189,6 +193,8 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "--stall-exit") && i + 1 < argc) stall_exit = atoi(argv[++i]);
         else if (!strcmp(argv[i], "--autoplay")) autoplay = true;
         else if (!strcmp(argv[i], "--volume") && i + 1 < argc) volume = atoi(argv[++i]);
+        else if (!strcmp(argv[i], "--backup") && i + 1 < argc) backup_arg = argv[++i];
+        else if (!strcmp(argv[i], "--no-backup")) no_backup = true;
         else if (!strcmp(argv[i], "--latency") && i + 1 < argc) latency = atoi(argv[++i]);
         else if (!strcmp(argv[i], "--trace-after") && i + 1 < argc) { trace = true; trace_after = strtoull(argv[++i], NULL, 0); }
         else if (!strcmp(argv[i], "--verbose")) verbose = true;
@@ -224,6 +230,29 @@ int main(int argc, char **argv)
         return 1;
     }
     saturn_reset(sat);
+
+    /* The backup RAM lives on between runs when playing in a window, or
+     * when a file is named. Runs that only make pictures start from an
+     * empty one, so that they always give the same frames. */
+    char backup_path[1024] = "";
+    static u8 backup_saved[sizeof sat->backup], backup_seen[sizeof sat->backup];
+    if (!no_backup && backup_arg)
+        snprintf(backup_path, sizeof backup_path, "%s", backup_arg);
+    else if (!no_backup && use_window && !hal_data_path("backup.bin", backup_path, sizeof backup_path))
+        fprintf(stderr, "backup RAM: no data directory, saves are lost on exit\n");
+    if (*backup_path) {
+        char err[256] = "";
+        hal_file_t *f = hal_file_open(backup_path, err, sizeof err);
+        if (f && hal_file_size(f) == (int64_t)sizeof sat->backup &&
+            hal_file_read(f, 0, sat->backup, sizeof sat->backup))
+            fprintf(stderr, "backup RAM: %s\n", backup_path);
+        else
+            fprintf(stderr, "backup RAM: %s (new)\n", backup_path);
+        if (f)
+            hal_file_close(f);
+        memcpy(backup_saved, sat->backup, sizeof backup_saved);
+        memcpy(backup_seen, sat->backup, sizeof backup_seen);
+    }
 
     if (bin) {
         char path[1024];
@@ -316,6 +345,17 @@ int main(int argc, char **argv)
             }
             wav_frames += (u32)sat->scsp.audio_len;
         }
+        /* a game writes its save in many small steps: the file is written
+         * once the backup RAM has stayed the same for a second */
+        if (*backup_path && shown % 60 == 0 && memcmp(sat->backup, backup_saved, sizeof backup_saved)) {
+            if (!memcmp(sat->backup, backup_seen, sizeof backup_seen)) {
+                if (hal_file_save(backup_path, sat->backup, sizeof sat->backup))
+                    memcpy(backup_saved, sat->backup, sizeof backup_saved);
+                else
+                    fprintf(stderr, "backup RAM: cannot write %s\n", backup_path);
+            }
+            memcpy(backup_seen, sat->backup, sizeof backup_seen);
+        }
         sound_out_push(&sound, sat->scsp.audio, sat->scsp.audio_len);
         sat->scsp.audio_len = 0;
         while (script_pos < nscript && script[script_pos].frame <= shown)
@@ -360,6 +400,9 @@ int main(int argc, char **argv)
         }
     }
     hal_video_close(win);
+    if (*backup_path && memcmp(sat->backup, backup_saved, sizeof backup_saved) &&
+        !hal_file_save(backup_path, sat->backup, sizeof sat->backup))
+        fprintf(stderr, "backup RAM: cannot write %s\n", backup_path);
     if (win)
         printf("pace: %llu of %llu frames late, the latest by %.1f ms\n", (unsigned long long)late_frames,
                (unsigned long long)shown, (double)latest / 1e6);

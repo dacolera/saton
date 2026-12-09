@@ -74,6 +74,14 @@ void hal_sem_destroy(hal_sem_t *s);
 bool hal_platform_init(void);
 void hal_platform_exit(void);
 
+/* Where what lasts between runs is kept (the backup RAM): fills out with
+ * the full path of file name there, making the directory if needed.
+ * False when the platform has no such place. */
+bool hal_data_path(const char *name, char *out, size_t cap);
+/* Replaces the file at path with len bytes, all or nothing: a crash in the
+ * middle leaves the old file. */
+bool hal_file_save(const char *path, const void *buf, size_t len);
+
 /* A screen to show frames on, with the events that come with it.
  *
  * Keys on a keyboard: arrows = d-pad, Enter = Start, Z X C = A B C,
