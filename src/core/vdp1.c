@@ -467,8 +467,18 @@ static void erase(saturn_t *sat, int which)
  * has just left the screen. Programs that cannot wait a frame set VBE and
  * get the erase done inside the vertical blanking instead. */
 /* The frame buffers trade places: the one drawn shows, the one shown is
- * drawn into. */
-static void change_frame(saturn_t *sat)
+ * drawn into.
+ *
+ * A change made at the frame boundary hands back a list that is already
+ * drawn: the vertical blanking interrupt that follows finds the end flag
+ * set. Programs that check the flag there, and change frames only once
+ * it is set, never moved on when the list was still being drawn (Sonic
+ * Wings Special, Battle Monsters, Radiant Silvergun and two dozen more).
+ * A change the program asks for by writing FBCR right after the blanking
+ * takes its time instead: programs that start it and then get ready for
+ * the end interrupt (Marvel Super Heroes vs. Street Fighter) must not see
+ * it come before they are. */
+static void change_frame(saturn_t *sat, bool at_once)
 {
     vdp1_t *v = &sat->vdp1;
 
@@ -476,8 +486,14 @@ static void change_frame(saturn_t *sat)
     v->busy = false; /* what is left of the list is dropped */
     v->edsr = (u16)((v->edsr >> 1) & 1); /* CEF moves into BEF */
     v->lopr = v->copr;
-    if ((v->reg[R_PTMR] & 3) == 2)
-        draw_list(sat);
+    if ((v->reg[R_PTMR] & 3) == 2) {
+        draw_start(sat);
+        if (at_once) /* still cut by the budget: a list that never ends gets no end flag */
+            v->clocks = (u64)1 << 40;
+        draw_run(sat);
+        if (at_once)
+            v->busy = false;
+    }
 }
 
 void vdp1_frame_start(saturn_t *sat)
@@ -495,7 +511,7 @@ void vdp1_frame_start(saturn_t *sat)
         erase(sat, v->draw ^ 1);
 
     if (automatic || v->manual_change)
-        change_frame(sat);
+        change_frame(sat, true);
     v->erase_pending = automatic || v->manual_erase;
     v->manual_change = v->manual_erase = false;
 }
@@ -544,7 +560,7 @@ static void reg_write(saturn_t *sat, unsigned idx, u16 value)
          * otherwise stay on screen for a frame. */
         if (v->manual_change && sat->vdp2.line == 0 && !sat->vdp2.vblank && !sat->vdp2.hblank) {
             vdp2_flush(sat);
-            change_frame(sat);
+            change_frame(sat, false);
             v->manual_change = false;
         }
         break;
