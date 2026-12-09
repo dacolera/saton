@@ -398,6 +398,14 @@ static void test_scsp_dsp(void)
         CHECK_EQ(sat->scsp.audio[i * 2], expect[i]);
         CHECK_EQ(sat->scsp.audio[i * 2 + 1], expect[i]);
     }
+    /* the CPUs read the DSP output of the last sample, and the CD audio
+     * coming in, which sound drivers measure the level of */
+    CHECK_EQ(saturn_read(sat, 0x25B00EC0, 2), (u32)expect[9]);
+    CHECK_EQ(saturn_read(sat, 0x25B00EC2, 2), 0);
+    sat->scsp.exts[0] = 1234;
+    sat->scsp.exts[1] = -5;
+    CHECK_EQ(saturn_read(sat, 0x25B00EE0, 2), 1234);
+    CHECK_EQ(saturn_read(sat, 0x25B00EE2, 2), 0xFFFB);
 
     /* effect return turned off: silence */
     saturn_write(sat, 0x25B00016, 0x0000, 2);
