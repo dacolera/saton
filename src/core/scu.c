@@ -73,7 +73,7 @@ static bool is_b_bus(u32 addr)
 
 /* Copies one block. The B-bus is 16 bits wide and there the write step
  * applies to every word; elsewhere the addresses just move forward. */
-static u32 dma_copy(saturn_t *sat, u32 *src_p, u32 *dst_p, u32 count, u32 read_add, u32 write_add)
+static void dma_copy(saturn_t *sat, u32 *src_p, u32 *dst_p, u32 count, u32 read_add, u32 write_add)
 {
     u32 src = *src_p, dst = *dst_p;
 
@@ -92,20 +92,19 @@ static u32 dma_copy(saturn_t *sat, u32 *src_p, u32 *dst_p, u32 count, u32 read_a
     }
     *src_p = src;
     *dst_p = dst;
-    return count;
 }
 
-/* The copy itself is done at once, but the end interrupt comes when the
- * transfer would be over. Programs start a transfer and only then mark it
- * busy, counting on the interrupt to clear the mark later; an end that
- * arrives before the next instruction leaves the mark set for good. The
- * rate is a rough one, a byte per master cycle, with a short minimum. */
-#define DMA_MIN_CYCLES 32
+/* The copy itself is done at once, but the end interrupt comes a little
+ * later. Programs start a transfer and only then mark it busy, counting on
+ * the interrupt to clear the mark; an end that arrives before the next
+ * instruction leaves the mark set for good. The delay is short and fixed:
+ * one that grows with the size of the transfer leaves other programs
+ * waiting on an end that comes too late for them. */
+#define DMA_END_CYCLES 32
 
-static void dma_finish(saturn_t *sat, int level, u32 bytes)
+static void dma_finish(saturn_t *sat, int level)
 {
-    u32 t = bytes < DMA_MIN_CYCLES ? DMA_MIN_CYCLES : bytes;
-    sat->scu.dma_end[level] = t > 0x7FFFFFF ? 0x7FFFFFF : (s32)t;
+    sat->scu.dma_end[level] = DMA_END_CYCLES;
 }
 
 void scu_tick(saturn_t *sat, int cycles)
@@ -140,7 +139,6 @@ static void dma_run(saturn_t *sat, int level)
     u32 read_add = (r[3] & 0x100) ? 4 : 0;
     u32 write_code = r[3] & 7;
     u32 write_add = write_code ? (1u << write_code) : 0;
-    u32 bytes = 0;
 
     if (r[5] & 0x01000000) {
         /* Indirect mode: the write address register points to a table of
@@ -155,7 +153,7 @@ static void dma_run(saturn_t *sat, int level)
             u32 last = saturn_read(sat, table + 8, 4);
             u32 src = last & 0x07FFFFFF;
 
-            bytes += dma_copy(sat, &src, &dst, count ? count : size_mask + 1, read_add, write_add);
+            dma_copy(sat, &src, &dst, count ? count : size_mask + 1, read_add, write_add);
             if (last & 0x80000000) {
                 table += 12;
                 break;
@@ -166,12 +164,12 @@ static void dma_run(saturn_t *sat, int level)
         u32 src = r[0] & 0x07FFFFFF, dst = r[1] & 0x07FFFFFF;
         u32 count = r[2] & size_mask;
 
-        bytes = dma_copy(sat, &src, &dst, count ? count : size_mask + 1, read_add, write_add);
+        dma_copy(sat, &src, &dst, count ? count : size_mask + 1, read_add, write_add);
         if (r[5] & 0x00010000) r[0] = src;   /* read address update */
         if (r[5] & 0x00000100) r[1] = dst;   /* write address update */
     }
     r[4] &= ~1u;
-    dma_finish(sat, level, bytes);
+    dma_finish(sat, level);
 }
 
 void scu_dma_trigger(saturn_t *sat, int factor)
