@@ -162,12 +162,15 @@ saton --send /tmp/sat "speed max" "step 600" "press start" "step 120" "shot"
 A resposta é um objeto JSON com o quadro, os PCs das CPUs, contagens de
 interrupções e de instruções ilegais, o estado do CD, quantos quadros a imagem
 está parada e o que os comandos imprimiram. Um vigia confere cada quadro:
-instrução ilegal em qualquer CPU, a CPU principal executando fora da memória
+instrução ilegal num dos SH-2, a CPU principal executando fora da memória
 ou passando 10 segundos sem atender interrupção interrompem o pedido na hora,
 gravam `DIR/anomaly.png` e `DIR/anomaly.state` e voltam com `"anomaly"` preenchido (e `--send`
 sai com código 2). Com janela, o ritmo padrão é o do console, para quem
 estiver assistindo; sem janela, ou com `speed max`, os quadros correm o mais
-rápido possível e o som fica mudo.
+rápido possível e o som fica mudo. Uma instrução ilegal no 68000 de som
+só entra como nota em `"out"`: os jogos reiniciam essa CPU num programa
+provisório enquanto carregam o de verdade, e ela pode passar por dados até
+o reinício seguinte.
 
 Um estado gravado vale para o mesmo disco e para builds em que a estrutura
 da máquina não mudou de tamanho; mudanças só no código são aceitas, o que

@@ -335,11 +335,18 @@ static void watchdog(control_t *c, saturn_t *sat)
     for (int i = 0; i < 3; i++)
         if (ill[i] != c->illegal_seen[i]) {
             c->illegal_seen[i] = ill[i];
-            if (i < 2)
-                snprintf(c->anomaly, sizeof c->anomaly, "%s ran an illegal instruction at %08X", who[i],
-                         (unsigned)(i ? sat->slave.illegal_pc : sat->master.illegal_pc));
-            else
-                snprintf(c->anomaly, sizeof c->anomaly, "%s ran an illegal instruction", who[i]);
+            if (i == 2) {
+                /* Not an anomaly: games reset the sound CPU into a stub
+                 * while they load its program, and it may run into data
+                 * for a moment before the next reset. Noted only. */
+                if (c->running)
+                    out_add(c, "note: frame %llu, %s ran an illegal instruction at %06X (%04X)",
+                            (unsigned long long)v->frame, who[i], (unsigned)sat->sound_cpu.illegal_pc,
+                            (unsigned)sat->sound_cpu.illegal_op);
+                continue;
+            }
+            snprintf(c->anomaly, sizeof c->anomaly, "%s ran an illegal instruction at %08X", who[i],
+                     (unsigned)(i ? sat->slave.illegal_pc : sat->master.illegal_pc));
             return;
         }
     if (!in_memory(sat->master.pc)) {
