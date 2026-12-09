@@ -306,6 +306,7 @@ void vdp1_reset(saturn_t *sat);
 u32  vdp1_reg_read(saturn_t *sat, u32 addr, unsigned size);
 void vdp1_reg_write(saturn_t *sat, u32 addr, u32 value, unsigned size);
 void vdp1_frame_start(saturn_t *sat); /* called at VBLANK OUT */
+void vdp1_line0_hblank(saturn_t *sat); /* at the horizontal blanking of line 0 */
 void vdp1_tick(saturn_t *sat, int cycles);
 
 /* vdp2.c */

@@ -1939,13 +1939,38 @@ static void test_vdp1_budget(void)
     CHECK_EQ(sat->vdp1.busy, 0);
     CHECK_EQ(sat->vdp1.edsr & 2, 2);
 
-    /* a change asked for right after the blanking takes its time */
+    /* a change asked for right after the blanking is made at the first
+     * horizontal blanking, and then takes its time; until then the end
+     * flag of the list before stays */
     sat->vdp2.line = 0;
     sat->vdp2.vblank = sat->vdp2.hblank = false;
+    int before = sat->vdp1.draw;
     saturn_write(sat, 0x05D00002, 3, 2);                      /* FBCR: change now */
+    CHECK_EQ(sat->vdp1.draw, before);
+    CHECK_EQ(sat->vdp1.busy, 0);
+    CHECK_EQ(sat->vdp1.edsr & 2, 2);
+    vdp1_line0_hblank(sat);
+    CHECK_EQ(sat->vdp1.draw, before ^ 1);
     CHECK_EQ(sat->vdp1.busy, 1);
     CHECK_EQ(sat->vdp1.edsr & 2, 0);
     draw_done(sat);
+    CHECK_EQ(sat->vdp1.edsr & 2, 2);
+    vdp1_line0_hblank(sat);                                   /* asked once, made once */
+    CHECK_EQ(sat->vdp1.draw, before ^ 1);
+
+    /* a list asked for while that change is still waiting goes into the
+     * frame the change hands over, so the change is made first */
+    saturn_write(sat, 0x05D00004, 0, 2);                      /* PTMR: idle */
+    before = sat->vdp1.draw;
+    saturn_write(sat, 0x05D00002, 3, 2);                      /* FBCR: change now */
+    CHECK_EQ(sat->vdp1.draw, before);
+    saturn_write(sat, 0x05D00004, 1, 2);                      /* PTMR: draw now */
+    CHECK_EQ(sat->vdp1.draw, before ^ 1);
+    CHECK_EQ(sat->vdp1.manual_change, 0);
+    CHECK_EQ(sat->vdp1.busy, 1);
+    draw_done(sat);
+    vdp1_line0_hblank(sat);                                   /* nothing left */
+    CHECK_EQ(sat->vdp1.draw, before ^ 1);
     CHECK_EQ(sat->vdp1.edsr & 2, 2);
 
     saturn_destroy(sat);
@@ -2102,7 +2127,7 @@ static void test_vdp1_manual(void)
     CHECK_EQ(FB_PX(sat, shown, 60, 60), 0);
 
     /* VBE on through the vertical blanking, the change asked for right
-     * after VBlank-OUT: the change is made at once, so the frame erased
+     * after VBlank-OUT: the change is made in this frame, so the frame erased
      * in the blanking is drawn on and the other one is shown */
     shown = sat->vdp1.draw ^ 1;
     be_write(&sat->vdp1.fb[shown][(70 * 512 + 70) * 2], 0x4321, 2);
@@ -2114,6 +2139,7 @@ static void test_vdp1_manual(void)
     sat->vdp2.hblank = false;
     saturn_write(sat, 0x05D00000, 0, 2);
     saturn_write(sat, 0x05D00002, 3, 2);       /* change, on the first line */
+    vdp1_line0_hblank(sat);                    /* made at its blanking */
     CHECK_EQ(sat->vdp1.draw, shown);           /* drawing on the erased one */
     CHECK_EQ(FB_PX(sat, sat->vdp1.draw ^ 1, 70, 70), 0);
     vdp1_frame_start(sat);
