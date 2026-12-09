@@ -1,5 +1,5 @@
 # Result of every disc of the game library, see tools/regress.sh
-# build 0fac867
+# build b530c6b
 # minutes 3
 2do Aru Koto wa Sando R (Japan)	frozen
 2Tax Gold (Japan)	ok
@@ -95,7 +95,7 @@ Bug! Jump Shite, Funzukechatte, Petchanko (Japan)	ok
 Bug Too! Motto Motto Jump Shite, Funzukechatte, Petchanko (Japan)	ok
 Bug Too! (USA)	ok
 Bug! (USA)	ok
-Bulk Slash (Japan)	frozen
+Bulk Slash (Japan)	ok
 Burning Rangers (USA)	ok
 Bust-A-Move 2 - Arcade Edition (USA)	ok
 Bust-A-Move 3 (USA)	ok
@@ -181,7 +181,7 @@ Delisoba Deluxe (Japan)	ok
 Dennou Senki - Virtual On - Cyber Troopers (Japan)	ok
 Denpa Shounen-teki Game (Japan) (Rerelease)	ok
 Densetsu no Ogre Battle (Japan)	anomaly
-Densha de Go! EX (Japan)	frozen
+Densha de Go! EX (Japan)	ok
 Derby Stallion (Japan)	ok
 Deroon Dero Dero (Japan) (1M)	ok
 Destruction Derby (Europe)	ok
@@ -267,11 +267,11 @@ Frank Thomas Big Hurt Baseball (USA)	ok
 Free Talk Studio - Mari no Kimamana Oshaberi (Japan)	ok
 From TV Animation Slam Dunk - I Love Basketball (Japan)	ok
 Fully Cowled Mini Yonku - Super Factory (Japan) (Rev A) (10M)	black
-Funky Fantasy (Japan)	black
+Funky Fantasy (Japan)	frozen
 Funky Head Boxers (Japan)	black
 Funky Head Boxers Plus (Japan)	black
 Fushigi no Kuni no Angelique (Japan)	ok
-Fuusui Sensei - Feng-Shui Master (Japan)	frozen
+Fuusui Sensei - Feng-Shui Master (Japan)	ok
 Gaia Breeder (Japan)	frozen
 Gakkou no Kaidan (Japan)	ok
 Gakkou no Kowai Uwasa - Hanako-san ga Kita!! (Japan)	frozen
@@ -447,7 +447,7 @@ Kuro no Danshou - The Literary Fragment (Japan) (2M)	ok
 Kurubushi Kyoudai Gekijou Dai-ikkan - Mahjong-hen (Japan) (2M)	frozen
 Kururin Pa! (Japan)	ok
 Kyuukyoku Tiger II Plus (Japan)	ok
-Kyuutenkai (Japan)	frozen
+Kyuutenkai (Japan)	black
 Langrisser - Dramatic Edition (Japan) (1M)	frozen
 Langrisser III (Japan) (1M)	ok
 Langrisser IV (Japan) (1M, 3M)	ok
@@ -521,7 +521,7 @@ Maximum Force (USA)	ok
 Mechanical Violator Hakaider - Last Judgement (Japan)	ok
 MechWarrior 2 - 31st Century Combat - Arcade Combat Edition (USA)	anomaly
 MechWarrior 2 (Japan)	anomaly
-MediaROMancer - DA - Daisuke Asakura (Japan)	frozen
+MediaROMancer - DA - Daisuke Asakura (Japan)	ok
 Mega Man 8 (USA)	ok
 Mega Man X3 (Europe)	ok
 Mega Man X4 (USA)	ok
@@ -569,7 +569,7 @@ NBA Jam Extreme (USA)	anomaly
 NBA Jam - Tournament Edition (USA) (3S)	ok
 NBA Live 97 (USA)	ok
 NBA Live 98 (USA)	ok
-Nekketsu Oyako (Japan)	frozen
+Nekketsu Oyako (Japan)	ok
 Neon Genesis Evangelion - Digital Card Library (Japan)	ok
 Next King - Koi no Sennen Oukoku (Japan)	ok
 NFL '97 (USA)	ok
@@ -699,7 +699,7 @@ Salamander Deluxe Pack Plus (Japan)	ok
 Samurai Spirits - Amakusa Kourin (Japan) (En,Ja,Es,Pt)	ok
 Samurai Spirits - Zankurou Musouken (Japan)	ok
 Sangokushi IV (Japan)	frozen
-Sangokushi Koumeiden (Japan)	black
+Sangokushi Koumeiden (Japan)	ok
 Sangokushi Returns (Japan)	frozen
 Sangokushi V (Japan)	frozen
 Sanguozhi IV (Taiwan)	frozen
@@ -783,7 +783,7 @@ Simulation RPG Tkool (Japan)	ok
 Simulation Zoo (Japan)	ok
 Skeleton Warriors (USA)	frozen
 Skull Fang - Kuuga Gaiden (Japan)	ok
-Sky Target (USA)	frozen
+Sky Target (USA)	anomaly
 Slam 'n Jam '96 featuring Magic & Kareem - Signature Edition (USA)	ok
 Slayers Royal 2 (Japan) (2M)	ok
 Slayers Royal (Japan)	ok
@@ -873,7 +873,7 @@ Tenchi o Kurau II - Sekiheki no Tatakai (Japan)	ok
 Tenga Seiha (Japan)	frozen
 Tennis Arena (Japan)	ok
 Ten Pin Alley (USA)	black
-Terra Cresta 3D (Japan) (2M)	frozen
+Terra Cresta 3D (Japan) (2M)	ok
 Terra Phantastica (Japan)	ok
 Tetris Plus (USA)	ok
 Tetris S (Japan)	ok
