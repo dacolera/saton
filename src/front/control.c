@@ -339,7 +339,8 @@ static void watchdog(control_t *c, saturn_t *sat)
                 snprintf(c->anomaly, sizeof c->anomaly, "%s ran an illegal instruction at %08X", who[i],
                          (unsigned)(i ? sat->slave.illegal_pc : sat->master.illegal_pc));
             else
-                snprintf(c->anomaly, sizeof c->anomaly, "%s ran an illegal instruction", who[i]);
+                snprintf(c->anomaly, sizeof c->anomaly, "%s ran an illegal instruction at %06X (%04X)", who[i],
+                         (unsigned)sat->sound_cpu.illegal_pc, (unsigned)sat->sound_cpu.illegal_op);
             return;
         }
     if (!in_memory(sat->master.pc)) {

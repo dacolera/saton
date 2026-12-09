@@ -22,6 +22,8 @@ typedef struct m68k {
     int  cycles;           /* spent by the current step */
     u64  total_cycles, instructions;
     u64  illegal;          /* illegal instructions met so far */
+    u32  illegal_pc;       /* where the last one was, and its first word */
+    u16  illegal_op;
     m68k_bus_t bus;
 } m68k_t;
 
