@@ -21,7 +21,7 @@ enum {
     IO_OCRH  = 0x14, IO_OCRL  = 0x15, IO_TCR  = 0x16, IO_TOCR = 0x17,
     IO_FICRH = 0x18, IO_FICRL = 0x19,
     IO_IPRB  = 0x60, IO_VCRC  = 0x66, IO_VCRD = 0x68,
-    IO_CCR   = 0x92, IO_IPRA = 0xE2,
+    IO_SBYCR = 0x91, IO_CCR  = 0x92, IO_IPRA = 0xE2,
     IO_DIVU  = 0x100, IO_DIVU_END = 0x140,
     IO_DMAC  = 0x180, IO_VCRDMA0 = 0x1A0, IO_DMAOR = 0x1B0, IO_DMAC_END = 0x1B4,
     IO_BCR1  = 0x1E0
@@ -611,6 +611,30 @@ static inline bool interrupt_wanted(sh2_t *s)
     return s->irq_level > ((s->sr >> 4) & 0xF);
 }
 
+/* The free running timer as reset leaves it. */
+static void frt_reset(sh2_t *s)
+{
+    memset(&s->io[IO_TIER], 0, IO_FICRL + 1 - IO_TIER);
+    s->io[IO_TIER] = 0x01;
+    s->io[IO_TOCR] = 0xE0;
+    s->frc = 0; s->ficr = 0; s->frt_acc = 0;
+    s->ocra = s->ocrb = 0xFFFF;
+    frt_set_clock(s);
+}
+
+/* Standby (SLEEP with SBYCR.SSBY set) initializes the free running timer
+ * and the DMAC channel and operation registers; the interrupt controller,
+ * bus state controller and the rest are kept. Done when the NMI wakes the
+ * CPU, so nothing latched while it slept survives either. */
+static void standby_exit(sh2_t *s)
+{
+    frt_reset(s);
+    memset(&s->io[IO_DMAC + 0x0C], 0, 4); /* CHCR0 */
+    memset(&s->io[IO_DMAC + 0x1C], 0, 4); /* CHCR1 */
+    memset(&s->io[IO_DMAOR], 0, 4);
+    s->irq_stale = true;
+}
+
 /* Enters an interrupt and returns the cycles that takes. */
 static int take_interrupt(sh2_t *s)
 {
@@ -619,6 +643,8 @@ static int take_interrupt(sh2_t *s)
 
     if (s->nmi_pending) {
         s->nmi_pending = false;
+        if (s->sleeping && (s->io[IO_SBYCR] & 0x80))
+            standby_exit(s);
         exception(s, 11, s->pc);
         s->sr |= 0xF0;
         s->sleeping = false;
@@ -1074,14 +1100,10 @@ void sh2_reset(sh2_t *s)
     s->idle.countdown = -1;
     s->irl_level = s->irl_vector = 0;
     s->dvsr = s->dvdnt = s->dvcr = s->vcrdiv = s->dvdnth = s->dvdntl = 0;
-    s->frc = 0; s->ficr = 0; s->frt_acc = 0;
     s->irq_stale = true;
-    s->ocra = s->ocrb = 0xFFFF;
-    s->io[IO_TIER] = 0x01;
-    s->io[IO_TOCR] = 0xE0;
     s->io[IO_BCR1 + 2] = (u8)(0x03 | (s->is_slave ? 0x80 : 0));
     s->io[IO_BCR1 + 3] = 0xF0;
-    frt_set_clock(s);
+    frt_reset(s);
     memset(s->cache_tag, 0, sizeof s->cache_tag);
     memset(s->cache_lru, 0, sizeof s->cache_lru);
     cache_mode(s); /* CCR = 0: off */
