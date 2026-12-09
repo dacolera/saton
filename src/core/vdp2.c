@@ -175,6 +175,8 @@ void vdp2_tick(saturn_t *sat, int cycles)
 
     if (!v->hblank && v->line_cycles >= hblank_start) {
         v->hblank = true;
+        if (v->line == 0)
+            vdp1_line0_hblank(sat);
         if (v->render && v->line < active_lines(v))
             draw_line(sat, v->line);
         scu_raise(sat, SCU_INT_HBLANK_IN);

@@ -523,6 +523,18 @@ void vdp1_frame_start(saturn_t *sat)
     v->manual_change = v->manual_erase = false;
 }
 
+void vdp1_line0_hblank(saturn_t *sat)
+{
+    vdp1_t *v = &sat->vdp1;
+
+    /* a change asked for since the frame started, so during line 0 */
+    if (v->manual_change) {
+        vdp2_flush(sat);
+        change_frame(sat, false);
+        v->manual_change = false;
+    }
+}
+
 static u16 reg_read(saturn_t *sat, unsigned idx)
 {
     vdp1_t *v = &sat->vdp1;
@@ -560,16 +572,14 @@ static void reg_write(saturn_t *sat, unsigned idx, u16 value)
         v->manual_change = (value & 3) == 3;
         v->manual_erase = (value & 3) == 2;
         /* The request is taken in at the first horizontal blanking after
-         * the vertical one ends, which is why the manual says to write it
-         * right after VBlank-OUT: written then, the change is made in this
-         * frame, not a frame later. Games that erase during the vertical
-         * blanking (VBE) count on it: the buffer erased then would
-         * otherwise stay on screen for a frame. */
-        if (v->manual_change && sat->vdp2.line == 0 && !sat->vdp2.vblank && !sat->vdp2.hblank) {
-            vdp2_flush(sat);
-            change_frame(sat, false);
-            v->manual_change = false;
-        }
+         * the vertical one ends (vdp1_line0_hblank), which is why the
+         * manual says to write it right after VBlank-OUT: written then,
+         * the change is made in this frame, not a frame later. Games that
+         * erase during the vertical blanking (VBE) count on it: the buffer
+         * erased then would otherwise stay on screen for a frame. Until
+         * that blanking nothing changes: Sangokushi Koumeiden writes the
+         * request and reads the end flag right after, and goes on only
+         * if it is still set. */
         break;
     case R_PTMR:
         if ((value & 3) == 1) /* draw right now */
