@@ -75,6 +75,7 @@ void saturn_sync(saturn_t *sat)
         if (sat->scu.dsp.ex)
             scu_dsp_run(sat, c);
         cdblock_tick(sat, c);
+        scu_tick(sat, c);
         scsp_tick(sat, c);
         vdp2_tick(sat, c);
     }
@@ -90,6 +91,9 @@ void saturn_sync(saturn_t *sat)
         next = cd_next;
     if (sat->smpc.pending_cmd >= 0 && sat->smpc.timer < next)
         next = sat->smpc.timer;
+    int dma_next = scu_next_event(sat);
+    if (dma_next < next)
+        next = dma_next;
     if (sat->scu.dsp.ex) /* the DSP runs alongside the CPU, instruction by instruction */
         next = 1;
     sat->deadline = next < 1 ? 1 : (int)next;
