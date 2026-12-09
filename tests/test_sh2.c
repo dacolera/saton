@@ -62,6 +62,7 @@ static void begin(void)
     sh2_reset(&cpu);
     org = CODE;
     if (jit) { /* translated code is only made for memory the CPU reaches by itself */
+        sh2_jit_flush(jit); /* the programs are written straight into the memory */
         cpu.jit = jit;
         cpu.bus.rpage[0] = cpu.bus.wpage[0] = ram;
         cpu.bus.rpage[1] = cpu.bus.wpage[1] = ram + 0x80000;
