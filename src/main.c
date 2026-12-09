@@ -310,6 +310,16 @@ int main(int argc, char **argv)
         memcpy(backup_saved, sat->backup, sizeof backup_saved);
         memcpy(backup_seen, sat->backup, sizeof backup_seen);
     }
+    /* An empty backup RAM is what a console has before its first setup;
+     * many games then only ask for the memory manager. It starts out
+     * formatted instead, as after that setup: "BackUpRam Format" four
+     * times at the start, in the odd bytes, and nothing saved. */
+    bool backup_empty = true;
+    for (size_t k = 0; k < sizeof sat->backup && backup_empty; k++)
+        backup_empty = sat->backup[k] == 0;
+    if (backup_empty)
+        for (int k = 0; k < 64; k++)
+            sat->backup[2 * k + 1] = (u8)"BackUpRam Format"[k % 16];
 
     if (bin) {
         char path[1024];
