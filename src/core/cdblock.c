@@ -557,7 +557,10 @@ static void execute(saturn_t *sat)
     }
 
     case 0x61: case 0x63: /* get sector data / get then delete sector data */
-        if (part < CD_PARTITIONS) {
+        if (part < CD_PARTITIONS && c4 != 0xFFFF && c2 != 0xFFFF
+            && (int)c2 + (int)c4 > cd->part_count[part]) {
+            report(cd, ST_REJECT); /* not all there yet */
+        } else if (part < CD_PARTITIONS) {
             sector_range(cd, (int)part, c2, c4, &cd->xfer_first, &cd->xfer_count);
             cd->xfer = XFER_SECTORS;
             cd->xfer_part = (int)part;
