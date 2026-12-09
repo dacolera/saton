@@ -270,6 +270,7 @@ void scu_slave_irq(saturn_t *sat, unsigned bit);
 void scu_dsp_run(saturn_t *sat, int instructions);
 
 /* scsp.c */
+void scsp_init(saturn_t *sat);   /* once, when the machine is made */
 void scsp_reset(saturn_t *sat);
 void scsp_cpu_reset(saturn_t *sat);  /* SNDON: the 68000 starts from its reset vector */
 u32  scsp_read(saturn_t *sat, u32 addr, unsigned size);

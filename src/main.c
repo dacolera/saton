@@ -43,6 +43,7 @@ static void usage(void)
         "  --state FILE start from a save state (made in control mode with save)\n"
         "  --wav FILE   record the sound output (44.1 kHz, 16 bit, stereo)\n"
         "  --region N   SMPC area code: 1 Japan, 4 North America, 12 Europe...\n"
+        "               (default: from the disc, North America when it allows it)\n"
         "  --trace      print every executed instruction\n"
         "  --trace-after N  start tracing only after N instructions\n"
         "  --verbose    log accesses to unmapped addresses\n"
@@ -157,6 +158,24 @@ static int do_disc_info(const char *path, bool verify)
     return rc;
 }
 
+/* The SMPC area code a disc asks for, from the area symbols in its
+ * header: North America when it allows it, then Japan, then the rest.
+ * 0 (the default) when the disc has no Saturn header. */
+static u8 disc_region(disc_t *d)
+{
+    static const struct { char sym; u8 code; } order[] = {
+        { 'U', 4 }, { 'J', 1 }, { 'T', 2 }, { 'E', 12 }, { 'B', 5 }, { 'K', 6 }, { 'A', 10 }, { 'L', 13 },
+    };
+    u8 sec[2352];
+    if (!disc_read_sector(d, 150, sec) || memcmp(sec + 16, "SEGA SEGASATURN", 15))
+        return 0;
+    const u8 *areas = sec + 16 + 0x40;
+    for (size_t i = 0; i < sizeof order / sizeof order[0]; i++)
+        if (memchr(areas, order[i].sym, 10))
+            return order[i].code;
+    return 0;
+}
+
 /* Control mode, the other side: the commands go as one request. */
 static int do_send(const char *dir, int n, char **cmds)
 {
@@ -260,6 +279,8 @@ int main(int argc, char **argv)
             fprintf(stderr, "%s: %s\n", disc, err);
             return 1;
         }
+        if (!region)
+            sat->smpc.region = disc_region(sat->cd.disc);
     }
     if (bios && !saturn_load_bios(sat, bios)) {
         fprintf(stderr, "cannot load BIOS %s (need a 512K image)\n", bios);

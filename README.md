@@ -177,6 +177,26 @@ mesmos comandos, dá exatamente o mesmo resultado. O estado inclui a memória
 de backup: carregar um estado antigo também volta os saves do jogo daquele
 momento.
 
+### Varredura de uma biblioteca
+
+`tools/sweep.sh` passa por todas as imagens de disco de uma pasta no modo de
+controle, sem janela: cada jogo roda alguns minutos de console com Start e A
+apertados de tempos em tempos, com uma imagem a cada 30 segundos.
+
+```
+tools/sweep.sh --bios BIOS --out SAIDA [--minutes 3] [--jobs N] [--match TEXTO] PASTA
+```
+
+`SAIDA/summary.tsv` traz uma linha por disco com o resultado (`ok`,
+`anomaly`, `hang` quando nenhum quadro termina por um minuto, `crash`,
+`black` ou `frozen`), o quadro alcançado e o detalhe da anomalia; cada jogo
+tem sua pasta em `SAIDA/games` com as imagens, a última resposta e, nas
+anomalias, o estado gravado. Com o ImageMagick instalado saem também folhas
+de contato (`sheet-NNN.png`) com a última imagem de cada jogo.
+
+Sem `--region`, o código de área vem do próprio disco: América do Norte
+quando o disco aceita, senão Japão, senão a primeira região que ele lista.
+
 ## Estrutura
 
 O núcleo não fala com o sistema operacional. Tudo o que depende de plataforma

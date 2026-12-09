@@ -643,6 +643,7 @@ static void test_save_state(void)
     CHECK_EQ(saturn_state_load(other, path, err, sizeof err), true);
     CHECK_EQ(other->master.bus.ctx == other, true);
     CHECK_EQ(other->master.bus.wpage[0xC0] == other->wram_hi, true);
+    CHECK_EQ(other->sound_cpu.bus.read != NULL && other->sound_cpu.bus.ctx == other, true);
     for (int i = 0; i < 3000; i++)
         saturn_step(other);
     CHECK_EQ(other->master.r[0], r0);
