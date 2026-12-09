@@ -8,7 +8,7 @@ PLATFORM ?= linux
 
 # The core: no operating system calls, only src/hal/hal.h.
 CORE := $(addprefix src/core/, sh2.c sh2_dasm.c saturn.c smpc.c scu.c vdp1.c vdp2.c vdp2_render.c \
-          inflate.c lzma.c flac.c chd.c disc.c cdblock.c m68k.c scsp.c)
+          inflate.c lzma.c flac.c chd.c disc.c gamedb.c cdblock.c m68k.c scsp.c)
 CORE_OBJ := $(CORE:%.c=build/%.o)
 
 # The platform: what the core needs (SYS) and what the front end needs.

@@ -16,7 +16,8 @@
 # results: ok, anomaly (illegal instruction, CPU outside memory, no
 # interrupts), hang (no frame finished for a minute), crash (the emulator
 # died), black (the last picture is black), frozen (unchanged for the
-# last 30 seconds or more).
+# last 30 seconds or more), needs (whatever happened, the game needs
+# hardware the emulator does not have, such as its ROM cartridge).
 set -u
 
 SATON="${SWEEP_SATON:-$(cd "$(dirname "$0")/.." && pwd)/build/saton}"
@@ -69,6 +70,10 @@ if [ "${1:-}" = "--one" ]; then
             result=frozen detail="picture unchanged for $((still / 60)) seconds"
         fi
     fi
+    needs=$(printf '%s' "$json" | grep -o '"needs": "[^"]*"' | cut -d'"' -f4)
+    if [ -n "$needs" ] && [ "$result" != crash ]; then
+        detail="needs $needs; $result${detail:+: $detail}" result=needs
+    fi
     timeout 10 "$SATON" --send "$dir" quit >/dev/null 2>&1
     sleep 0.5
     kill -9 $pid 2>/dev/null
@@ -96,7 +101,8 @@ while [ $# -gt 0 ]; do
     shift
 done
 if [ -z "$bios" ] || [ -z "$out" ] || [ -z "$folder" ]; then
-    sed -n 2,21p "$0" | sed 's/^# \{0,1\}//'
+    # the comment at the top, whatever its length
+    awk 'NR > 1 && !/^#/ { exit } NR > 1 { sub(/^# ?/, ""); print }' "$0"
     exit 1
 fi
 [ -x "$SATON" ] || { echo "build the emulator first (make)"; exit 1; }

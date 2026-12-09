@@ -27,6 +27,7 @@ struct control {
     char out[OUT_MAX];          /* what the commands printed, as JSON strings */
     size_t outlen;
     char anomaly[256];
+    char game[128];             /* "id" and "needs" of the disc, as JSON */
 
     /* watchdog */
     u32  hash;
@@ -167,6 +168,7 @@ static void send_reply(control_t *c, saturn_t *sat)
         " \"sound_cpu\": {\"state\": \"%s\", \"pc\": \"%06X\", \"illegal\": %llu},\n"
         " \"cd\": {\"status\": \"%02X\", \"hirq\": \"%04X\", \"fad\": %u, \"commands\": %llu},\n"
         " \"vdp1_commands\": %llu, \"unmapped\": %llu, \"held\": \"%04X\",\n"
+        " \"game\": %s,\n"
         " \"out\": [%s]}\n",
         (unsigned long long)sat->vdp2.frame, (unsigned long long)(sat->vdp2.frame - c->start_frame), anomaly,
         sat->vdp2.out_w, sat->vdp2.out_h, (unsigned long long)(sat->vdp2.frame - c->still_since),
@@ -178,7 +180,7 @@ static void send_reply(control_t *c, saturn_t *sat)
         (unsigned)sat->sound_cpu.pc, (unsigned long long)sat->sound_cpu.illegal,
         sat->cd.status, sat->cd.hirq, (unsigned)sat->cd.fad, (unsigned long long)sat->cd.commands,
         (unsigned long long)sat->vdp1.commands, (unsigned long long)sat->unmapped_count,
-        (unsigned)(c->held | c->pressed), c->out);
+        (unsigned)(c->held | c->pressed), c->game[0] ? c->game : "null", c->out);
     if (n < 0)
         n = 0;
     if ((size_t)n >= sizeof reply)
@@ -376,4 +378,12 @@ void control_frame(control_t *c, saturn_t *sat)
     }
     if (c->left > 0 && --c->left == 0)
         advance(c, sat);
+}
+
+void control_set_game(control_t *c, const char *id, const char *needs)
+{
+    char n[64] = "null";
+    if (needs)
+        snprintf(n, sizeof n, "\"%.60s\"", needs);
+    snprintf(c->game, sizeof c->game, "{\"id\": \"%.24s\", \"needs\": %s}", id, n);
 }
