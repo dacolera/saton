@@ -1,6 +1,7 @@
 /* Tests for the SH-2 core and the Saturn bus. Programs are hand assembled. */
 #include "saturn.h"
 #include "codecs.h"
+#include "hal.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -601,6 +602,60 @@ static void test_dasm(void)
     CHECK_STR(sh2_dasm(0, 0x412F, b, sizeof b), "mac.w   @r2+,@r1+");
     CHECK_STR(sh2_dasm(0, 0xC320, b, sizeof b), "trapa   #32");
     CHECK_STR(sh2_dasm(0, 0xFFFF, b, sizeof b), ".word   0xFFFF");
+}
+
+static void test_save_state(void)
+{
+    const char *path = "build/test_state.tmp";
+    saturn_t *sat = saturn_create(), *other = saturn_create();
+    char err[160] = "";
+    if (!sat || !other) { fails++; puts("FAIL: saturn_create"); return; }
+
+    /* 200: add #1,r0 / mov.l r0,@r1 / bra 200 / nop, r1 = 06001000 */
+    be_write(&sat->bios[0], 0x00000200, 4);
+    be_write(&sat->bios[4], 0x06002000, 4);
+    u8 *p = &sat->bios[0x200];
+    be_write(p + 0, 0xD102, 2);      /* 200 mov.l @(0x20C),r1 */
+    be_write(p + 2, 0x7001, 2);      /* 202 add #1,r0 */
+    be_write(p + 4, 0x2102, 2);      /* 204 mov.l r0,@r1 */
+    be_write(p + 6, 0xAFFC, 2);      /* 206 bra 202 */
+    be_write(p + 8, NOP, 2);
+    be_write(p + 12, 0x06001000, 4); /* 20C */
+    memcpy(other->bios, sat->bios, sizeof sat->bios);
+    saturn_reset(sat);
+    for (int i = 0; i < 5000; i++)
+        saturn_step(sat);
+    CHECK_EQ(saturn_state_save(sat, path, err, sizeof err), true);
+    for (int i = 0; i < 3000; i++)
+        saturn_step(sat);
+    u32 r0 = sat->master.r[0], pc = sat->master.pc;
+    u64 cycles = sat->master.cycles;
+    u32 stored = be_read(&sat->wram_hi[0x1000], 4);
+    CHECK_EQ(stored + 1 >= r0, true);
+
+    /* back to the state, in the same machine and in another one */
+    CHECK_EQ(saturn_state_load(sat, path, err, sizeof err), true);
+    for (int i = 0; i < 3000; i++)
+        saturn_step(sat);
+    CHECK_EQ(sat->master.r[0], r0);
+    CHECK_EQ(sat->master.pc, pc);
+    CHECK_EQ(sat->master.cycles, cycles);
+    CHECK_EQ(saturn_state_load(other, path, err, sizeof err), true);
+    CHECK_EQ(other->master.bus.ctx == other, true);
+    CHECK_EQ(other->master.bus.wpage[0xC0] == other->wram_hi, true);
+    for (int i = 0; i < 3000; i++)
+        saturn_step(other);
+    CHECK_EQ(other->master.r[0], r0);
+    CHECK_EQ(be_read(&other->wram_hi[0x1000], 4), stored);
+    CHECK_EQ(be_read(&sat->wram_hi[0x1000], 4), stored);
+
+    /* not a state */
+    CHECK_EQ(hal_file_save(path, "nothing", 7), true);
+    CHECK_EQ(saturn_state_load(sat, path, err, sizeof err), false);
+    CHECK_EQ(sat->master.r[0], r0);
+    remove(path);
+    saturn_destroy(sat);
+    saturn_destroy(other);
 }
 
 static void test_saturn_bus(void)
@@ -2249,6 +2304,7 @@ int main(void)
     }
     test_dasm();
     test_saturn_bus();
+    test_save_state();
     test_smpc();
     test_scu_and_timing();
     test_vdp2_render();

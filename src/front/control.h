@@ -13,6 +13,8 @@
  *   shot [FILE]       the last frame as PNG (DIR/screen.png)
  *   peek ADDR LEN     bytes of memory, in hex
  *   poke ADDR VALUE [SIZE]
+ *   save [FILE]       the whole machine to a file (DIR/state)
+ *   load [FILE]       back to a saved state
  *   speed real|max    pace of the frames run: the console's, or flat out
  *   status            nothing; the answer always has the state
  *   quit              leave the emulator
@@ -21,7 +23,7 @@
  * commands printed, and the anomaly that stopped the request, if any.
  * A watchdog looks at every frame: an illegal instruction, the main CPU
  * running outside memory or taking no interrupt for 10 seconds stop the
- * request at once and leave DIR/anomaly.png. */
+ * request at once and leave DIR/anomaly.png and DIR/anomaly.state. */
 typedef struct control control_t;
 
 control_t *control_open(const char *dir, bool realtime, char *err, size_t errcap);
