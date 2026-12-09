@@ -239,6 +239,7 @@ static void dsp_flags32(scu_dsp_t *d, u32 r)
 static void dsp_operation(scu_dsp_t *d, u32 op, bool inc[4])
 {
     u32 acl = (u32)d->ac, pl = (u32)d->p, r;
+    s64 mul = sext48((s64)d->rx * (s64)d->ry); /* the operands as they were before this instruction */
 
     d->alu = d->ac;
     switch ((op >> 26) & 0xF) {
@@ -280,7 +281,7 @@ static void dsp_operation(scu_dsp_t *d, u32 op, bool inc[4])
     if (op & 0x02000000)
         d->rx = (s32)dsp_src(d, (op >> 20) & 7, inc);
     switch ((op >> 23) & 3) {
-    case 2: d->p = sext48((s64)d->rx * (s64)d->ry); break;
+    case 2: d->p = mul; break;
     case 3: d->p = (s64)(s32)dsp_src(d, (op >> 20) & 7, inc); break;
     }
 

@@ -2272,7 +2272,7 @@ static void test_scu_dsp(void)
     static const u32 program[] = {
         0x02400000, /* MOV MC0,X */
         0x00090000, /* MOV MC0,Y */
-        0x01000000, /* MOV MUL,P */
+        0x03400000, /* MOV MC0,X / MOV MUL,P: the product of the X and Y from before */
         0x00020000, /* CLR A */
         0x18040000, /* AD2 / MOV ALU,A */
         0x00003109, /* MOV ALL,MC1 */
@@ -2283,6 +2283,7 @@ static void test_scu_dsp(void)
     saturn_write(sat, 0x05FE0088, 0x00, 4);          /* PDA: page 0 */
     saturn_write(sat, 0x05FE008C, 3, 4);
     saturn_write(sat, 0x05FE008C, (u32)-4, 4);
+    saturn_write(sat, 0x05FE008C, 5, 4);
     saturn_write(sat, 0x05FE0080, 0x8000, 4);        /* PPAF: load PC = 0 */
     for (unsigned i = 0; i < sizeof program / sizeof program[0]; i++)
         saturn_write(sat, 0x05FE0084, program[i], 4);
