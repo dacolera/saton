@@ -57,6 +57,8 @@ typedef struct sh2 {
     sh2_jit_t *jit;
     s32 jit_left, jit_start;   /* cycles a block may still spend, and how many it had when last counted */
     u32 jit_tmp;               /* a value a block keeps across a call */
+    u32 jit_link;              /* where in the code memory the jump is that a block was left by for
+                                * want of the next block, 0 = none */
     u32 jit_from;              /* address of the branch a block was left through, 0 = none */
 
     /* The strongest interrupt request, worked out again only after
@@ -100,6 +102,11 @@ static inline void sh2_stop(sh2_t *s);
  * code made on the spot. */
 sh2_jit_t *sh2_jit_create(void);
 void sh2_jit_destroy(sh2_jit_t *j);
+/* To be called for every write to memory the CPUs reach by themselves
+ * that does not go through sh2_mem_write. */
+void sh2_jit_touch(sh2_jit_t *j, u32 addr);
+/* Forgets all translated code: for when memory was changed wholesale. */
+void sh2_jit_flush(sh2_jit_t *j);
 
 /* Wait loops. A loop that comes back to its top with every register as it
  * was, having written nothing and read only plain memory (or the timer

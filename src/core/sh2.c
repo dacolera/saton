@@ -299,9 +299,11 @@ void sh2_mem_write(sh2_t *s, u32 addr, u32 value, unsigned size)
     switch (addr >> 29) {
     case 0: case 1: {
         u8 *page = s->bus.wpage[(addr >> 19) & 0xFF];
-        if (page)
+        if (page) {
+            if (s->jit)
+                sh2_jit_touch(s->jit, addr);
             be_write(page + (addr & 0x7FFFF), value, size);
-        else
+        } else
             s->bus.write(s->bus.ctx, addr & 0x07FFFFFF, value, size);
         break;
     }
@@ -1084,13 +1086,24 @@ static inline void jit_go(sh2_t *s)
     }
     s->idle.at_top = false;
     s->jit_from = 0;
+    s->jit_link = 0;
     s->jit_left = s->jit_start = jit_budget(s);
     ((void (*)(sh2_t *))(uintptr_t)(s->jit->xbase + b->code))(s);
     jit_commit(s);
-    if (s->frt_div && s->frt_acc >= s->frt_div)
-        frt_count(s);
     if (s->jit_from && s->pc < s->jit_from && s->jit_from - s->pc <= 64)
         idle_edge(s);
+    if (s->jit_link) {
+        /* the block ended at a jump with nowhere to go yet: the block for
+         * where the CPU is now is where it goes from now on */
+        sh2_jit_t *j = s->jit;
+        u32 site = s->jit_link, flushes = j->flushes;
+        const jit_block_t *next = jit_block(s);
+
+        if (next && flushes == j->flushes) {
+            u32 rel = next->code + JIT_LINK_ENTRY - (site + 4);
+            memcpy(j->wbase + site, &rel, 4);
+        }
+    }
 }
 
 int sh2_run(sh2_t *s, int budget)

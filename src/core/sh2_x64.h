@@ -7,14 +7,23 @@
  *
  * - The cycles a turn may still spend are kept in a host register and
  *   counted down after every instruction; the block is left as soon as
- *   they run out. The budget also ends where the free running timer has
- *   its next count, so that count happens at the same instruction.
+ *   they run out. The budget also ends where the free running timer next
+ *   wraps or matches, so that happens after the same instruction.
  * - Memory the CPU reaches by itself is read and written in line. Any
  *   other access goes through a helper that first brings the cycle count
  *   up to date, since devices may look at it, and afterwards cuts the
  *   budget short if an interrupt may have come up.
  * - An instruction without a translation of its own is carried out by the
  *   interpreter's own code, called from the block.
+ *
+ * - A block that ends at a known address goes straight into the block for
+ *   that address while there are cycles left, without going back to the
+ *   dispatcher. The dispatcher compares a block with the guest code before
+ *   running it; the direct way in cannot afford that, so every write to
+ *   work RAM, by a CPU or through the bus, bumps a counter of its 4K page,
+ *   and the direct way in is only taken while the counter of the block's
+ *   page is what it was when the block was last compared. A block never
+ *   crosses a 4K page.
  *
  * The guest registers stay in the CPU structure; host registers hold them
  * only inside one instruction.
@@ -24,7 +33,7 @@
 
 #include <stddef.h>
 
-#define JIT_CODE_BYTES   (16u << 20)
+#define JIT_CODE_BYTES   (64u << 20)
 #define JIT_BLOCK_OPS    31          /* instructions in a block, at most */
 #define JIT_TABLE        (1u << 20)  /* one entry per instruction address in a megabyte, twice */
 #define JIT_ROOM         16384       /* free code space asked for before a block is started */
@@ -34,8 +43,18 @@
 typedef struct {
     u32 pc;
     u32 len;                         /* bytes of guest code translated, 0 = empty entry */
-    u32 code;                        /* where its host code is, from the start of the code memory; */
-} jit_block_t;                       /* a copy of the guest code comes right before it */
+    u32 code;                        /* where its host code is, from the start of the code memory */
+    u32 gen;                         /* write count of its page when it was last compared with the guest code */
+} jit_block_t;                       /* the translated code knows this layout */
+
+/* In the code memory a block is: a copy of its guest code, the way in from
+ * the dispatcher, the way in from another block, the body. Nothing there
+ * is written again once the block is made, except the jumps to other
+ * blocks when they are filled in: writing next to code that runs is very
+ * slow on this kind of processor. */
+#define JIT_COPY_BYTES   ((JIT_BLOCK_OPS + 1) * 2)
+#define JIT_HEAD_BYTES   JIT_COPY_BYTES
+#define JIT_LINK_ENTRY   20          /* from the dispatcher's way in to the other one */
 
 struct sh2_jit {
     hal_exec_t *mem;
@@ -46,7 +65,52 @@ struct sh2_jit {
     /* Loop tops that kept not being wait loops: they are no longer
      * watched, so that their turns run translated from the start. */
     struct { u32 pc; u8 tries; } loops[JIT_LOOPS];
+    /* Write counts: one per 4K page of each stretch of memory the CPUs
+     * write by themselves, found through the same 512K pages as the
+     * memory (mirrors share them). */
+    u32        *genpage[256];
+    u32         gens[8][128];
+    u32         gen_fixed;           /* for memory that is never written */
+    /* Pieces of host code every block uses, made once at the start of
+     * the code memory: the slow ways of reading and writing by size, the
+     * way out, and the jump to an address held in a register. */
+    u8         *t_read[3], *t_write[3], *t_leave, *t_jump;
+    bool        ready, no_links;
+    u32         flushes;             /* times the code memory was emptied */
 };
+
+/* Finds out which stretches of memory there are, from the bus of a CPU. */
+static void jit_setup(sh2_jit_t *j, const sh2_t *s)
+{
+    int n = 0;
+
+    j->ready = true;
+    for (int i = 0; i < 256; i++) {
+        int k;
+        if (!s->bus.wpage[i])
+            continue;
+        for (k = 0; k < i && s->bus.wpage[k] != s->bus.wpage[i]; k++)
+            ;
+        if (k < i)        j->genpage[i] = j->genpage[k];
+        else if (n < 8)   j->genpage[i] = j->gens[n++];
+        else              j->no_links = true; /* more than was planned for: every block is compared */
+    }
+}
+
+static inline u32 *jit_gen(sh2_jit_t *j, u32 addr)
+{
+    u32 *g = j->genpage[(addr >> 19) & 0xFF];
+
+    return g ? &g[(addr >> 12) & 0x7F] : &j->gen_fixed;
+}
+
+void sh2_jit_touch(sh2_jit_t *j, u32 addr)
+{
+    u32 *g = j->genpage[(addr >> 19) & 0xFF];
+
+    if (g)
+        g[(addr >> 12) & 0x7F]++;
+}
 
 sh2_jit_t *sh2_jit_create(void)
 {
@@ -73,10 +137,30 @@ void sh2_jit_destroy(sh2_jit_t *j)
     free(j);
 }
 
+void sh2_jit_flush(sh2_jit_t *j)
+{
+    memset(j->table, 0, sizeof j->table);
+    j->used = 0;
+    j->flushes++;
+}
+
 /* ---- what the blocks call ---------------------------------------------- */
 
+/* Cycles until the free running timer does something other than count:
+ * wrap around or match one of its compare registers. */
+static s64 jit_timer_event(const sh2_t *s)
+{
+    u32 n = 0x10000u - s->frc;
+    u32 a = (u16)(s->ocra - s->frc), b = (u16)(s->ocrb - s->frc);
+
+    if (a && a < n) n = a;
+    if (b && b < n) n = b;
+    return (s64)(n - 1) * s->frt_div + ((s64)s->frt_div - (s64)s->frt_acc);
+}
+
 /* Cycles a block may spend from here: up to the end of the turn and up to
- * the next count of the timer. */
+ * the next thing the timer does, so that it happens after the same
+ * instruction as when every count is made in its time. */
 static int jit_budget(const sh2_t *s)
 {
     s64 left = (s64)(s->run_until - s->cycles);
@@ -86,7 +170,7 @@ static int jit_budget(const sh2_t *s)
     if (left > (1 << 30))
         left = 1 << 30;
     if (s->frt_div) {
-        s64 f = (s64)s->frt_div - (s64)s->frt_acc;
+        s64 f = jit_timer_event(s);
         if (f < left)
             left = f < 0 ? 0 : f;
     }
@@ -99,8 +183,11 @@ static void jit_commit(sh2_t *s)
     u32 used = (u32)(s->jit_start - s->jit_left);
 
     s->cycles += used;
-    if (s->frt_div)
+    if (s->frt_div) {
         s->frt_acc += used;
+        if (s->frt_acc >= s->frt_div)
+            frt_count(s); /* plain counts, or the event the budget ended at */
+    }
     s->jit_start = s->jit_left;
 }
 
@@ -189,6 +276,7 @@ static void jit_div0s(sh2_t *s, u32 n, u32 m)
 /* ---- emitter ----------------------------------------------------------- */
 
 typedef struct {
+    sh2_jit_t *j;
     u8  *p;                          /* write position */
     struct { u8 *at; u32 pc; bool set_pc; int done; } stub[2 * JIT_BLOCK_OPS + 4];
     int  nstubs;
@@ -202,7 +290,11 @@ static inline void e32(em_t *e, u32 v)      { memcpy(e->p, &v, 4); e->p += 4; }
 static inline void e64(em_t *e, u64 v)      { memcpy(e->p, &v, 8); e->p += 8; }
 
 /* [rbx + off] as the memory operand, reg in the other field */
-static inline void modrm(em_t *e, unsigned reg, u32 off) { e8(e, 0x83 | (reg << 3)); e32(e, off); }
+static inline void modrm(em_t *e, unsigned reg, u32 off)
+{
+    if (off < 128) { e8(e, 0x43 | (reg << 3)); e8(e, off); } /* the registers: one byte is enough */
+    else           { e8(e, 0x83 | (reg << 3)); e32(e, off); }
+}
 
 enum { EAX = 0, ECX = 1, EDX = 2, ESI = 6, EDI = 7 };
 
@@ -229,12 +321,9 @@ enum { CC_B = 0x92, CC_AE = 0x93, CC_E = 0x94, CC_A = 0x97, CC_GE = 0x9D, CC_G =
 
 static void set_t_cc(em_t *e, unsigned cc)
 {
-    e8(e, 0x0F); e8(e, cc); e8(e, 0xC2);       /* setcc dl */
-    ld(e, EAX, OFF(sr));
-    e8(e, 0x83); e8(e, 0xE0); e8(e, 0xFE);     /* and eax, ~1 */
-    e8(e, 0x0F); e8(e, 0xB6); e8(e, 0xD2);     /* movzx edx, dl */
-    e8(e, 0x09); e8(e, 0xD0);                  /* or eax, edx */
-    st(e, OFF(sr), EAX);
+    e8(e, 0x0F); e8(e, cc); e8(e, 0xC0);               /* setcc al */
+    e8(e, 0x80); modrm(e, 4, OFF(sr)); e8(e, 0xFE);    /* and byte [sr], ~1 */
+    e8(e, 0x08); modrm(e, EAX, OFF(sr));               /* or byte [sr], al */
 }
 
 static void leave(em_t *e)
@@ -270,6 +359,16 @@ static void spend(em_t *e, int cyc)
     e8(e, 0x41); e8(e, 0x83); e8(e, 0xEF); e8(e, (unsigned)cyc); /* sub r15d, cyc */
 }
 
+static void call_rel(em_t *e, const u8 *to)
+{
+    e8(e, 0xE8); e32(e, (u32)(to - (e->p + 4)));
+}
+
+static void jmp_rel(em_t *e, const u8 *to)
+{
+    e8(e, 0xE9); e32(e, (u32)(to - (e->p + 4)));
+}
+
 /* eax = address; leaves the value in eax, sign extended. */
 static void mem_read(em_t *e, unsigned size)
 {
@@ -293,17 +392,9 @@ static void mem_read(em_t *e, unsigned size)
         e8(e, 0x0F); e8(e, 0x38); e8(e, 0xF0); e8(e, 0x04); e8(e, 0x02);    /* movbe eax, [rdx+rax] */
     }
     e8(e, 0xEB); done = e->p; e8(e, 0);                    /* jmp done */
-
     *slow1 = (u8)(e->p - (slow1 + 1));
     *slow2 = (u8)(e->p - (slow2 + 1));
-    st_left(e);
-    e8(e, 0x89); e8(e, 0xC6);                              /* mov esi, eax */
-    e8(e, 0x48); e8(e, 0x89); e8(e, 0xDF);                 /* mov rdi, rbx */
-    e8(e, 0xBA); e32(e, size);                             /* mov edx, size */
-    call(e, (uintptr_t)jit_read);
-    ld_left(e);
-    if (size == 1)      { e8(e, 0x0F); e8(e, 0xBE); e8(e, 0xC0); } /* movsx eax, al */
-    else if (size == 2) e8(e, 0x98);                               /* cwde */
+    call_rel(e, e->j->t_read[size >> 1]);
     *done = (u8)(e->p - (done + 1));
 }
 
@@ -320,6 +411,13 @@ static void mem_write(em_t *e, unsigned size)
     e8(e, 0x48); e8(e, 0x8B); e8(e, 0x94); e8(e, 0xCB); e32(e, OFF(bus.wpage));
     e8(e, 0x48); e8(e, 0x85); e8(e, 0xD2);
     e8(e, 0x74); slow2 = e->p; e8(e, 0);
+    /* one more write to this 4K page */
+    e8(e, 0x48); e8(e, 0xBE); e64(e, (u64)(uintptr_t)e->j->genpage);     /* mov rsi, genpage */
+    e8(e, 0x48); e8(e, 0x8B); e8(e, 0x34); e8(e, 0xCE);                 /* mov rsi, [rsi+rcx*8] */
+    e8(e, 0x89); e8(e, 0xC1);                                           /* mov ecx, eax */
+    e8(e, 0xC1); e8(e, 0xE9); e8(e, 12);                                /* shr ecx, 12 */
+    e8(e, 0x83); e8(e, 0xE1); e8(e, 0x7F);                              /* and ecx, 0x7F */
+    e8(e, 0xFF); e8(e, 0x04); e8(e, 0x8E);                              /* inc dword [rsi+rcx*4] */
     e8(e, 0x25); e32(e, 0x7FFFFu & ~(size - 1));
     if (size == 1) {
         e8(e, 0x40); e8(e, 0x88); e8(e, 0x3C); e8(e, 0x02);                 /* mov [rdx+rax], dil */
@@ -329,17 +427,98 @@ static void mem_write(em_t *e, unsigned size)
         e8(e, 0x0F); e8(e, 0x38); e8(e, 0xF1); e8(e, 0x3C); e8(e, 0x02);    /* movbe [rdx+rax], edi */
     }
     e8(e, 0xEB); done = e->p; e8(e, 0);
-
     *slow1 = (u8)(e->p - (slow1 + 1));
     *slow2 = (u8)(e->p - (slow2 + 1));
-    st_left(e);
-    e8(e, 0x89); e8(e, 0xFA);                              /* mov edx, edi */
-    e8(e, 0x89); e8(e, 0xC6);                              /* mov esi, eax */
-    e8(e, 0x48); e8(e, 0x89); e8(e, 0xDF);                 /* mov rdi, rbx */
-    e8(e, 0xB9); e32(e, size);                             /* mov ecx, size */
-    call(e, (uintptr_t)jit_write);
-    ld_left(e);
+    call_rel(e, e->j->t_write[size >> 1]);
     *done = (u8)(e->p - (done + 1));
+}
+
+/* The pieces of host code shared by all blocks. */
+static void jit_thunks(sh2_jit_t *j)
+{
+    em_t em, *e = &em;
+
+    e->j = j;
+    e->p = j->wbase;
+    for (unsigned k = 0; k < 3; k++) {
+        unsigned size = 1u << k;
+
+        /* slow read: eax = address, value back in eax. Called, so the
+         * stack is 8 off the 16 the C code wants. */
+        j->t_read[k] = e->p;
+        e8(e, 0x48); e8(e, 0x83); e8(e, 0xEC); e8(e, 8);       /* sub rsp, 8 */
+        st_left(e);
+        e8(e, 0x89); e8(e, 0xC6);                              /* mov esi, eax */
+        e8(e, 0x48); e8(e, 0x89); e8(e, 0xDF);                 /* mov rdi, rbx */
+        e8(e, 0xBA); e32(e, size);                             /* mov edx, size */
+        call(e, (uintptr_t)jit_read);
+        ld_left(e);
+        if (size == 1)      { e8(e, 0x0F); e8(e, 0xBE); e8(e, 0xC0); } /* movsx eax, al */
+        else if (size == 2) e8(e, 0x98);                               /* cwde */
+        e8(e, 0x48); e8(e, 0x83); e8(e, 0xC4); e8(e, 8);       /* add rsp, 8 */
+        e8(e, 0xC3);
+
+        /* slow write: eax = address, edi = value */
+        j->t_write[k] = e->p;
+        e8(e, 0x48); e8(e, 0x83); e8(e, 0xEC); e8(e, 8);
+        st_left(e);
+        e8(e, 0x89); e8(e, 0xFA);                              /* mov edx, edi */
+        e8(e, 0x89); e8(e, 0xC6);                              /* mov esi, eax */
+        e8(e, 0x48); e8(e, 0x89); e8(e, 0xDF);                 /* mov rdi, rbx */
+        e8(e, 0xB9); e32(e, size);                             /* mov ecx, size */
+        call(e, (uintptr_t)jit_write);
+        ld_left(e);
+        e8(e, 0x48); e8(e, 0x83); e8(e, 0xC4); e8(e, 8);
+        e8(e, 0xC3);
+    }
+
+    j->t_leave = e->p;
+    leave(e);
+
+    /* Jump to the address in r14d, which is in the CPU's PC already.
+     * eax = address of the branch, flags = from counting its cycles. */
+    j->t_jump = e->p;
+    {
+        u8 *out[4];
+        int nout = 0;
+
+        e8(e, 0x0F); e8(e, 0x8E); out[nout++] = e->p; e32(e, 0);           /* jle out */
+        if (!j->no_links) {
+            /* A short way back may be the top of a loop: the dispatcher's. */
+            e8(e, 0x89); e8(e, 0xC2);                                      /* mov edx, eax */
+            e8(e, 0x44); e8(e, 0x29); e8(e, 0xF2);                         /* sub edx, r14d */
+            e8(e, 0xFF); e8(e, 0xCA);                                      /* dec edx */
+            e8(e, 0x83); e8(e, 0xFA); e8(e, 64);                           /* cmp edx, 64 */
+            e8(e, 0x0F); e8(e, 0x82); out[nout++] = e->p; e32(e, 0);       /* jb out */
+            /* the block for the target, looked up in the table */
+            e8(e, 0x44); e8(e, 0x89); e8(e, 0xF2);                         /* mov edx, r14d */
+            e8(e, 0x44); e8(e, 0x89); e8(e, 0xF1);                         /* mov ecx, r14d */
+            e8(e, 0xD1); e8(e, 0xEA);                                      /* shr edx, 1 */
+            e8(e, 0x81); e8(e, 0xE2); e32(e, 0x7FFFF);                     /* and edx, 0x7FFFF */
+            e8(e, 0xC1); e8(e, 0xE9); e8(e, 7);                            /* shr ecx, 7 */
+            e8(e, 0x81); e8(e, 0xE1); e32(e, 0x80000);                     /* and ecx, 0x80000 */
+            e8(e, 0x09); e8(e, 0xCA);                                      /* or edx, ecx */
+            e8(e, 0x48); e8(e, 0xC1); e8(e, 0xE2); e8(e, 4);               /* shl rdx, 4 */
+            e8(e, 0x48); e8(e, 0xB9); e64(e, (u64)(uintptr_t)j->table);    /* mov rcx, table */
+            e8(e, 0x48); e8(e, 0x01); e8(e, 0xCA);                         /* add rdx, rcx */
+            e8(e, 0x44); e8(e, 0x39); e8(e, 0x32);                         /* cmp [rdx], r14d */
+            e8(e, 0x0F); e8(e, 0x85); out[nout++] = e->p; e32(e, 0);       /* jne out */
+            e8(e, 0x8B); e8(e, 0x4A); e8(e, 4);                            /* mov ecx, [rdx+4] */
+            e8(e, 0x85); e8(e, 0xC9);                                      /* test ecx, ecx */
+            e8(e, 0x0F); e8(e, 0x84); out[nout++] = e->p; e32(e, 0);       /* jz out */
+            e8(e, 0x8B); e8(e, 0x52); e8(e, 8);                            /* mov edx, [rdx+8] */
+            e8(e, 0x48); e8(e, 0xB9); e64(e, (u64)(uintptr_t)(j->xbase + JIT_LINK_ENTRY)); /* mov rcx, code + way in */
+            e8(e, 0x48); e8(e, 0x01); e8(e, 0xCA);                         /* add rdx, rcx */
+            e8(e, 0xFF); e8(e, 0xE2);                                      /* jmp rdx */
+        }
+        for (int i = 0; i < nout; i++) {
+            u32 rel = (u32)(e->p - (out[i] + 4));
+            memcpy(out[i], &rel, 4);
+        }
+        st(e, OFF(jit_from), EAX);
+        leave(e);
+    }
+    j->used = (size_t)(e->p - j->wbase);
 }
 
 /* fn(cpu, a, b) for work that is plain arithmetic on the CPU state */
@@ -638,15 +817,57 @@ static void emit_interp(em_t *e, u16 op, u32 pc)
     ld_left(e);
 }
 
-/* The end of a turn through a taken branch: target in r14d when reg. */
-static void leave_taken(em_t *e, int cyc, bool reg, u32 target, u32 from, int done)
+/* The end of a block through a taken branch to an address only known
+ * when it runs, held in r14d. */
+static void leave_taken(em_t *e, int cyc, u32 from, int done)
 {
-    spend(e, cyc);
-    if (reg) st_r14(e, OFF(pc));
-    else     mov_mi(e, OFF(pc), target);
-    mov_mi(e, OFF(jit_from), from);
     add_executed(e, done);
-    leave(e);
+    st_r14(e, OFF(pc));
+    mov_eax(e, from);
+    spend(e, cyc);
+    jmp_rel(e, e->j->t_jump);
+}
+
+/* The end of a block at a known address: on into the block for it when
+ * there are cycles left, back to the dispatcher otherwise. cyc is what the
+ * last instruction costs, or -1 when that was counted already and cycles
+ * are known to be left. from is the address of the branch taken, 0 when
+ * the block simply ran on.
+ *
+ * The jump into the next block starts out as a jump to the line after it,
+ * which tells the dispatcher where the jump is; the dispatcher fills it in
+ * once the next block exists. */
+static void leave_linked(em_t *e, int cyc, u32 target, u32 from, int done)
+{
+    u8 *out[3];
+    int nout = 0;
+
+    add_executed(e, done);
+    if (cyc >= 0) {
+        spend(e, cyc);
+        e8(e, 0x0F); e8(e, 0x8E); out[nout++] = e->p; e32(e, 0);       /* jle out */
+    }
+    if (!e->j->no_links) {
+        if (from && target < from && from - target <= 64) {
+            /* The top of a loop. The dispatcher has to see it for as long
+             * as the loop may turn out to be a wait loop. */
+            e8(e, 0x48); e8(e, 0xB8); e64(e, (u64)(uintptr_t)&e->j->loops[(target >> 1) & (JIT_LOOPS - 1)]);
+            e8(e, 0x81); e8(e, 0x38); e32(e, target);                  /* cmp dword [rax], target */
+            e8(e, 0x0F); e8(e, 0x85); out[nout++] = e->p; e32(e, 0);   /* jne out */
+            e8(e, 0x80); e8(e, 0x78); e8(e, 4); e8(e, JIT_LOOP_TRIES); /* cmp byte [rax+4], tries */
+            e8(e, 0x0F); e8(e, 0x82); out[nout++] = e->p; e32(e, 0);   /* jb out */
+        }
+        e8(e, 0xE9); u8 *site = e->p; e32(e, 0);                       /* jmp next block */
+        mov_mi(e, OFF(jit_link), (u32)(site - e->j->wbase));
+    }
+    for (int i = 0; i < nout; i++) {
+        u32 rel = (u32)(e->p - (out[i] + 4));
+        memcpy(out[i], &rel, 4);
+    }
+    mov_mi(e, OFF(pc), target);
+    if (from)
+        mov_mi(e, OFF(jit_from), from);
+    jmp_rel(e, e->j->t_leave);
 }
 
 /* Translates the block that starts at pc into b. src points at its guest
@@ -655,22 +876,41 @@ static void leave_taken(em_t *e, int cyc, bool reg, u32 target, u32 from, int do
 static bool jit_translate(sh2_jit_t *j, jit_block_t *b, u32 pc, const u8 *src, u32 room)
 {
     em_t em, *e = &em;
-    u8 *copy = j->wbase + j->used, *start = copy + (JIT_BLOCK_OPS + 1) * 2;
+    u8 *copy = j->wbase + j->used, *start = copy + JIT_HEAD_BYTES;
+    u8 *body, *stale, *stale2;
     u32 at = pc, len = 0;
     int done = 0;
     bool open = true; /* the block still runs on into the next instruction */
 
+    e->j = j;
     e->p = start;
     e->nstubs = 0;
+    /* the way in from the dispatcher */
     e8(e, 0x53);                             /* push rbx */
     e8(e, 0x41); e8(e, 0x57);                /* push r15 */
     e8(e, 0x41); e8(e, 0x56);                /* push r14 */
     e8(e, 0x48); e8(e, 0x89); e8(e, 0xFB);   /* mov rbx, rdi */
     ld_left(e);
+    e8(e, 0xE9); body = e->p; e32(e, 0);     /* jmp body */
+    /* the way in from another block: only if this is still the block
+     * the table has for the address, and nothing was written to the page
+     * since it was last compared with the guest code */
+    e8(e, 0x48); e8(e, 0xB9); e64(e, (u64)(uintptr_t)b);               /* mov rcx, table entry */
+    e8(e, 0x81); e8(e, 0x79); e8(e, 8); e32(e, (u32)(start - j->wbase)); /* cmp dword [rcx+8], this code */
+    e8(e, 0x0F); e8(e, 0x85); stale = e->p; e32(e, 0);                 /* jne stale */
+    e8(e, 0x48); e8(e, 0xB8); e64(e, (u64)(uintptr_t)jit_gen(j, pc));  /* mov rax, count of the page */
+    e8(e, 0x8B); e8(e, 0x00);                                          /* mov eax, [rax] */
+    e8(e, 0x3B); e8(e, 0x41); e8(e, 12);                               /* cmp eax, [rcx+12] */
+    e8(e, 0x0F); e8(e, 0x85); stale2 = e->p; e32(e, 0);                /* jne stale */
+    {
+        u32 rel = (u32)(e->p - (body + 4));
+        memcpy(body, &rel, 4);
+    }
 
-    while (open && done < JIT_BLOCK_OPS && len + 4 <= room) {
+    while (open && done < JIT_BLOCK_OPS && len + 2 <= room) {
         u16 op = (u16)be_read(src + len, 2);
-        u16 slot = (u16)be_read(src + len + 2, 2);
+        bool has_slot = len + 4 <= room; /* the next instruction is in the same page */
+        u16 slot = has_slot ? (u16)be_read(src + len + 2, 2) : 0;
         unsigned hi = op >> 8;
         bool cond = hi == 0x89 || hi == 0x8B || hi == 0x8D || hi == 0x8F;
         bool delayed = hi == 0x8D || hi == 0x8F || (op >> 12) == 0xA || (op >> 12) == 0xB ||
@@ -697,20 +937,22 @@ static bool jit_translate(sh2_jit_t *j, jit_block_t *b, u32 pc, const u8 *src, u
             if ((op >> 12) == 0xB || (op & 0xF0FF) == 0x400B)     /* BSR, JSR */
                 mov_mi(e, OFF(pr), at + 4);
             if (delayed) {
-                slot_cyc = is_branch_op(slot) ? 0 : emit_op(e, slot, at + 2);
+                slot_cyc = !has_slot || is_branch_op(slot) ? 0 : emit_op(e, slot, at + 2);
                 if (!slot_cyc) {
-                    /* a slot without a translation: the interpreter takes
-                     * the whole branch, and the turn ends there */
+                    /* a slot without a translation, or in the next page:
+                     * the interpreter takes the whole branch, and the
+                     * block ends there */
                     e->p = first;
                     emit_interp(e, op, at);
                     add_executed(e, done + 1);
-                    leave(e);
-                    len += 4;
+                    jmp_rel(e, j->t_leave);
+                    len += 2;
                     open = false;
                     break;
                 }
             }
-            leave_taken(e, (delayed ? 2 + slot_cyc : 3), reg, target, at, done + 1);
+            if (reg) leave_taken(e, 2 + slot_cyc, at, done + 1);
+            else     leave_linked(e, delayed ? 2 + slot_cyc : 3, target, at, done + 1);
             if (!cond) {
                 len += 4;
                 open = false;
@@ -735,24 +977,43 @@ static bool jit_translate(sh2_jit_t *j, jit_block_t *b, u32 pc, const u8 *src, u
     }
     if (done == 0 && open)
         return false;
-    if (open) {
-        mov_mi(e, OFF(pc), at);
-        add_executed(e, done);
-        leave(e);
+    if (open)
+        leave_linked(e, -1, at, 0, done);
+    {
+        /* reached from another block after a write to the page: back to
+         * the dispatcher, which compares */
+        u32 rel = (u32)(e->p - (stale + 4));
+        memcpy(stale, &rel, 4);
+        rel = (u32)(e->p - (stale2 + 4));
+        memcpy(stale2, &rel, 4);
+        mov_mi(e, OFF(pc), pc);
+        jmp_rel(e, j->t_leave);
     }
-    for (int i = 0; i < e->nstubs; i++) {
-        u32 rel = (u32)(e->p - (e->stub[i].at + 4));
-        memcpy(e->stub[i].at, &rel, 4);
-        if (e->stub[i].set_pc)
-            mov_mi(e, OFF(pc), e->stub[i].pc);
-        add_executed(e, e->stub[i].done);
-        leave(e);
+    if (e->nstubs) {
+        /* Out of cycles after an instruction. Each such way out says how
+         * many instructions were done; the rest is common: the PC is that
+         * many instructions on from the start of the block, unless the
+         * interpreter left it right already. */
+        u8 *with_pc = e->p, *without;
+
+        e8(e, 0x8D); e8(e, 0x04); e8(e, 0x55); e32(e, pc);           /* lea eax, [rdx*2 + pc] */
+        st(e, OFF(pc), EAX);
+        without = e->p;
+        e8(e, 0x48); e8(e, 0x01); modrm(e, EDX, OFF(executed));      /* add [executed], rdx */
+        jmp_rel(e, j->t_leave);
+        for (int i = 0; i < e->nstubs; i++) {
+            u32 rel = (u32)(e->p - (e->stub[i].at + 4));
+            memcpy(e->stub[i].at, &rel, 4);
+            e8(e, 0xBA); e32(e, (u32)e->stub[i].done);               /* mov edx, done */
+            jmp_rel(e, e->stub[i].set_pc ? with_pc : without);
+        }
     }
 
     b->pc = pc;
     b->len = len;
     b->code = (u32)(start - j->wbase);
     memcpy(copy, src, len);
+    b->gen = *jit_gen(j, pc);
     j->used = (size_t)(e->p - j->wbase);
     return true;
 }
@@ -772,16 +1033,19 @@ static const jit_block_t *jit_block(sh2_t *s)
     jit_block_t *b = &j->table[((pc >> 1) & 0x7FFFF) | ((pc >> 7) & 0x80000)];
 
 
-    /* the guest code is compared every time: programs load and change
-     * code through too many doors to watch them all */
-    if (b->pc == pc && b->len && !memcmp(src, j->wbase + b->code - (JIT_BLOCK_OPS + 1) * 2, b->len))
+    /* the guest code is compared every time a block is run from here */
+    if (b->pc == pc && b->len && !memcmp(src, j->wbase + b->code - JIT_HEAD_BYTES, b->len)) {
+        b->gen = *jit_gen(j, pc); /* good as of now */
         return b;
-    if (j->used + JIT_ROOM > JIT_CODE_BYTES) { /* full: start over */
-        memset(j->table, 0, sizeof j->table);
-        j->used = 0;
     }
+    if (!j->ready)
+        jit_setup(j, s);
+    if (j->used + JIT_ROOM > JIT_CODE_BYTES) /* full: start over */
+        sh2_jit_flush(j);
+    if (!j->used)
+        jit_thunks(j);
     b->len = 0;
-    if (!jit_translate(j, b, pc, src, 0x80000 - (pc & 0x7FFFF)))
+    if (!jit_translate(j, b, pc, src, 0x1000 - (pc & 0xFFF)))
         return NULL;
     return b;
 }

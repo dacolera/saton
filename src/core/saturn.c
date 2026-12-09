@@ -194,6 +194,8 @@ void saturn_write(saturn_t *sat, u32 addr, u32 value, unsigned size)
         return;
     if (p == sat->vdp2_vram || p == sat->vdp2_cram)
         vdp2_flush(sat); /* lines not drawn yet must not see this */
+    else if (sat->master.jit && (p == sat->wram_lo || p == sat->wram_hi))
+        sh2_jit_touch(sat->master.jit, addr); /* there may be translated code for this */
     be_write(p + (addr & mask), value, size);
 }
 
@@ -253,6 +255,8 @@ bool saturn_load_bios(saturn_t *sat, const char *path)
     if (!f)
         return false;
     bool ok = hal_file_read(f, 0, sat->bios, SAT_BIOS_SIZE);
+    if (sat->master.jit)
+        sh2_jit_flush(sat->master.jit); /* code translated from the old contents is no good */
     hal_file_close(f);
     return ok;
 }
