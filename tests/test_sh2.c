@@ -30,6 +30,11 @@ static u8 ram[0x100000];
 static sh2_t cpu;
 static u32 org;
 
+/* The instruction tests are run three times: interpreted, translated one
+ * instruction at a time, and translated in whole blocks. */
+static sh2_jit_t *jit;
+static bool jit_blocks;
+
 static u32 flat_read(void *ctx, u32 addr, unsigned size)
 {
     (void)ctx;
@@ -56,13 +61,24 @@ static void begin(void)
     sh2_init(&cpu, &bus, false);
     sh2_reset(&cpu);
     org = CODE;
+    if (jit) { /* translated code is only made for memory the CPU reaches by itself */
+        cpu.jit = jit;
+        cpu.bus.rpage[0] = cpu.bus.wpage[0] = ram;
+        cpu.bus.rpage[1] = cpu.bus.wpage[1] = ram + 0x80000;
+    }
+}
+
+static void one(void)
+{
+    if (jit) sh2_run(&cpu, 1);
+    else     sh2_step(&cpu);
 }
 
 static void emit(u16 op)        { be_write(&ram[org], op, 2); org += 2; }
 static void emit32(u32 v)       { be_write(&ram[org], v, 4); org += 4; }
 static void halt(void)          { emit(HALT); emit(NOP); }
 static void vector(unsigned v, u32 addr) { be_write(&ram[v * 4], addr, 4); }
-static void step(int n)         { while (n-- > 0) sh2_step(&cpu); }
+static void step(int n)         { while (n-- > 0) one(); }
 static unsigned T(void)         { return cpu.sr & SH2_SR_T; }
 
 static void run(void)
@@ -70,7 +86,8 @@ static void run(void)
     for (int i = 0; i < 100000; i++) {
         if (be_read(&ram[cpu.pc & 0xFFFFF], 2) == HALT)
             return;
-        sh2_step(&cpu);
+        if (jit_blocks) sh2_run(&cpu, 4096);
+        else            one();
     }
     fails++;
     printf("FAIL: program did not halt (pc=%08X)\n", (unsigned)cpu.pc);
@@ -1666,11 +1683,10 @@ static void test_cd_audio(void)
     remove(cue);
 }
 
-int main(void)
+static void cpu_tests(void)
 {
     test_arith();
     test_branches();
-    test_idle_loops();
     test_div1();
     test_mul();
     test_memory();
@@ -1678,6 +1694,25 @@ int main(void)
     test_misc();
     test_exceptions();
     test_onchip();
+}
+
+int main(void)
+{
+    cpu_tests();
+    test_idle_loops();
+    jit = sh2_jit_create();
+    if (jit) {
+        int before = checks;
+        cpu_tests();
+        jit_blocks = true;
+        cpu_tests();
+        printf("%d checks through translated code\n", checks - before);
+        sh2_jit_destroy(jit);
+        jit = NULL;
+        jit_blocks = false;
+    } else {
+        puts("no translated code on this platform: those checks were skipped");
+    }
     test_dasm();
     test_saturn_bus();
     test_smpc();

@@ -230,7 +230,10 @@ void saturn_reset(saturn_t *sat);
 int  saturn_step(saturn_t *sat);
 /* The same for a whole turn of the master: every instruction it may run
  * before the slave or the devices are due. Returns cycles. */
-int  saturn_run(saturn_t *sat); /* one master instruction, returns cycles */
+int  saturn_run(saturn_t *sat);
+/* Has saturn_run use translated code for both CPUs from now on. False,
+ * and nothing changes, when the platform cannot run such code. */
+bool saturn_jit_start(saturn_t *sat); /* one master instruction, returns cycles */
 
 /* hands the devices the cycles they are owed; saturn_step does it when due */
 void saturn_sync(saturn_t *sat);

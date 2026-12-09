@@ -77,6 +77,10 @@ de som, segue mudo).
 As linhas da imagem são desenhadas em uma thread própria, com resultado
 idêntico ao do desenho em linha; `--no-threads` desliga isso.
 
+O código dos dois SH-2 é traduzido para x86-64 em blocos, com o mesmo
+resultado do interpretador instrução a instrução; `--no-jit` volta a
+interpretar tudo.
+
 As duas CPUs se revezam em fatias de 64 ciclos. `--cpu-slice 0` faz a segunda
 acompanhar a principal a cada instrução, como no console, e é mais lento;
 com a mesma fatia a execução é sempre a mesma.
@@ -94,7 +98,8 @@ que permite reproduzir um travamento sempre no mesmo quadro.
 ## Estrutura
 
 O núcleo não fala com o sistema operacional. Tudo o que depende de plataforma
-(arquivos, relógio, log, threads, vídeo, controle e som) passa pela HAL, e cada
+(arquivos, relógio, log, threads, memória executável, vídeo, controle e som)
+passa pela HAL, e cada
 plataforma tem a sua implementação em `src/platform/NOME`. O `make test`
 confere isso: o núcleo só pode depender da HAL e de funções de memória, texto
 e formatação da libc.
@@ -102,6 +107,7 @@ e formatação da libc.
 ```
 src/core/types.h        tipos e leitura/escrita big-endian
 src/core/sh2.c          CPU SH-2 e periféricos internos
+src/core/sh2_x64.h      tradutor de blocos do SH-2 para x86-64 (parte de sh2.c)
 src/core/sh2_dasm.c     disassembler
 src/core/saturn.c       mapa de memória e ligação das duas CPUs
 src/core/smpc.c         SMPC

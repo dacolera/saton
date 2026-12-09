@@ -1,6 +1,8 @@
 /* Hitachi SH-2 (SH7604) interpreter: CPU core plus on-chip peripherals. */
 #include "sh2.h"
+#include "hal.h"
 
+#include <stdlib.h>
 #include <string.h>
 
 #define SR_T SH2_SR_T
@@ -870,6 +872,8 @@ void sh2_reset(sh2_t *s)
     s->r[15] = mr32(4);
 }
 
+#include "sh2_x64.h"
+
 /* Which general registers an instruction reads and writes, for the few
  * instructions a wait loop is made of. False for anything else. */
 static bool idle_op_regs(u16 op, u32 *reads, u32 *writes)
@@ -955,15 +959,34 @@ static bool idle_counting(sh2_t *s)
  * Otherwise start watching the turn that begins now. */
 static void idle_edge(sh2_t *s)
 {
-    if (s->idle.tracking && s->idle.pc == s->pc) {
+    bool again = s->idle.pc == s->pc; /* the turn that ends here began at this top too */
+
+    if (s->idle.tracking && again) {
         bool same = !memcmp(s->idle.regs, s->r, sizeof s->idle.regs);
         if (same || idle_counting(s)) {
             s->idle.counting = !same;
             s->idle.cycles = (int)(s->cycles - s->idle.start);
             s->idle.at_top = s->idle.cycles > 0;
             s->idle.tracking = false;
+            if (s->jit)
+                s->jit->loops[(s->pc >> 1) & (JIT_LOOPS - 1)].tries = 0;
             return;
         }
+    }
+    if (s->jit) {
+        /* A watched turn is interpreted. A loop that went round a few
+         * times without turning out to be waiting is left alone from then
+         * on, so that it runs translated. */
+        u32 i = (s->pc >> 1) & (JIT_LOOPS - 1);
+        if (s->jit->loops[i].pc != s->pc) {
+            s->jit->loops[i].pc = s->pc;
+            s->jit->loops[i].tries = 0;
+        }
+        if (s->jit->loops[i].tries >= JIT_LOOP_TRIES) {
+            s->idle.tracking = false;
+            return;
+        }
+        s->jit->loops[i].tries++;
     }
     s->idle.nops = 0;
     s->idle.pc = s->pc;
@@ -1048,13 +1071,41 @@ int sh2_step(sh2_t *s)
     return step(s);
 }
 
+/* One go of translated code, or one interpreted instruction where there
+ * is none or where the interpreter has to look at what happens. */
+static inline void jit_go(sh2_t *s)
+{
+    const jit_block_t *b;
+
+    if (s->idle.tracking || s->sleeping || s->nmi_pending || interrupt_wanted(s) ||
+        !(b = jit_block(s))) {
+        step(s);
+        return;
+    }
+    s->idle.at_top = false;
+    s->jit_from = 0;
+    s->jit_left = s->jit_start = jit_budget(s);
+    ((void (*)(sh2_t *))(uintptr_t)(s->jit->xbase + b->code))(s);
+    jit_commit(s);
+    if (s->frt_div && s->frt_acc >= s->frt_div)
+        frt_count(s);
+    if (s->jit_from && s->pc < s->jit_from && s->jit_from - s->pc <= 64)
+        idle_edge(s);
+}
+
 int sh2_run(sh2_t *s, int budget)
 {
     u64 start = s->cycles;
 
     s->run_until = start + (u64)(budget > 0 ? budget : 1);
-    do
-        step(s);
-    while (s->cycles < s->run_until && !s->sleeping && !s->idle.at_top);
+    if (s->jit) {
+        do
+            jit_go(s);
+        while (s->cycles < s->run_until && !s->sleeping && !s->idle.at_top);
+    } else {
+        do
+            step(s);
+        while (s->cycles < s->run_until && !s->sleeping && !s->idle.at_top);
+    }
     return (int)(s->cycles - start);
 }

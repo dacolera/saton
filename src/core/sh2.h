@@ -28,6 +28,8 @@ typedef struct sh2_bus {
     u8       *wpage[256];
 } sh2_bus_t;
 
+typedef struct sh2_jit sh2_jit_t;
+
 typedef struct sh2 {
     u32 r[16];
     u32 sr, gbr, vbr, mach, macl, pr, pc;
@@ -50,6 +52,12 @@ typedef struct sh2 {
     u64 run_until;             /* cycle count at which sh2_run comes back */
     u64 executed;              /* instructions run so far */
     u32 frt_div;               /* CPU cycles per count, 0 = not counting */
+
+    /* Translated code, see sh2_x64.h. NULL = everything is interpreted. */
+    sh2_jit_t *jit;
+    s32 jit_left, jit_start;   /* cycles a block may still spend, and how many it had when last counted */
+    u32 jit_tmp;               /* a value a block keeps across a call */
+    u32 jit_from;              /* address of the branch a block was left through, 0 = none */
 
     /* The strongest interrupt request, worked out again only after
      * something it depends on has changed. */
@@ -85,6 +93,13 @@ int  sh2_step(sh2_t *s); /* runs one instruction, returns cycles spent */
  * a wait loop, and after the instruction during which sh2_stop is called. */
 int  sh2_run(sh2_t *s, int budget);
 static inline void sh2_stop(sh2_t *s);
+
+/* A translator of SH-2 code into host code, which sh2_run then uses for
+ * the CPUs that are given it (one can serve both). What the CPU does stays
+ * the same, instruction by instruction. NULL when the platform cannot run
+ * code made on the spot. */
+sh2_jit_t *sh2_jit_create(void);
+void sh2_jit_destroy(sh2_jit_t *j);
 
 /* Wait loops. A loop that comes back to its top with every register as it
  * was, having written nothing and read only plain memory (or the timer

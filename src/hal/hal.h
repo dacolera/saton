@@ -49,6 +49,15 @@ hal_thread_t *hal_thread_start(void (*fn)(void *arg), void *arg);
 void hal_thread_join(hal_thread_t *t); /* waits for fn to return and frees t */
 void hal_thread_yield(void);           /* lets another thread run */
 
+/* Memory for code made while running. The same bytes may show up at two
+ * addresses, one to write them at and one to run them from, for platforms
+ * that do not allow both at once; elsewhere the two are the same. NULL
+ * when the platform has no such memory, and the core then interprets. */
+typedef struct hal_exec hal_exec_t;
+
+hal_exec_t *hal_exec_alloc(size_t size, void **write, void **exec);
+void hal_exec_free(hal_exec_t *m);
+
 /* A counting semaphore: wait sleeps until there is a post to take. */
 typedef struct hal_sem hal_sem_t;
 
