@@ -1070,10 +1070,26 @@ static void test_vdp2_render(void)
     saturn_write(sat, 0x05E08004, 0x40010010, 4); /* cell 1: same, x flipped */
     saturn_write(sat, 0x05E00200, 0x20, 1);       /* char 0x10: dot (0,0) = 2 */
     saturn_write(sat, 0x05F00024, 0x03E0, 2);     /* CRAM 0x12: green */
+    vdp2_render_line(sat, 0);                     /* no cycle slot for NBG2 yet */
+    CHECK_EQ(fb[0], 0xF80000);                    /* its reads give 0: transparent */
+    saturn_write(sat, 0x05F80010, 0x2EEE, 2);     /* CYCA0L: NBG2 pattern names only */
+    vdp2_render_line(sat, 0);
+    CHECK_EQ(fb[0], 0xF80000);                    /* still no character read */
+    saturn_write(sat, 0x05F80010, 0x26EE, 2);     /* and its characters, A1 follows A0 */
     vdp2_render_line(sat, 0);
     CHECK_EQ(fb[0], 0x00F800);                    /* NBG2 wins over NBG0 */
     CHECK_EQ(fb[1], 0x0000F8);
     CHECK_EQ(fb[15], 0x00F800);                   /* flipped copy */
+    saturn_write(sat, 0x05F8000E, 0x0100, 2);     /* RAMCTL: VRAM A divided */
+    vdp2_render_line(sat, 0);
+    CHECK_EQ(fb[0], 0x00F800);                    /* both reads are in A0 */
+    saturn_write(sat, 0x05F80010, 0xEEEE, 2);     /* the slots move to A1 */
+    saturn_write(sat, 0x05F80014, 0x26EE, 2);
+    vdp2_render_line(sat, 0);
+    CHECK_EQ(fb[0], 0xF80000);                    /* A0 can no longer be read */
+    saturn_write(sat, 0x05F8000E, 0x0000, 2);
+    saturn_write(sat, 0x05F80010, 0x26EE, 2);
+    saturn_write(sat, 0x05F80014, 0x0000, 2);
     saturn_write(sat, 0x05F800FA, 0x0000, 2);     /* priority 0 hides the layer */
     vdp2_render_line(sat, 0);
     CHECK_EQ(fb[0], 0xF80000);
