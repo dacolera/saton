@@ -90,6 +90,7 @@ void saturn_sync(saturn_t *sat)
             scu_dsp_run(sat, c);
         cdblock_tick(sat, c);
         scu_tick(sat, c);
+        vdp1_tick(sat, c);
         scsp_tick(sat, c);
         vdp2_tick(sat, c);
     }

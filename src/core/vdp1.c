@@ -346,35 +346,57 @@ static void execute(saturn_t *sat, u32 addr, u16 ctrl)
     }
 }
 
-/* The VDP1 draws about one pixel per clock, and what it has not drawn
- * when the frame changes is never drawn: the next frame starts the list
- * again from the top. Exact drawing times are not known, so the list is
- * cut only after twice the clocks of a frame, counting each pixel walked
- * (clipped ones too) as one clock and each command read as 16. The
- * busiest lists of the games tried walk 320 thousand pixels, under a
- * frame; the cut is for lists that would take dozens of frames on the
- * console, which some games build on purpose and the console simply
- * leaves unfinished. */
+/* The VDP1 draws about one pixel per clock, a master CPU clock here, and
+ * the list is drawn in step with time: a command is taken once the clocks
+ * of the ones before it have passed. Programs count on it: some are still
+ * writing the end of the list when drawing starts, and the console only
+ * gets there after the first commands are drawn. Each pixel walked
+ * (clipped ones too) counts as one clock and each command read as 16.
+ *
+ * What is not drawn when the frame changes is never drawn: the next frame
+ * starts the list again from the top. A list that would go on for more
+ * than two frames of clocks, which some games build on purpose, is cut
+ * there as well. Neither sets the end flag. */
 #define DRAW_FRAMES 2
 #define COMMAND_CLOCKS 16
+#define DRAW_COMMANDS 4096
 
-static void draw_list(saturn_t *sat)
+static void draw_start(saturn_t *sat)
 {
     vdp1_t *v = &sat->vdp1;
-    u32 addr = 0, ret = 0;
-    bool in_call = false;
+
+    v->busy = true;
+    v->list_addr = v->list_ret = 0;
+    v->list_in_call = false;
+    v->list_count = 0;
+    v->spent = 0;
+    v->clocks = 0;
+    v->edsr &= (u16)~2; /* CEF: not finished yet */
+}
+
+/* Draws the commands whose turn has come. */
+static void draw_run(saturn_t *sat)
+{
+    vdp1_t *v = &sat->vdp1;
     u64 budget = (u64)sat->vdp2.cycles_per_line * 263 * DRAW_FRAMES;
 
-    v->spent = 0;
-    for (int count = 0; count < 4096; count++) {
+    while (v->busy && v->spent <= v->clocks) {
+        u32 addr = v->list_addr;
         u16 ctrl = vr16(sat, addr);
         u32 next = addr + 0x20;
 
-        if (ctrl & 0x8000)
-            break;
+        if ((ctrl & 0x8000) || v->list_count++ >= DRAW_COMMANDS) {
+            v->busy = false;
+            v->edsr |= 2; /* CEF: drawing finished in this frame */
+            scu_raise(sat, SCU_INT_SPRITE_END);
+            scu_dma_trigger(sat, SCU_DMA_SPRITE_END);
+            return;
+        }
         v->spent += COMMAND_CLOCKS;
-        if (v->spent > budget)
-            return; /* out of time: no end flag, no end interrupt */
+        if (v->spent > budget) {
+            v->busy = false; /* out of time: no end flag, no end interrupt */
+            return;
+        }
         if (!(ctrl & 0x4000))
             execute(sat, addr, ctrl);
         v->copr = (u16)(addr >> 3);
@@ -384,19 +406,31 @@ static void draw_list(saturn_t *sat)
             next = (u32)vr16(sat, addr + 2) * 8;
             break;
         case 2: /* call */
-            if (!in_call) { ret = addr + 0x20; in_call = true; }
+            if (!v->list_in_call) { v->list_ret = addr + 0x20; v->list_in_call = true; }
             next = (u32)vr16(sat, addr + 2) * 8;
             break;
         case 3: /* return */
-            if (in_call) { next = ret; in_call = false; }
+            if (v->list_in_call) { next = v->list_ret; v->list_in_call = false; }
             break;
         }
-        addr = next & VRAM_MASK & ~0x1Fu;
+        v->list_addr = next & VRAM_MASK & ~0x1Fu;
     }
+}
 
-    v->edsr |= 2; /* CEF: drawing finished in this frame */
-    scu_raise(sat, SCU_INT_SPRITE_END);
-    scu_dma_trigger(sat, SCU_DMA_SPRITE_END);
+void vdp1_tick(saturn_t *sat, int cycles)
+{
+    vdp1_t *v = &sat->vdp1;
+
+    if (v->busy) {
+        v->clocks += (u64)cycles;
+        draw_run(sat);
+    }
+}
+
+static void draw_list(saturn_t *sat)
+{
+    draw_start(sat);
+    draw_run(sat);
 }
 
 static void erase(saturn_t *sat, int which)
@@ -434,6 +468,7 @@ static void change_frame(saturn_t *sat)
     vdp1_t *v = &sat->vdp1;
 
     v->draw ^= 1;
+    v->busy = false; /* what is left of the list is dropped */
     v->edsr = (u16)((v->edsr >> 1) & 1); /* CEF moves into BEF */
     v->lopr = v->copr;
     if ((v->reg[R_PTMR] & 3) == 2)

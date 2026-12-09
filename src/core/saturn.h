@@ -93,6 +93,11 @@ typedef struct vdp1 {
     int  user_x0, user_y0, user_x1, user_y1;
     u64  commands;         /* drawn so far, for statistics */
     u64  spent;            /* pixels walked in the list being drawn */
+    u64  clocks;           /* clocks gone by since it started */
+    bool busy;             /* a list is being drawn */
+    bool list_in_call;
+    u32  list_addr, list_ret;
+    int  list_count;       /* commands read so far */
 } vdp1_t;
 
 #define CD_BLOCKS     200
@@ -301,6 +306,7 @@ void vdp1_reset(saturn_t *sat);
 u32  vdp1_reg_read(saturn_t *sat, u32 addr, unsigned size);
 void vdp1_reg_write(saturn_t *sat, u32 addr, u32 value, unsigned size);
 void vdp1_frame_start(saturn_t *sat); /* called at VBLANK OUT */
+void vdp1_tick(saturn_t *sat, int cycles);
 
 /* vdp2.c */
 void vdp2_reset(saturn_t *sat);

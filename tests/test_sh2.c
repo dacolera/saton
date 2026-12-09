@@ -717,6 +717,13 @@ static void test_saturn_bus(void)
 }
 
 /* Machine with a fake BIOS that just spins at 0x200. */
+/* The VDP1 draws in step with time: lets it finish the list it is on. */
+static void draw_done(saturn_t *sat)
+{
+    for (int i = 0; i < 100000 && sat->vdp1.busy; i++)
+        vdp1_tick(sat, 1000);
+}
+
 static saturn_t *idle_machine(void)
 {
     saturn_t *sat = saturn_create();
@@ -1059,6 +1066,8 @@ static void test_vdp1(void)
 
     saturn_write(sat, 0x05D00004, 1, 2);       /* PTMR: draw now */
 
+    draw_done(sat);
+
     CHECK_EQ(vdp1_px(sat, 10, 20), 0x801F);
     CHECK_EQ(vdp1_px(sat, 13, 23), 0x801F);
     CHECK_EQ(vdp1_px(sat, 11, 22), 0x801F);
@@ -1085,6 +1094,7 @@ static void test_vdp1(void)
     saturn_write(sat, 0x05D00008, 0x0000, 2);  /* EWLR */
     saturn_write(sat, 0x05D0000A, 0x50DF, 2);  /* EWRR: 320 x 224 */
     vdp1_frame_start(sat);
+    draw_done(sat);
     CHECK_EQ(vdp1_px(sat, 10, 20), 0);         /* CPU now sees the new back buffer */
     CHECK_EQ(saturn_read(sat, 0x05D00010, 2), 1); /* BEF set, CEF cleared */
 
@@ -1106,6 +1116,7 @@ static void test_vdp1(void)
     /* drawing at frame change (PTMR = 2) */
     saturn_write(sat, 0x05D00004, 2, 2);
     vdp1_frame_start(sat);
+    draw_done(sat);
     CHECK_EQ(vdp1_px(sat, 10, 20), 0x801F);
 
     saturn_destroy(sat);
@@ -1676,6 +1687,7 @@ static void test_vdp2_interlace(void)
     saturn_write(sat, 0x05D00004, 2, 2);          /* PTMR: draw at frame change */
     saturn_write(sat, 0x05D00002, 0x000C, 2);     /* FBCR: DIE, odd lines */
     vdp1_frame_start(sat);
+    draw_done(sat);
     CHECK_EQ(FB_PX(sat, sat->vdp1.draw, 1, 150), 0x801F);  /* lines 301 and 303 */
     CHECK_EQ(FB_PX(sat, sat->vdp1.draw, 1, 151), 0x801F);
     CHECK_EQ(FB_PX(sat, sat->vdp1.draw, 1, 152), 0);
@@ -1843,6 +1855,7 @@ static void test_vdp1_budget(void)
     saturn_write(sat, 0x05C00000 + 0x20 + 2, 0x20 / 8, 2);  /* ...to itself */
     sat->vdp1.edsr = 0;
     saturn_write(sat, 0x05D00004, 1, 2);       /* PTMR: draw now */
+    draw_done(sat);
     CHECK_EQ(vdp1_px(sat, 160, 100), 0x801F);
     CHECK_EQ(sat->vdp1.edsr & 2, 0);
     CHECK_EQ(sat->vdp1.spent < 2000000, 1);
@@ -1851,7 +1864,23 @@ static void test_vdp1_budget(void)
     saturn_write(sat, 0x05C00000 + 0x20, 0x0004, 2);
     saturn_write(sat, 0x05C00000 + 2 * 0x20, 0x8000, 2);
     saturn_write(sat, 0x05D00004, 1, 2);
+    draw_done(sat);
     CHECK_EQ(sat->vdp1.edsr & 2, 2);
+
+    /* drawing takes time: a list still looping back when it starts is
+     * ended by the CPU while the polygon is being drawn, and finishes */
+    saturn_write(sat, 0x05C00000 + 2 * 0x20, 0x1000, 2);      /* jump... */
+    saturn_write(sat, 0x05C00000 + 2 * 0x20 + 2, 0, 2);       /* ...to the top */
+    saturn_write(sat, 0x05D00004, 1, 2);
+    CHECK_EQ(sat->vdp1.busy, 1);
+    CHECK_EQ(sat->vdp1.edsr & 2, 0);                          /* CEF cleared at the start */
+    vdp1_tick(sat, 1000);
+    CHECK_EQ(sat->vdp1.busy, 1);                              /* the polygon is 320 x 224 */
+    saturn_write(sat, 0x05C00000 + 2 * 0x20, 0x8000, 2);      /* now the end */
+    draw_done(sat);
+    CHECK_EQ(sat->vdp1.busy, 0);
+    CHECK_EQ(sat->vdp1.edsr & 2, 2);
+    CHECK_EQ(sat->vdp1.copr, 0x20 / 8);
 
     saturn_destroy(sat);
 }
@@ -1876,6 +1905,7 @@ static void test_vdp1_coordinates(void)
     vdp1_cmd(sat, 2, 0x0005, 0x00C0, 0x83E0, 0, 0, box);       /* polyline */
     saturn_write(sat, 0x05C00000 + 3 * 0x20, 0x8000, 2);
     saturn_write(sat, 0x05D00004, 1, 2);       /* PTMR: draw now */
+    draw_done(sat);
 
     CHECK_EQ(vdp1_px(sat, 100, 100), 0x801F);
     CHECK_EQ(vdp1_px(sat, 103, 103), 0x801F);
@@ -1903,6 +1933,7 @@ static void test_vdp1_hires(void)
     saturn_write(sat, 0x05D00004, 2, 2);       /* PTMR: draw at frame change */
     saturn_write(sat, 0x05D00002, 3, 2);       /* FBCR: change */
     vdp1_frame_start(sat);
+    draw_done(sat);
     int drawn = sat->vdp1.draw;
     CHECK_EQ(sat->vdp1.fb[drawn][11 * 1024 + 601], 0x45);
     CHECK_EQ(sat->vdp1.fb[drawn][11 * 1024 + 604], 0);
@@ -1911,6 +1942,7 @@ static void test_vdp1_hires(void)
     /* shown: sprite type 8 (8 bit pixels), colour 0x45 red, on a 704 wide screen */
     saturn_write(sat, 0x05D00002, 3, 2);
     vdp1_frame_start(sat);
+    draw_done(sat);
     saturn_write(sat, 0x05F80000, 0x8003, 2);  /* display on, 704 wide */
     saturn_write(sat, 0x05F800E0, 0x0008, 2);  /* SPCTL: type 8 */
     saturn_write(sat, 0x05F800F0, 0x0003, 2);  /* sprite priority */
@@ -1943,6 +1975,7 @@ static void test_vdp1_manual(void)
 
     saturn_write(sat, 0x05D00002, 3, 2);       /* FBCR: change */
     vdp1_frame_start(sat);
+    draw_done(sat);
     int drawn = sat->vdp1.draw;
     CHECK_EQ(FB_PX(sat, drawn, 1, 1), 0x801F);
 
@@ -1951,6 +1984,7 @@ static void test_vdp1_manual(void)
     be_write(&sat->vdp1.fb[drawn ^ 1][(100 * 512 + 100) * 2], 0x1234, 2);
     saturn_write(sat, 0x05D00002, 2, 2);       /* FBCR: erase */
     vdp1_frame_start(sat);
+    draw_done(sat);
     CHECK_EQ(sat->vdp1.draw, drawn);
     CHECK_EQ(FB_PX(sat, drawn, 1, 1), 0x801F);
     CHECK_EQ(FB_PX(sat, drawn ^ 1, 100, 100), 0x1234);
@@ -1959,6 +1993,7 @@ static void test_vdp1_manual(void)
     saturn_write(sat, 0x05C00000, 0x8000, 2);  /* empty list from now on */
     saturn_write(sat, 0x05D00002, 3, 2);
     vdp1_frame_start(sat);
+    draw_done(sat);
     CHECK_EQ(sat->vdp1.draw, drawn ^ 1);
     CHECK_EQ(FB_PX(sat, drawn, 1, 1), 0x801F);          /* on screen now */
     CHECK_EQ(FB_PX(sat, drawn ^ 1, 100, 100), 0);       /* erased before drawing */
@@ -1967,10 +2002,13 @@ static void test_vdp1_manual(void)
      * the erase of a frame is decided when its display starts */
     saturn_write(sat, 0x05D00002, 0, 2);
     vdp1_frame_start(sat);
+    draw_done(sat);
     CHECK_EQ(sat->vdp1.draw, drawn);
     CHECK_EQ(FB_PX(sat, drawn, 1, 1), 0x801F);          /* shown without an erase request */
     vdp1_frame_start(sat);
+    draw_done(sat);
     vdp1_frame_start(sat);
+    draw_done(sat);
     CHECK_EQ(sat->vdp1.draw, drawn);
     CHECK_EQ(FB_PX(sat, drawn, 1, 1), 0);
 
@@ -1980,8 +2018,10 @@ static void test_vdp1_manual(void)
     be_write(&sat->vdp1.fb[1][(50 * 512 + 50) * 2], 0x1234, 2);
     saturn_write(sat, 0x05D00002, 3, 2);
     vdp1_frame_start(sat);
+    draw_done(sat);
     saturn_write(sat, 0x05D00002, 3, 2);
     vdp1_frame_start(sat);
+    draw_done(sat);
     CHECK_EQ(FB_PX(sat, sat->vdp1.draw ^ 1, 50, 50), 0);
 
     /* VBE: erase inside the vertical blanking, together with a change */
@@ -1990,6 +2030,7 @@ static void test_vdp1_manual(void)
     saturn_write(sat, 0x05D00000, 8, 2);       /* TVMR: VBE */
     saturn_write(sat, 0x05D00002, 3, 2);
     vdp1_frame_start(sat);
+    draw_done(sat);
     saturn_write(sat, 0x05D00000, 0, 2);
     CHECK_EQ(sat->vdp1.draw, shown);
     CHECK_EQ(FB_PX(sat, shown, 60, 60), 0);
@@ -2000,7 +2041,8 @@ static void test_vdp1_manual(void)
     shown = sat->vdp1.draw ^ 1;
     be_write(&sat->vdp1.fb[shown][(70 * 512 + 70) * 2], 0x4321, 2);
     saturn_write(sat, 0x05D00000, 8, 2);       /* VBE, from VBlank-IN */
-    vdp1_frame_start(sat);                     /* the blanking ends: erases */
+    vdp1_frame_start(sat);
+    draw_done(sat);                     /* the blanking ends: erases */
     CHECK_EQ(FB_PX(sat, shown, 70, 70), 0);
     sat->vdp2.line = 0;
     sat->vdp2.hblank = false;
@@ -2008,7 +2050,8 @@ static void test_vdp1_manual(void)
     saturn_write(sat, 0x05D00002, 3, 2);       /* change, on the first line */
     CHECK_EQ(sat->vdp1.draw, shown);           /* drawing on the erased one */
     CHECK_EQ(FB_PX(sat, sat->vdp1.draw ^ 1, 70, 70), 0);
-    vdp1_frame_start(sat);                     /* and no second change */
+    vdp1_frame_start(sat);
+    draw_done(sat);                     /* and no second change */
     CHECK_EQ(sat->vdp1.draw, shown);
 
     saturn_destroy(sat);
