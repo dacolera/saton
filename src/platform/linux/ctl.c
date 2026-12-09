@@ -17,37 +17,70 @@
 struct hal_ctl {
     int listen_fd;
     int conn_fd;                /* the request being answered, -1 = none */
-    char path[sizeof(((struct sockaddr_un *)0)->sun_path)];
+    char path[4096];
 };
 
-static bool make_addr(const char *path, struct sockaddr_un *a)
+/* The address for path. A socket address holds a little over 100 bytes;
+ * a longer path goes through its directory, opened in *dirfd (to close
+ * once the address has been used, -1 when there is none). */
+static bool make_addr(const char *path, struct sockaddr_un *a, int *dirfd)
 {
     memset(a, 0, sizeof *a);
     a->sun_family = AF_UNIX;
-    if (strlen(path) >= sizeof a->sun_path)
+    *dirfd = -1;
+    if (strlen(path) < sizeof a->sun_path) {
+        strcpy(a->sun_path, path);
+        return true;
+    }
+    const char *slash = strrchr(path, '/');
+    if (!slash)
         return false;
-    strcpy(a->sun_path, path);
+    char dir[4096];
+    size_t n = (size_t)(slash - path);
+    if (n >= sizeof dir)
+        return false;
+    memcpy(dir, path, n);
+    dir[n] = 0;
+    *dirfd = open(n ? dir : "/", O_PATH | O_DIRECTORY | O_CLOEXEC);
+    if (*dirfd < 0)
+        return false;
+    int len = snprintf(a->sun_path, sizeof a->sun_path, "/proc/self/fd/%d/%s", *dirfd, slash + 1);
+    if (len < 0 || (size_t)len >= sizeof a->sun_path) {
+        close(*dirfd);
+        *dirfd = -1;
+        return false;
+    }
     return true;
+}
+
+static void addr_done(int dirfd)
+{
+    if (dirfd >= 0)
+        close(dirfd);
 }
 
 hal_ctl_t *hal_ctl_open(const char *path, char *err, size_t errcap)
 {
     struct sockaddr_un a;
-    if (!make_addr(path, &a)) {
-        snprintf(err, errcap, "path too long");
+    int dirfd;
+    if (!make_addr(path, &a, &dirfd)) {
+        snprintf(err, errcap, "%s: cannot reach its directory", path);
         return NULL;
     }
     int fd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC | SOCK_NONBLOCK, 0);
     if (fd < 0) {
         snprintf(err, errcap, "socket: %s", strerror(errno));
+        addr_done(dirfd);
         return NULL;
     }
     unlink(path); /* left over by a run that did not end cleanly */
     if (bind(fd, (struct sockaddr *)&a, sizeof a) < 0 || listen(fd, 4) < 0) {
         snprintf(err, errcap, "%s: %s", path, strerror(errno));
         close(fd);
+        addr_done(dirfd);
         return NULL;
     }
+    addr_done(dirfd);
     hal_ctl_t *c = calloc(1, sizeof *c);
     if (!c) {
         close(fd);
@@ -122,15 +155,17 @@ void hal_ctl_close(hal_ctl_t *c)
 bool hal_ctl_request(const char *path, const char *text, size_t len, char **reply, size_t *reply_len)
 {
     struct sockaddr_un a;
+    int dirfd;
     *reply = NULL;
     *reply_len = 0;
-    if (!make_addr(path, &a))
+    if (!make_addr(path, &a, &dirfd))
         return false;
     int fd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
-    if (fd < 0)
-        return false;
-    if (connect(fd, (struct sockaddr *)&a, sizeof a) < 0) {
-        close(fd);
+    bool connected = fd >= 0 && connect(fd, (struct sockaddr *)&a, sizeof a) == 0;
+    addr_done(dirfd);
+    if (!connected) {
+        if (fd >= 0)
+            close(fd);
         return false;
     }
     while (len > 0) {
