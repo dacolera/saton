@@ -2607,6 +2607,30 @@ static void test_cdblock(void)
     cd_command(sat, 0xE100, 0, 0, 0);
     CHECK_EQ(saturn_read(sat, 0x0589001C, 2), 4);
 
+    /* a pause asked for while paused: busy for a moment in the answers to
+     * every command, while the periodic reports show the pause, then
+     * paused again */
+    cd_command(sat, 0x11FF, 0xFFFF, 0, 0);
+    CHECK_EQ(saturn_read(sat, 0x05890018, 2) >> 8, 0x00);
+    cd_command(sat, 0x4800, 0, 0, 0);                  /* reset selector */
+    CHECK_EQ(saturn_read(sat, 0x05890018, 2) >> 8, 0x00);
+    cd_command(sat, 0x0200, 0, 0, 0);                  /* table of contents */
+    CHECK_EQ(saturn_read(sat, 0x05890018, 2) >> 8, 0x00);
+    cd_command(sat, 0x0600, 0, 0, 0);
+    spin(sat, 179000 * 2);
+    CHECK_EQ(saturn_read(sat, 0x05890018, 2) >> 8, 0x21);  /* periodic report */
+    spin(sat, 179000 * 7);
+    cd_command(sat, 0x0000, 0, 0, 0);
+    CHECK_EQ(saturn_read(sat, 0x05890018, 2) >> 8, 0x01);
+    cd_command(sat, 0x0400, 0, 0, 0);                  /* so does an initialization */
+    CHECK_EQ(saturn_read(sat, 0x05890018, 2) >> 8, 0x00);
+    spin(sat, 179000 * 9);
+    cd_command(sat, 0x0000, 0, 0, 0);
+    CHECK_EQ(saturn_read(sat, 0x05890018, 2) >> 8, 0x01);
+    /* a seek to a place goes there paused, answering so at once */
+    cd_command(sat, 0x1180, 300, 0, 0);
+    CHECK_EQ(saturn_read(sat, 0x05890018, 2) >> 8, 0x01);
+
     /* play 3 sectors from FAD 150 into partition 0 */
     cd_command(sat, 0x3000, 0, 0x0000, 0);             /* CD device -> filter 0 */
     cd_command(sat, 0x1080, 150, 0x0080, 3);
