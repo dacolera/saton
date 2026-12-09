@@ -1,0 +1,124 @@
+#!/bin/bash
+# Runs every disc image in a folder for a few minutes in control mode,
+# pressing Start and A now and then, and collects what came out: pictures
+# every 30 seconds, the anomalies the watchdog saw, discs that stopped
+# drawing frames, and contact sheets of the last pictures (with
+# ImageMagick's montage, when it is there).
+#
+#   tools/sweep.sh --bios FILE --out DIR [--minutes N] [--jobs N] [--match TEXT] FOLDER
+#
+# DIR/summary.tsv has one line per disc:
+#   disc, result, frame reached, wall seconds, anomaly or detail
+# results: ok, anomaly (illegal instruction, CPU outside memory, no
+# interrupts), hang (no frame finished for a minute), crash (the emulator
+# died), black (the last picture is black), frozen (unchanged for the
+# last 30 seconds or more).
+set -u
+
+SATON="$(cd "$(dirname "$0")/.." && pwd)/build/saton"
+
+if [ "${1:-}" = "--one" ]; then
+    # one disc: --one BIOS OUT MINUTES DISC
+    bios=$2 out=$3 minutes=$4 disc=$5
+    name=$(basename "$disc"); name=${name%.*}
+    dir="$out/games/$(printf '%s' "$name" | tr -c 'A-Za-z0-9._-' '_')"
+    rm -rf "$dir"; mkdir -p "$dir"
+    start=$(date +%s)
+    "$SATON" --bios "$bios" --disc "$disc" --control "$dir" >"$dir/log.txt" 2>&1 &
+    pid=$!
+    for _ in $(seq 100); do [ -S "$dir/saton.sock" ] && break; sleep 0.1; done
+
+    result=ok detail="" frame=0 json=""
+    segs=$((minutes * 2))
+    for s in $(seq 1 "$segs"); do
+        # 30 seconds: Start and A in turns, then a picture
+        cmds=()
+        [ "$s" = 1 ] && cmds+=("speed max")
+        for _ in 1 2 3; do cmds+=("press start" "step 294" "press a" "step 294"); done
+        cmds+=("shot $(printf 't%04d.png' $((s * 30)))")
+        json=$(timeout 60 "$SATON" --send "$dir" "${cmds[@]}" 2>&1)
+        rc=$?
+        [ -n "$json" ] && printf '%s\n' "$json" >"$dir/answer.json"
+        frame=$(printf '%s' "$json" | grep -o '"frame": [0-9]*' | head -1 | grep -o '[0-9]*$')
+        if [ $rc = 124 ]; then
+            result=hang detail="no frame finished for 60 seconds"; break
+        elif ! kill -0 $pid 2>/dev/null; then
+            result=crash detail="$(tail -1 "$dir/log.txt")"; break
+        elif [ $rc = 2 ]; then
+            result=anomaly
+            detail=$(printf '%s' "$json" | grep -o '"anomaly": "[^"]*"' | cut -d'"' -f4); break
+        elif [ $rc != 0 ]; then
+            result=crash detail="no answer (exit $rc)"; break
+        fi
+    done
+    if [ "$result" = ok ]; then
+        still=$(printf '%s' "$json" | grep -o '"still_frames": [0-9]*' | grep -o '[0-9]*$')
+        if printf '%s' "$json" | grep -q '"black": true'; then
+            result=black
+        elif [ "${still:-0}" -ge 1800 ]; then
+            result=frozen detail="picture unchanged for $((still / 60)) seconds"
+        fi
+    fi
+    timeout 10 "$SATON" --send "$dir" quit >/dev/null 2>&1
+    sleep 0.5
+    kill -9 $pid 2>/dev/null
+    wait $pid 2>/dev/null
+    last=$(ls "$dir"/*.png 2>/dev/null | grep -v anomaly | tail -1)
+    [ "$result" = anomaly ] && [ -f "$dir/anomaly.png" ] && last="$dir/anomaly.png"
+    [ -n "$last" ] && cp "$last" "$dir/last.png"
+    printf '%s\t%s\t%s\t%s\t%s\n' "$name" "$result" "${frame:-0}" "$(( $(date +%s) - start ))" "$detail" \
+        >"$dir/result.tsv"
+    echo "$result $name"
+    exit 0
+fi
+
+bios="" out="" minutes=3 jobs=$(( $(nproc) / 2 )) match="" folder=""
+while [ $# -gt 0 ]; do
+    case $1 in
+        --bios) bios=$2; shift ;;
+        --out) out=$2; shift ;;
+        --minutes) minutes=$2; shift ;;
+        --jobs) jobs=$2; shift ;;
+        --match) match=$2; shift ;;
+        *) folder=$1 ;;
+    esac
+    shift
+done
+if [ -z "$bios" ] || [ -z "$out" ] || [ -z "$folder" ]; then
+    sed -n 2,16p "$0" | sed 's/^# \{0,1\}//'
+    exit 1
+fi
+[ -x "$SATON" ] || { echo "build the emulator first (make)"; exit 1; }
+mkdir -p "$out"
+out=$(cd "$out" && pwd)
+
+find "$folder" -maxdepth 1 -type f \( -iname '*.chd' -o -iname '*.cue' -o -iname '*.iso' \) -print0 |
+    sort -z | grep -zi -- "$match" |
+    xargs -0 -n 1 -P "$jobs" "$0" --one "$bios" "$out" "$minutes"
+
+cat "$out"/games/*/result.tsv 2>/dev/null | sort >"$out/summary.tsv"
+echo
+cut -f2 "$out/summary.tsv" | sort | uniq -c | sort -rn
+
+if command -v montage >/dev/null; then
+    rm -f "$out"/sheet-*.png
+    n=0 page=0 args=()
+    while IFS=$'\t' read -r name result _; do
+        dir="$out/games/$(printf '%s' "$name" | tr -c 'A-Za-z0-9._-' '_')"
+        img="$dir/last.png"; [ -f "$img" ] || img="xc:gray20"
+        args+=(-label "${name:0:38} [$result]" "$img")
+        n=$((n + 1))
+        if [ $n = 24 ]; then
+            page=$((page + 1))
+            montage "${args[@]}" -tile 6x -geometry 320x240+4+4 -pointsize 11 \
+                -background gray10 -fill white "$(printf '%s/sheet-%03d.png' "$out" $page)"
+            n=0 args=()
+        fi
+    done <"$out/summary.tsv"
+    if [ $n -gt 0 ]; then
+        page=$((page + 1))
+        montage "${args[@]}" -tile 6x -geometry 320x240+4+4 -pointsize 11 \
+            -background gray10 -fill white "$(printf '%s/sheet-%03d.png' "$out" $page)"
+    fi
+    echo "$page contact sheets in $out"
+fi
