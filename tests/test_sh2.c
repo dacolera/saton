@@ -522,6 +522,27 @@ static void test_exceptions(void)
     sh2_set_irl(&cpu, 1, 0x41);
     step(1); CHECK_EQ(cpu.sleeping, 0); CHECK_EQ(cpu.pc, 0x1200);
 
+    /* standby: the NMI that ends it finds the FRT and DMAC initialized */
+    for (int sby = 0; sby < 2; sby++) {
+        begin();
+        vector(11, 0x1200);
+        emit(0x001B); /* 1000 sleep */
+        halt();
+        org = 0x1200;
+        emit(0x002B); emit(NOP);
+        sh2_mem_write(&cpu, 0xFFFFFE91, sby ? 0x80 : 0x00, 1); /* SBYCR */
+        sh2_mem_write(&cpu, 0xFFFFFE10, 0x81, 1);              /* TIER: ICIE */
+        sh2_mem_write(&cpu, 0xFFFFFF8C, 0x5401, 4);            /* CHCR0 */
+        sh2_frt_input_capture(&cpu);
+        step(3); CHECK_EQ(cpu.sleeping, 1);
+        sh2_nmi(&cpu);
+        step(1); CHECK_EQ(cpu.pc, 0x1200);
+        CHECK_EQ(sh2_mem_read(&cpu, 0xFFFFFE11, 1) & 0x80, sby ? 0 : 0x80); /* ICF */
+        CHECK_EQ(sh2_mem_read(&cpu, 0xFFFFFE10, 1), sby ? 0x01 : 0x81);
+        CHECK_EQ(sh2_mem_read(&cpu, 0xFFFFFF8C, 4), sby ? 0 : 0x5401);
+        CHECK_EQ(sh2_mem_read(&cpu, 0xFFFFFE91, 1), sby ? 0x80 : 0); /* SBYCR is kept */
+    }
+
     /* general illegal instruction */
     begin();
     vector(4, 0x1300);
