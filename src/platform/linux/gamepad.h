@@ -1,0 +1,30 @@
+/* Game controllers on Linux, read straight from the kernel's event
+ * devices (/dev/input/eventN). Every controller found drives pad 1, as
+ * the keyboard does. */
+#ifndef SATON_GAMEPAD_H
+#define SATON_GAMEPAD_H
+
+#include "types.h"
+
+typedef struct gamepads gamepads_t;
+
+gamepads_t *gamepads_open(void);
+void gamepads_close(gamepads_t *g);
+/* Reads what happened since the last call, picks up controllers plugged
+ * in or out, and returns pad 1 in the Saturn layout, active low. */
+u16 gamepads_poll(gamepads_t *g);
+
+/* The state of one controller, apart from the device, for the tests. */
+#define PAD_ABS 6   /* X, Y, Z, RZ, HAT0X, HAT0Y */
+typedef struct {
+    u8   keys[0x300 / 8];    /* pressed buttons, by key code */
+    int  value[PAD_ABS], min[PAD_ABS], max[PAD_ABS], rest[PAD_ABS];
+    bool has_abs[PAD_ABS];
+    bool has_tl2, has_tr2;   /* digital triggers: the analog ones are not used */
+    bool swap_xy;            /* drivers that send the left face button as BTN_X */
+} pad_state_t;
+
+void pad_state_event(pad_state_t *s, int type, int code, int value);
+u16 pad_state_bits(const pad_state_t *s);
+
+#endif

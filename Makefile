@@ -14,7 +14,8 @@ CORE_OBJ := $(CORE:%.c=build/%.o)
 # The platform: what the core needs (SYS) and what the front end needs.
 SYS_OBJ      := build/src/platform/$(PLATFORM)/sys.o
 PLATFORM_OBJ := $(SYS_OBJ) build/src/platform/$(PLATFORM)/x11.o \
-                build/src/platform/$(PLATFORM)/vulkan.o build/src/platform/$(PLATFORM)/pulse.o
+                build/src/platform/$(PLATFORM)/vulkan.o build/src/platform/$(PLATFORM)/pulse.o \
+                build/src/platform/$(PLATFORM)/gamepad.o
 
 # What every front end shares; no operating system calls either.
 FRONT_OBJ := build/src/front/sound.o
@@ -40,6 +41,9 @@ build/test_m68k: $(CORE_OBJ) $(SYS_OBJ) build/tests/test_m68k.o
 build/test_sound: $(FRONT_OBJ) build/tests/test_sound.o
 	$(CC) $(CFLAGS) $^ -o $@
 
+build/test_gamepad: build/src/platform/$(PLATFORM)/gamepad.o build/tests/test_gamepad.o
+	$(CC) $(CFLAGS) $^ -o $@
+
 # The core may only call the HAL and the parts of the C library that do
 # not touch the system: memory, strings, formatting into buffers.
 CORE_ALLOWED := hal_[a-z_]* mem[a-z]* str[a-z]* malloc calloc realloc free snprintf sscanf \
@@ -57,10 +61,11 @@ check-core:
 	if [ -n "$$bad" ]; then echo "core calls outside the HAL:"; echo "$$bad"; exit 1; fi; \
 	echo "core check: only the HAL and plain C library calls"
 
-test: build/test_sh2 build/test_m68k build/test_sound check-core
+test: build/test_sh2 build/test_m68k build/test_sound build/test_gamepad check-core
 	./build/test_sh2
 	./build/test_m68k
 	./build/test_sound
+	./build/test_gamepad
 
 clean:
 	rm -rf build
