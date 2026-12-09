@@ -6,10 +6,12 @@
 # ImageMagick's montage, when it is there).
 #
 #   tools/sweep.sh --bios FILE --out DIR [--minutes N] [--jobs N] [--match TEXT]
-#                  [--resume] FOLDER
+#                  [--list FILE] [--resume] FOLDER
 #
-# --resume keeps the discs DIR already has a result for, except crashes,
-# and runs only the rest.
+# --list runs only the discs named in the first column of FILE (the name
+# without folder and extension, as summary.tsv writes it; lines starting
+# with # are left out). --resume keeps the discs DIR already has a result
+# for, except crashes, and runs only the rest.
 #
 # DIR/summary.tsv has one line per disc:
 #   disc, result, frame reached, wall seconds, anomaly or detail
@@ -82,7 +84,7 @@ if [ "${1:-}" = "--one" ]; then
     exit 0
 fi
 
-bios="" out="" minutes=3 jobs=$(( $(nproc) / 2 )) match="" folder=""
+bios="" out="" list="" minutes=3 jobs=$(( $(nproc) / 2 )) match="" folder=""
 while [ $# -gt 0 ]; do
     case $1 in
         --bios) bios=$2; shift ;;
@@ -90,6 +92,7 @@ while [ $# -gt 0 ]; do
         --minutes) minutes=$2; shift ;;
         --jobs) jobs=$2; shift ;;
         --match) match=$2; shift ;;
+        --list) list=$2; shift ;;
         --resume) export SWEEP_RESUME=1 ;;
         *) folder=$1 ;;
     esac
@@ -100,6 +103,21 @@ if [ -z "$bios" ] || [ -z "$out" ] || [ -z "$folder" ]; then
     exit 1
 fi
 [ -x "$SATON" ] || { echo "build the emulator first (make)"; exit 1; }
+[ -z "$list" ] || [ -f "$list" ] || { echo "no such list: $list"; exit 1; }
+
+# the discs of the list, or all of them when there is none
+only_listed() {
+    if [ -z "$list" ]; then cat; return; fi
+    declare -A want
+    local n f b
+    while IFS=$'\t' read -r n _; do
+        [ -n "$n" ] && [ "${n:0:1}" != "#" ] && want[$n]=1
+    done <"$list"
+    while IFS= read -r -d '' f; do
+        b=${f##*/}; b=${b%.*}
+        [ -n "${want[$b]:-}" ] && printf '%s\0' "$f"
+    done
+}
 mkdir -p "$out"
 out=$(cd "$out" && pwd)
 # a copy of its own, so that rebuilding meanwhile does not disturb the run
@@ -107,7 +125,7 @@ cp "$SATON" "$out/saton" || exit 1
 export SWEEP_SATON="$out/saton"
 
 find "$folder" -maxdepth 1 -type f \( -iname '*.chd' -o -iname '*.cue' -o -iname '*.iso' \) -print0 |
-    sort -z | grep -zi -- "$match" |
+    sort -z | grep -zi -- "$match" | only_listed |
     xargs -0 -n 1 -P "$jobs" "$0" --one "$bios" "$out" "$minutes"
 
 cat "$out"/games/*/result.tsv 2>/dev/null | sort >"$out/summary.tsv"
