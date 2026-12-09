@@ -1,5 +1,5 @@
 # Result of every disc of the game library, see tools/regress.sh
-# build e6aaf44
+# build 0fac867
 # minutes 3
 2do Aru Koto wa Sando R (Japan)	frozen
 2Tax Gold (Japan)	ok
@@ -429,7 +429,7 @@ Kidou Senshi Z Gundam - Kouhen Uchuu o Kakeru (Japan)	ok
 Kidou Senshi Z Gundam - Zenpen Zeta no Kodou (Japan)	ok
 Kindaichi Shounen no Jikenbo - Hoshimitou Kanashimi no Fukushuuki (Japan)	ok
 King of Boxing, The (Japan)	ok
-King of Fighters '95, The (Europe)	frozen
+King of Fighters '95, The (Europe)	needs
 King of Fighters '96, The (Japan) (1M)	ok
 King of Fighters '97, The (Japan)	ok
 Kiss yori... (Japan)	ok
@@ -917,7 +917,7 @@ Tunnel B1 (USA)	ok
 TurfWind '96 - Take Yutaka Kyousouba Ikusei Game (Japan)	frozen
 UEFA Euro 96 - England (Europe) (En,Fr,De,Es,It,Pt)	frozen
 Ultimate Mortal Kombat 3 (USA)	ok
-Ultraman - Hikari no Kyojin Densetsu (Japan)	frozen
+Ultraman - Hikari no Kyojin Densetsu (Japan)	needs
 Ultraman Zukan 2 (Japan)	frozen
 Ultraman Zukan 3 (Japan)	frozen
 Ultraman Zukan (Japan)	frozen
