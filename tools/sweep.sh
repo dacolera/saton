@@ -5,7 +5,11 @@
 # drawing frames, and contact sheets of the last pictures (with
 # ImageMagick's montage, when it is there).
 #
-#   tools/sweep.sh --bios FILE --out DIR [--minutes N] [--jobs N] [--match TEXT] FOLDER
+#   tools/sweep.sh --bios FILE --out DIR [--minutes N] [--jobs N] [--match TEXT]
+#                  [--resume] FOLDER
+#
+# --resume keeps the discs DIR already has a result for, except crashes,
+# and runs only the rest.
 #
 # DIR/summary.tsv has one line per disc:
 #   disc, result, frame reached, wall seconds, anomaly or detail
@@ -15,13 +19,16 @@
 # last 30 seconds or more).
 set -u
 
-SATON="$(cd "$(dirname "$0")/.." && pwd)/build/saton"
+SATON="${SWEEP_SATON:-$(cd "$(dirname "$0")/.." && pwd)/build/saton}"
 
 if [ "${1:-}" = "--one" ]; then
     # one disc: --one BIOS OUT MINUTES DISC
     bios=$2 out=$3 minutes=$4 disc=$5
     name=$(basename "$disc"); name=${name%.*}
     dir="$out/games/$(printf '%s' "$name" | tr -c 'A-Za-z0-9._-' '_')"
+    if [ -n "${SWEEP_RESUME:-}" ] && [ -f "$dir/result.tsv" ] && [ "$(cut -f2 "$dir/result.tsv")" != crash ]; then
+        exit 0
+    fi
     rm -rf "$dir"; mkdir -p "$dir"
     start=$(date +%s)
     "$SATON" --bios "$bios" --disc "$disc" --control "$dir" >"$dir/log.txt" 2>&1 &
@@ -80,17 +87,21 @@ while [ $# -gt 0 ]; do
         --minutes) minutes=$2; shift ;;
         --jobs) jobs=$2; shift ;;
         --match) match=$2; shift ;;
+        --resume) export SWEEP_RESUME=1 ;;
         *) folder=$1 ;;
     esac
     shift
 done
 if [ -z "$bios" ] || [ -z "$out" ] || [ -z "$folder" ]; then
-    sed -n 2,16p "$0" | sed 's/^# \{0,1\}//'
+    sed -n 2,21p "$0" | sed 's/^# \{0,1\}//'
     exit 1
 fi
 [ -x "$SATON" ] || { echo "build the emulator first (make)"; exit 1; }
 mkdir -p "$out"
 out=$(cd "$out" && pwd)
+# a copy of its own, so that rebuilding meanwhile does not disturb the run
+cp "$SATON" "$out/saton" || exit 1
+export SWEEP_SATON="$out/saton"
 
 find "$folder" -maxdepth 1 -type f \( -iname '*.chd' -o -iname '*.cue' -o -iname '*.iso' \) -print0 |
     sort -z | grep -zi -- "$match" |
