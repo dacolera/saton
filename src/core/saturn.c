@@ -83,8 +83,11 @@ void saturn_sync(saturn_t *sat)
     s64 next = (v->hblank ? v->cycles_per_line : v->cycles_per_line * 3 / 4) - v->line_cycles;
     if (next > SOUND_SLICE)
         next = SOUND_SLICE;
-    if (sat->cd.timer < next)
-        next = sat->cd.timer;
+    /* the drive counts in cycles of the 320 dot clock */
+    s64 cd_next = v->cycles_per_line == 1708 ? sat->cd.timer
+                : (sat->cd.timer * v->cycles_per_line + 1707) / 1708;
+    if (cd_next < next)
+        next = cd_next;
     if (sat->smpc.pending_cmd >= 0 && sat->smpc.timer < next)
         next = sat->smpc.timer;
     if (sat->scu.dsp.ex) /* the DSP runs alongside the CPU, instruction by instruction */

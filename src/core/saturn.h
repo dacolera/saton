@@ -145,7 +145,8 @@ typedef struct cdblock {
     cd_file_t file[CD_MAX_FILES];
     int  nfiles;
 
-    s64  timer;
+    s64  timer;            /* drive cycles to the next sector step */
+    u32  clock_frac;       /* CPU cycles not yet turned into drive cycles */
     u64  commands, sectors_read;
 } cdblock_t;
 

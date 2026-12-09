@@ -21,8 +21,12 @@ enum { ST_BUSY = 0, ST_PAUSE, ST_STANDBY, ST_PLAY, ST_SEEK, ST_SCAN, ST_OPEN, ST
 
 enum { XFER_NONE = 0, XFER_INFO, XFER_SECTORS };
 
-/* One sector at double speed (150 per second), in master CPU cycles. */
+/* One sector at double speed (150 per second), in master CPU cycles of
+ * the 320 dot clock. The drive keeps its own time: with the faster clock
+ * of the 352 dot modes there are more CPU cycles to a sector, and
+ * cdblock_tick scales them down to this clock first. */
 #define SECTOR_CYCLES 179000
+#define CLOCK_320     1708   /* CPU cycles per video line with the 320 dot clock */
 
 /* ---- drive state ---------------------------------------------------------- */
 
@@ -131,9 +135,9 @@ static void play_sector(saturn_t *sat)
             return;
         disc_read_sector(cd->disc, cd->fad, raw);
         for (int i = 0; i < 588 * 2; i++) {
-            if (cd->cdda_len == CD_AUDIO_FIFO * 2) {
-                cd->cdda_pos = (cd->cdda_pos + 1) % (CD_AUDIO_FIFO * 2);
-                cd->cdda_len--;
+            if (cd->cdda_len == CD_AUDIO_FIFO * 2) { /* a whole pair goes, so left stays left */
+                cd->cdda_pos = (cd->cdda_pos + 2) % (CD_AUDIO_FIFO * 2);
+                cd->cdda_len -= 2;
             }
             cd->cdda[(cd->cdda_pos + cd->cdda_len++) % (CD_AUDIO_FIFO * 2)] =
                 (s16)(raw[i * 2] | (raw[i * 2 + 1] << 8));
@@ -761,7 +765,15 @@ void cdblock_tick(saturn_t *sat, int cycles)
 {
     cdblock_t *cd = &sat->cd;
 
-    cd->timer -= cycles;
+    int per_line = sat->vdp2.cycles_per_line;
+
+    if (per_line == CLOCK_320 || per_line <= 0) {
+        cd->timer -= cycles;
+    } else { /* the 352 dot clock: fewer drive cycles than CPU cycles */
+        u64 scaled = (u64)cycles * CLOCK_320 + cd->clock_frac;
+        cd->timer -= (s64)(scaled / (u64)per_line);
+        cd->clock_frac = (u32)(scaled % (u64)per_line);
+    }
     if (cd->timer > 0)
         return;
     cd->timer += SECTOR_CYCLES;

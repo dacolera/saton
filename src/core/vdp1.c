@@ -407,6 +407,19 @@ static void erase(saturn_t *sat, int which)
  * erase itself is carried out here one frame later, on the buffer that
  * has just left the screen. Programs that cannot wait a frame set VBE and
  * get the erase done inside the vertical blanking instead. */
+/* The frame buffers trade places: the one drawn shows, the one shown is
+ * drawn into. */
+static void change_frame(saturn_t *sat)
+{
+    vdp1_t *v = &sat->vdp1;
+
+    v->draw ^= 1;
+    v->edsr = (u16)((v->edsr >> 1) & 1); /* CEF moves into BEF */
+    v->lopr = v->copr;
+    if ((v->reg[R_PTMR] & 3) == 2)
+        draw_list(sat);
+}
+
 void vdp1_frame_start(saturn_t *sat)
 {
     vdp1_t *v = &sat->vdp1;
@@ -421,13 +434,8 @@ void vdp1_frame_start(saturn_t *sat)
     if (v->erase_pending || vblank_erase)
         erase(sat, v->draw ^ 1);
 
-    if (automatic || v->manual_change) {
-        v->draw ^= 1;
-        v->edsr = (u16)((v->edsr >> 1) & 1); /* CEF moves into BEF */
-        v->lopr = v->copr;
-        if ((v->reg[R_PTMR] & 3) == 2)
-            draw_list(sat);
-    }
+    if (automatic || v->manual_change)
+        change_frame(sat);
     v->erase_pending = automatic || v->manual_erase;
     v->manual_change = v->manual_erase = false;
 }
@@ -468,6 +476,17 @@ static void reg_write(saturn_t *sat, unsigned idx, u16 value)
         /* one request per write; the last one before the frame ends counts */
         v->manual_change = (value & 3) == 3;
         v->manual_erase = (value & 3) == 2;
+        /* The request is taken in at the first horizontal blanking after
+         * the vertical one ends, which is why the manual says to write it
+         * right after VBlank-OUT: written then, the change is made in this
+         * frame, not a frame later. Games that erase during the vertical
+         * blanking (VBE) count on it: the buffer erased then would
+         * otherwise stay on screen for a frame. */
+        if (v->manual_change && sat->vdp2.line == 0 && !sat->vdp2.vblank && !sat->vdp2.hblank) {
+            vdp2_flush(sat);
+            change_frame(sat);
+            v->manual_change = false;
+        }
         break;
     case R_PTMR:
         if ((value & 3) == 1) /* draw right now */
