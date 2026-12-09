@@ -407,6 +407,12 @@ static u32 read16(saturn_t *sat, u32 off)
     case REG_SCIRE:
     case REG_MCIRE: return 0;
     }
+    /* the DSP outputs of the last sample and the CD audio coming in can be
+     * read: sound drivers measure the level of what plays with them */
+    if (off >= 0xEC0 && off < 0xEE0)
+        return (u16)s->efreg[(off - 0xEC0) / 2];
+    if (off == 0xEE0 || off == 0xEE2)
+        return (u16)s->exts[(off - 0xEE0) / 2];
     if (off < 0x400 && !(off & 0x1F))
         return stored(s, off) & ~0x1000u; /* KYONEX reads back as zero */
     return stored(s, off);
