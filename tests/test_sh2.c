@@ -2529,8 +2529,59 @@ static void test_cd_audio(void)
     remove(cue);
 }
 
+/* The cache: lines filled on reads keep what memory held then while
+ * something else writes the memory; write-through; the purges. */
+static void test_cache(void)
+{
+    begin();
+    /* plain memory: only that is filled into the cache */
+    cpu.bus.rpage[0] = cpu.bus.wpage[0] = ram;
+    cpu.bus.rpage[1] = cpu.bus.wpage[1] = ram + 0x80000;
+    be_write(&ram[0x2100], 0x11111111, 4);
+    sh2_mem_write(&cpu, 0xFFFFFE92, 0x11, 1); /* purge, enable */
+    CHECK_EQ(sh2_mem_read(&cpu, 0xFFFFFE92, 1), 0x01); /* CP reads back as 0 */
+    cpu.r[3] = 0x2100; cpu.r[4] = 0x20002100; cpu.r[6] = 0x33333333;
+    cpu.r[9] = 0x40002100; cpu.r[12] = 0x60000100; cpu.r[14] = 0x2110;
+    emit(0x6132); /* mov.l @r3,r1: fills the line */
+    emit(0x6232); /* mov.l @r3,r2 */
+    emit(0x6542); /* mov.l @r4,r5: cache-through */
+    emit(0x2362); /* mov.l r6,@r3: a hit, memory and line both */
+    emit(0x6732); /* mov.l @r3,r7 */
+    emit(0x6832); /* mov.l @r3,r8 */
+    emit(0x2902); /* mov.l r0,@r9: associative purge of the line */
+    emit(0x6A32); /* mov.l @r3,r10 */
+    emit(0x2E62); /* mov.l r6,@r14: a miss, the line is not filled */
+    emit(0x61E2); /* mov.l @r14,r1 */
+    emit(0x6B32); /* mov.l @r3,r11 */
+    emit(0x6DC2); /* mov.l @r12,r13: address array */
+
+    step(1); CHECK_EQ(cpu.r[1], 0x11111111);
+    be_write(&ram[0x2100], 0x22222222, 4); /* written behind the CPU's back */
+    step(1); CHECK_EQ(cpu.r[2], 0x11111111);
+    step(1); CHECK_EQ(cpu.r[5], 0x22222222);
+    step(1); CHECK_EQ(be_read(&ram[0x2100], 4), 0x33333333);
+    step(1); CHECK_EQ(cpu.r[7], 0x33333333);
+    be_write(&ram[0x2100], 0x44444444, 4);
+    step(1); CHECK_EQ(cpu.r[8], 0x33333333);
+    step(2); CHECK_EQ(cpu.r[10], 0x44444444);
+    step(1); CHECK_EQ(be_read(&ram[0x2110], 4), 0x33333333);
+    be_write(&ram[0x2110], 0x66666666, 4);
+    step(1); CHECK_EQ(cpu.r[1], 0x66666666);
+    be_write(&ram[0x2100], 0x55555555, 4);
+    sh2_mem_write(&cpu, 0xFFFFFE92, 0xD1, 1); /* purge again, way 3 for the address array */
+    step(1); CHECK_EQ(cpu.r[11], 0x55555555);
+    /* the first line of a purged set goes to way 3: tag, LRU 001011, valid */
+    step(1); CHECK_EQ(cpu.r[13], 0x2000 | (0x0B << 4) | 4);
+
+    /* off: memory as it is */
+    sh2_mem_write(&cpu, 0xFFFFFE92, 0x00, 1);
+    be_write(&ram[0x2100], 0x77777777, 4);
+    CHECK_EQ(sh2_mem_read(&cpu, 0x2100, 4), 0x77777777);
+}
+
 static void cpu_tests(void)
 {
+    test_cache();
     test_arith();
     test_branches();
     test_div1();
