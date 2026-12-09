@@ -354,10 +354,17 @@ static void execute(saturn_t *sat, u32 addr, u16 ctrl)
  * (clipped ones too) counts as one clock and each command read as 16.
  *
  * What is not drawn when the frame changes is never drawn: the next frame
- * starts the list again from the top. A list that would go on for more
- * than two frames of clocks, which some games build on purpose, is cut
- * there as well. Neither sets the end flag. */
+ * starts the list again from the top, and the end flag is not set. Until
+ * then a list takes the time it takes: Densha de Go! EX changes frames by
+ * hand and waits for the end interrupt of a list of huge polygons that
+ * takes a little over two frames.
+ *
+ * A list drawn all at once (see change_frame) has no frame change to stop
+ * it, so it is cut after two frames of clocks, which also keeps lists some
+ * games build on purpose to never end from taking long to emulate (2048
+ * full screen polygons in Burning Rangers). A cut list sets no end flag. */
 #define DRAW_FRAMES 2
+#define AT_ONCE ((u64)1 << 40) /* the clocks given to a list drawn all at once */
 #define COMMAND_CLOCKS 16
 #define DRAW_COMMANDS 4096
 
@@ -393,7 +400,7 @@ static void draw_run(saturn_t *sat)
             return;
         }
         v->spent += COMMAND_CLOCKS;
-        if (v->spent > budget) {
+        if (v->clocks >= AT_ONCE && v->spent > budget) {
             v->busy = false; /* out of time: no end flag, no end interrupt */
             return;
         }
@@ -489,7 +496,7 @@ static void change_frame(saturn_t *sat, bool at_once)
     if ((v->reg[R_PTMR] & 3) == 2) {
         draw_start(sat);
         if (at_once) /* still cut by the budget: a list that never ends gets no end flag */
-            v->clocks = (u64)1 << 40;
+            v->clocks = AT_ONCE;
         draw_run(sat);
         if (at_once)
             v->busy = false;
