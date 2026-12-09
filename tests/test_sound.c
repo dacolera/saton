@@ -26,6 +26,7 @@ struct hal_audio {
     double held;       /* frames in its buffer */
     int    step;       /* it reports what it holds rounded down to this */
     int    dry;        /* times it ran out */
+    bool   stopped;    /* ran out, and waits to be full again before it plays on */
     s16   *kept;       /* everything written, when asked to keep it */
     int    kept_len, kept_cap;
 };
@@ -39,10 +40,18 @@ void hal_audio_write(hal_audio_t *a, const int16_t *samples, int frames)
     }
 }
 
+#define SOUND_LATENCY (48000 * SOUND_LATENCY_MS / 1000)
+
 int hal_audio_target(const hal_audio_t *a)
 {
     (void)a;
     return SOUND_LATENCY;
+}
+
+int hal_audio_rate(const hal_audio_t *a)
+{
+    (void)a;
+    return 48000;
 }
 
 int hal_audio_queued(hal_audio_t *a)
@@ -176,13 +185,15 @@ static void test_pieces(void)
 /* The console makes one frame of sound per picture; the device plays at
  * its own rate. speed_in: how fast the console runs against real time.
  * speed_dev: how fast the device plays against its nominal rate. */
-static void test_hold(double speed_in, double speed_dev, int step, const char *what)
+static void test_hold(double speed_in, double speed_dev, int step, double stall, const char *what)
 {
+    const int stall_at = 60 * 60; /* the emulator held up for stall seconds a minute in */
     static sound_out_t o;
     static s16 in[1024 * 2];
     hal_audio_t dev = { .held = SOUND_LATENCY, .step = step };
     char text[128];
     double low = 1e9, high = 0, in_owed = 0;
+    int back = -1;
     int end_low = 1 << 30, end_high = 0;
     const int pictures = 60 * 240; /* four minutes */
 
@@ -195,14 +206,32 @@ static void test_hold(double speed_in, double speed_dev, int step, const char *w
         int n = (int)in_owed;
         in_owed -= n;
         sound_out_push(&o, in, n);
-        dev.held -= seconds * HAL_AUDIO_RATE * speed_dev;
-        if (dev.held < 0) { dev.held = 0; dev.dry++; }
+        /* like a sound server: once dry, it waits until it holds the
+         * target again before it plays on */
+        if (dev.stopped && dev.held >= SOUND_LATENCY)
+            dev.stopped = false;
+        if (!dev.stopped)
+            dev.held -= seconds * 48000 * speed_dev + (f == stall_at ? stall * 48000 : 0);
+        if (dev.held < 0) {
+            dev.held = 0;
+            dev.stopped = true;
+            if (f != stall_at)
+                dev.dry++;
+        }
+        if (stall && f >= stall_at && back < 0 && dev.held >= SOUND_LATENCY * 80 / 100)
+            back = f - stall_at; /* pictures it took to fill up again */
+        if (stall && f >= stall_at && back < 0)
+            continue; /* draining and filling up again: looked at apart */
         if (dev.held < low)  low = dev.held;
         if (dev.held > high) high = dev.held;
         if (f >= pictures - 60 * 30) { /* the last half minute */
             if (dev.held < end_low)  end_low = (int)dev.held;
             if (dev.held > end_high) end_high = (int)dev.held;
         }
+    }
+    if (stall) {
+        snprintf(text, sizeof text, "%s: filled up again in %.1f s", what, back / 59.8261);
+        check(back >= 0 && back < 60 * 3, text);
     }
     snprintf(text, sizeof text, "%s: never dry (held %.0f to %.0f frames)", what, low, high);
     check(dev.dry == 0 && low > SOUND_LATENCY / 4, text);
@@ -214,6 +243,26 @@ static void test_hold(double speed_in, double speed_dev, int step, const char *w
     check(o.speed_min >= 1 - SOUND_MAX_BEND - 1e-9 && o.speed_max <= 1 + SOUND_MAX_BEND + 1e-9, text);
 }
 
+static void test_dc(void)
+{
+    static sound_out_t o;
+    static s16 in[735 * 2];
+    hal_audio_t dev = { .held = SOUND_LATENCY, .step = 1, .kept = malloc(48000 * 4 * 4), .kept_cap = 48000 * 4 };
+    char text[96];
+
+    for (int i = 0; i < 735 * 2; i++)
+        in[i] = 8000;
+    sound_out_init(&o, &dev);
+    for (int f = 0; f < 60 * 3; f++) {
+        sound_out_push(&o, in, 735);
+        dev.held -= 48000.0 / 59.8261;
+    }
+    int last = dev.kept[(dev.kept_len - 1) * 2];
+    snprintf(text, sizeof text, "a lasting offset dies away (%d left of 8000 after 3 s)", last);
+    check(last > -40 && last < 40, text);
+    free(dev.kept);
+}
+
 int main(int argc, char **argv)
 {
     verbose = argc > 1 && !strcmp(argv[1], "-v");
@@ -221,11 +270,13 @@ int main(int argc, char **argv)
     test_tone(10000, 60, "high");
     test_tone(18000, 55, "top");
     test_pieces();
-    test_hold(1.0, 1.0, 1, "equal clocks");
-    test_hold(1.0, 1.0, 960, "device that reports in steps of 20 ms");
-    test_hold(60.0 / 59.8261, 1.0, 480, "picture tied to a 60 Hz screen");
-    test_hold(1.0, 1.003, 480, "device 0.3% fast");
-    test_hold(1.0, 0.997, 480, "device 0.3% slow");
+    test_hold(1.0, 1.0, 1, 0, "equal clocks");
+    test_hold(1.0, 1.0, 960, 0, "device that reports in steps of 20 ms");
+    test_hold(60.0 / 59.8261, 1.0, 480, 0, "picture tied to a 60 Hz screen");
+    test_hold(1.0, 1.003, 480, 0, "device 0.3% fast");
+    test_hold(1.0, 0.997, 480, 0, "device 0.3% slow");
+    test_hold(1.0, 1.003, 480, 0.2, "device 0.3% fast, emulator held up 200 ms");
+    test_dc();
     printf("%d checks, %d failures\n", checks, failures);
     return failures != 0;
 }

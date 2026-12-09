@@ -123,20 +123,37 @@ int resample_run(resampler_t *r, const s16 *in, int frames, s16 *out)
 
 void sound_out_init(sound_out_t *o, hal_audio_t *dev)
 {
-    int target = dev ? hal_audio_target(dev) : 0;
+    int target = dev ? hal_audio_target(dev) : 0, rate = dev ? hal_audio_rate(dev) : HAL_AUDIO_RATE;
 
     memset(o, 0, sizeof *o);
     o->dev = dev;
-    o->target = target > 0 ? target : SOUND_LATENCY;
+    o->rate = rate > 0 ? rate : HAL_AUDIO_RATE;
+    o->target = target > 0 ? target : o->rate * SOUND_LATENCY_MS / 1000;
+    o->dc_pole = (float)(1 - 2 * PI * SOUND_DC_HZ / SOUND_IN_RATE);
     o->level = target;
     o->speed = o->speed_min = o->speed_max = 1.0;
     o->level_min = o->level_max = target;
-    resample_init(&o->rs, SOUND_IN_RATE, HAL_AUDIO_RATE);
+    resample_init(&o->rs, SOUND_IN_RATE, (u32)o->rate);
+}
+
+/* The sound chip can leave the output off zero for good; what reaches a
+ * speaker went through a capacitor that lets only changes through. */
+static void block_dc(sound_out_t *o, const s16 *in, s16 *out, int frames)
+{
+    for (int i = 0; i < frames * 2; i++) {
+        int ch = i & 1;
+        float x = in[i], y = x - o->dc_in[ch] + o->dc_pole * o->dc_out[ch];
+
+        o->dc_in[ch] = x;
+        o->dc_out[ch] = y;
+        y += y < 0 ? -0.5f : 0.5f;
+        out[i] = (s16)(y > 32767 ? 32767 : y < -32768 ? -32768 : (int)y);
+    }
 }
 
 void sound_out_push(sound_out_t *o, const s16 *in, int frames)
 {
-    s16 out[(SOUND_CHUNK * 2) * 2];
+    s16 out[(SOUND_CHUNK * 2) * 2], plain[SOUND_CHUNK * 2];
 
     if (!o->dev || frames <= 0)
         return;
@@ -157,9 +174,11 @@ void sound_out_push(sound_out_t *o, const s16 *in, int frames)
          * is learned, so that the level does not have to stay off to
          * make up for it. */
         o->learned += off * SOUND_PULL * seconds / SOUND_SETTLE;
-        if (o->learned > SOUND_MAX_BEND - SOUND_PULL)  o->learned = SOUND_MAX_BEND - SOUND_PULL;
-        if (o->learned < -SOUND_MAX_BEND + SOUND_PULL) o->learned = -SOUND_MAX_BEND + SOUND_PULL;
+        if (o->learned > SOUND_MAX_BEND / 2)  o->learned = SOUND_MAX_BEND / 2;
+        if (o->learned < -SOUND_MAX_BEND / 2) o->learned = -SOUND_MAX_BEND / 2;
         bend = off * SOUND_PULL + o->learned;
+        if (bend > SOUND_MAX_BEND)  bend = SOUND_MAX_BEND;
+        if (bend < -SOUND_MAX_BEND) bend = -SOUND_MAX_BEND;
         o->speed = 1 + bend;
         resample_speed(&o->rs, o->speed);
 
@@ -172,7 +191,10 @@ void sound_out_push(sound_out_t *o, const s16 *in, int frames)
     o->frames_in += (u64)frames;
     while (frames > 0) {
         int n = frames > SOUND_CHUNK ? SOUND_CHUNK : frames;
-        int made = resample_run(&o->rs, in, n, out);
+        int made;
+
+        block_dc(o, in, plain, n);
+        made = resample_run(&o->rs, plain, n, out);
 
         hal_audio_write(o->dev, out, made);
         o->frames_out += (u64)made;

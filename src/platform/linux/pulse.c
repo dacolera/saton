@@ -30,7 +30,7 @@
 #include <unistd.h>
 
 enum { CMD_ERROR = 0, CMD_REPLY = 2, CMD_CREATE_PLAYBACK_STREAM = 3, CMD_AUTH = 8, CMD_SET_CLIENT_NAME = 9,
-       CMD_REQUEST = 61, CMD_UNDERFLOW = 63 };
+       CMD_GET_SERVER_INFO = 20, CMD_GET_SINK_INFO = 21, CMD_REQUEST = 61, CMD_UNDERFLOW = 63 };
 
 #define PROTOCOL_VERSION 13   /* the first where the server fits the device's latency to the stream */
 #define SAMPLE_S16LE     3
@@ -43,6 +43,7 @@ struct hal_audio {
     bool dead;
     u8   in[40];           /* start of the packet being received */
     u32  in_len, in_skip;  /* bytes held, bytes of payload still to drop */
+    u32  rate;             /* samples a second, that of the output device */
     u32  length;           /* bytes the server tries to hold in the stream buffer */
     u32  device;           /* frames in the output device after that */
     s64  wanted;           /* bytes the server asked for and did not get yet */
@@ -167,9 +168,60 @@ static void begin(hal_audio_t *a, packet_t *p, u32 cmd)
     put_u32(p, a->next_tag++);
 }
 
-hal_audio_t *hal_audio_open(const char *name, int volume, int target, char *err, size_t errcap)
+/* Skips one tagged value of a reply; false when it is not one of the kinds
+ * expected there. */
+static bool skip_value(const u8 *r, size_t len, size_t *at)
 {
-    const u32 target_bytes = (u32)target * 4;
+    if (*at >= len)
+        return false;
+    switch (r[(*at)++]) {
+    case 'N': case '0': case '1': return true;
+    case 'L': *at += 4; return *at <= len;
+    case 't': while (*at < len && r[*at]) (*at)++; (*at)++; return *at <= len;
+    case 'a': *at += 6; return *at <= len;
+    default:  return false;
+    }
+}
+
+/* The rate of the device the stream will go to: the default sink's. */
+static u32 sink_rate(hal_audio_t *a)
+{
+    u8 reply[1024] = { 0 }, sink[256];
+    char err[64];
+    packet_t p;
+    size_t at = 0;
+
+    /* server name, version, user, host, default sample spec, default sink */
+    begin(a, &p, CMD_GET_SERVER_INFO);
+    if (!command(a, &p, reply, sizeof reply, err, sizeof err))
+        return 0;
+    for (int i = 0; i < 5; i++)
+        if (!skip_value(reply, sizeof reply, &at))
+            return 0;
+    if (reply[at] != 't')
+        return 0;
+    snprintf((char *)sink, sizeof sink, "%s", (const char *)reply + at + 1);
+
+    /* index, name, description, sample spec of that sink */
+    memset(reply, 0, sizeof reply);
+    begin(a, &p, CMD_GET_SINK_INFO);
+    put_u32(&p, 0xFFFFFFFFu);
+    put_string(&p, (const char *)sink);
+    if (!command(a, &p, reply, sizeof reply, err, sizeof err))
+        return 0;
+    at = 0;
+    for (int i = 0; i < 3; i++)
+        if (!skip_value(reply, sizeof reply, &at))
+            return 0;
+    if (reply[at] != 'a')
+        return 0;
+    u32 rate = get_raw32(reply + at + 3);
+    return rate >= 8000 && rate <= 384000 ? rate : 0;
+}
+
+hal_audio_t *hal_audio_open(const char *name, int volume, int latency_ms, char *err, size_t errcap)
+{
+    u32 target_bytes;
     const char *runtime = getenv("XDG_RUNTIME_DIR"), *home = getenv("HOME"), *cookie_env = getenv("PULSE_COOKIE");
     struct sockaddr_un addr;
     char path[512];
@@ -206,6 +258,11 @@ hal_audio_t *hal_audio_open(const char *name, int volume, int target, char *err,
     put_prop(&p, "application.name", name);
     if (!command(a, &p, NULL, 0, err, errcap)) { hal_audio_close(a); return NULL; }
 
+    a->rate = sink_rate(a);
+    if (!a->rate)
+        a->rate = HAL_AUDIO_RATE;
+    target_bytes = a->rate * (u32)latency_ms / 1000 * 4;
+
     if (volume < 0) volume = 0;
     if (volume > 100) volume = 100;
     u32 vol = VOLUME_NORM * (u32)volume / 100;
@@ -214,7 +271,7 @@ hal_audio_t *hal_audio_open(const char *name, int volume, int target, char *err,
     p.data[p.len++] = 'a';              /* sample spec */
     p.data[p.len++] = SAMPLE_S16LE;
     p.data[p.len++] = 2;
-    put_raw32(p.data + p.len, HAL_AUDIO_RATE); p.len += 4;
+    put_raw32(p.data + p.len, a->rate); p.len += 4;
     p.data[p.len++] = 'm';              /* channel map: front left, front right */
     p.data[p.len++] = 2;
     p.data[p.len++] = 1;
@@ -249,7 +306,7 @@ hal_audio_t *hal_audio_open(const char *name, int volume, int target, char *err,
      * and name), whether it is suspended, and the latency set on it in
      * microseconds */
     a->length = target_bytes / 2;
-    a->device = (u32)target / 2;
+    a->device = target_bytes / 8;
     if (reply[10] == 'L')
         a->wanted = get_raw32(reply + 11);
     if (reply[15] == 'L' && reply[20] == 'L')
@@ -259,7 +316,7 @@ hal_audio_t *hal_audio_open(const char *name, int volume, int target, char *err,
         size_t at = 52 + strnlen((const char *)reply + 52, sizeof reply - 52 - 12) + 1;
         if (reply[at + 1] == 'U') {
             u64 usec = ((u64)get_raw32(reply + at + 2) << 32) | get_raw32(reply + at + 6);
-            a->device = (u32)(usec * HAL_AUDIO_RATE / 1000000u);
+            a->device = (u32)(usec * a->rate / 1000000u);
         }
     }
 
@@ -313,6 +370,11 @@ int hal_audio_queued(hal_audio_t *a)
     hear(a);
     held = (s64)a->length - a->wanted;
     return (int)a->device + (held < 0 ? 0 : (int)(held / 4));
+}
+
+int hal_audio_rate(const hal_audio_t *a)
+{
+    return a ? (int)a->rate : HAL_AUDIO_RATE;
 }
 
 int hal_audio_target(const hal_audio_t *a)
