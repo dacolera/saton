@@ -1863,8 +1863,9 @@ static void test_flac(void)
 
 /* VDP1 in high resolution: a 1024 x 256 frame buffer with one byte per
  * pixel, read by the VDP2 without doubling. */
-/* A list that never ends is cut once its time is up: what was drawn
- * stays, and neither the end flag nor the end interrupt comes. */
+/* A list that never ends is cut by the frame change, or, when it is drawn
+ * all at once, once its time is up: what was drawn stays, and neither the
+ * end flag nor the end interrupt comes. */
 static void test_vdp1_budget(void)
 {
     saturn_t *sat = idle_machine();
@@ -1876,11 +1877,27 @@ static void test_vdp1_budget(void)
     vdp1_cmd(sat, 1, 0x1004, 0x00C0, 0x801F, 0, 0, full);  /* polygon, then jump */
     saturn_write(sat, 0x05C00000 + 0x20 + 2, 0x20 / 8, 2);  /* ...to itself */
     sat->vdp1.edsr = 0;
+    saturn_write(sat, 0x05D00002, 0, 2);       /* FBCR: automatic */
     saturn_write(sat, 0x05D00004, 1, 2);       /* PTMR: draw now */
-    draw_done(sat);
+    /* until the frame changes it takes the time it takes: still drawing
+     * after three frames of clocks (a list of huge polygons in Densha de
+     * Go! EX needs a little over two, and its end interrupt) */
+    for (int i = 0; i < sat->vdp2.cycles_per_line * 263 * 3 / 1000; i++)
+        vdp1_tick(sat, 1000);
+    CHECK_EQ(sat->vdp1.busy, 1);
     CHECK_EQ(vdp1_px(sat, 160, 100), 0x801F);
     CHECK_EQ(sat->vdp1.edsr & 2, 0);
+    vdp1_frame_start(sat);                     /* the change drops it */
+    CHECK_EQ(sat->vdp1.busy, 0);
+    CHECK_EQ(sat->vdp1.edsr & 2, 0);
+    /* drawn all at once at the change, it is cut after two frames of clocks */
+    saturn_write(sat, 0x05D00004, 2, 2);       /* PTMR: at the change */
+    vdp1_frame_start(sat);
+    CHECK_EQ(sat->vdp1.busy, 0);
+    CHECK_EQ(sat->vdp1.edsr & 2, 0);
     CHECK_EQ(sat->vdp1.spent < 2000000, 1);
+    CHECK_EQ(vdp1_px(sat, 160, 100), 0x801F);
+    saturn_write(sat, 0x05D00004, 0, 2);       /* PTMR: idle */
 
     /* the same polygon once, then the end: finished */
     saturn_write(sat, 0x05C00000 + 0x20, 0x0004, 2);
