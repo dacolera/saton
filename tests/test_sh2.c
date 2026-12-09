@@ -1090,6 +1090,78 @@ static void test_vdp2_rotation(void)
     CHECK_EQ(fb[3 * VDP2_MAX_W + 5], blue);
     CHECK_EQ(fb[3 * VDP2_MAX_W + 24], red);
 
+    /* RBG1: parameter B (X = H, Y = V) with the settings of NBG0, cells of
+     * 256 colours, one word pattern names; it hides the NBGs */
+    saturn_write(sat, 0x05F80020, 0x0031, 2);     /* BGON: RBG0, RBG1 (and NBG0) */
+    saturn_write(sat, 0x05F800F8, 0x0002, 2);     /* PRINA: RBG1 over RBG0 */
+    saturn_write(sat, 0x05F80028, 0x0010, 2);     /* CHCTLA: cells, 256 colours */
+    saturn_write(sat, 0x05F80030, 0x8000, 2);     /* PNCN0: one word */
+    for (int i = 0; i < 8; i++)                   /* all 16 planes of B at 8 * 0x2000 */
+        saturn_write(sat, 0x05F80060 + i * 2, 0x0808, 2);
+    saturn_write(sat, 0x05E10000, 0x0200, 2);     /* first cell: character 0x200 */
+    saturn_write(sat, 0x05E04000 + 3, 0x01, 1);   /* its dot (3,0): red */
+    vdp2_render_line(sat, 0);
+    CHECK_EQ(fb[3], red);
+    CHECK_EQ(fb[4], blue);                        /* RBG1 clear, RBG0 outside its bitmap */
+    saturn_write(sat, 0x05F800F8, 0x0000, 2);     /* RBG1 priority 0: not shown */
+    vdp2_render_line(sat, 0);
+    CHECK_EQ(fb[3], blue);
+
+    saturn_destroy(sat);
+}
+
+/* The line colour screen inserted under NBG0: colour calculation mixes
+ * NBG0 with the line's colour instead of the back screen. */
+static void test_vdp2_line_colour(void)
+{
+    saturn_t *sat = idle_machine();
+    if (!sat) { fails++; puts("FAIL: saturn_create"); return; }
+    const u32 *fb = sat->vdp2.fb;
+
+    saturn_write(sat, 0x05F80000, 0x8000, 2);     /* display on */
+    saturn_write(sat, 0x05F800AE, 0x1000, 2);     /* back screen at 0x2000: blue */
+    saturn_write(sat, 0x05E02000, 0x7C00, 2);
+    saturn_write(sat, 0x05F80028, 0x0012, 2);     /* NBG0: bitmap, 256 colours */
+    saturn_write(sat, 0x05F80020, 0x0001, 2);
+    saturn_write(sat, 0x05F800F8, 0x0001, 2);
+    saturn_write(sat, 0x05F80078, 0x0001, 2);
+    saturn_write(sat, 0x05F8007C, 0x0001, 2);
+    saturn_write(sat, 0x05F00002, 0x001F, 2);     /* colour 1: red */
+    saturn_write(sat, 0x05F00004, 0x03E0, 2);     /* colour 2: green */
+    saturn_write(sat, 0x05F00006, 0x0010, 2);     /* colour 3: half red */
+    saturn_write(sat, 0x05E00000, 0x01, 1);       /* dot (0,0) red */
+    saturn_write(sat, 0x05E00200, 0x01, 1);       /* dot (0,1) red */
+
+    /* line colour table at 0x3000: line 0 green, line 1 half red */
+    saturn_write(sat, 0x05F800A8, 0x8000, 2);     /* LCTAU: one per line */
+    saturn_write(sat, 0x05F800AA, 0x1800, 2);     /* LCTAL: 0x3000 / 2 */
+    saturn_write(sat, 0x05E03000, 0x0002, 2);
+    saturn_write(sat, 0x05E03002, 0x0003, 2);
+    saturn_write(sat, 0x05F800E8, 0x0001, 2);     /* LNCLEN: under NBG0 */
+    saturn_write(sat, 0x05F800EC, 0x0101, 2);     /* CCCTL: NBG0, by addition */
+    vdp2_render_line(sat, 0);
+    CHECK_EQ(fb[0], 0xF8F800);                    /* red + green */
+    CHECK_EQ(fb[1], 0x0000F8);                    /* NBG0 clear: back screen */
+    vdp2_render_line(sat, 1);
+    CHECK_EQ(fb[VDP2_MAX_W], 0xFF0000);           /* red + half red: the channel stops at its top */
+
+    /* by ratio 16: half and half (17 parts in 32 of the line colour) */
+    saturn_write(sat, 0x05F800EC, 0x0001, 2);
+    saturn_write(sat, 0x05F80108, 0x0010, 2);     /* CCRNA */
+    vdp2_render_line(sat, 0);
+    CHECK_EQ(fb[0], ((0xF8u * 15) >> 5) << 16 | ((0xF8u * 17) >> 5) << 8);
+
+    /* one colour for the whole screen: the first entry */
+    saturn_write(sat, 0x05F800A8, 0x0000, 2);
+    saturn_write(sat, 0x05F800EC, 0x0101, 2);
+    vdp2_render_line(sat, 1);
+    CHECK_EQ(fb[VDP2_MAX_W], 0xF8F800);
+
+    /* without colour calculation the line colour does not show */
+    saturn_write(sat, 0x05F800EC, 0x0000, 2);
+    vdp2_render_line(sat, 1);
+    CHECK_EQ(fb[VDP2_MAX_W], 0xF80000);
+
     saturn_destroy(sat);
 }
 
@@ -1889,6 +1961,7 @@ int main(void)
     test_scu_and_timing();
     test_vdp2_render();
     test_vdp2_rotation();
+    test_vdp2_line_colour();
     test_vdp2_scroll_window();
     test_vdp1();
     test_vdp1_coordinates();

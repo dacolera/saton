@@ -10,8 +10,12 @@
  * screen and the one under it is done for whole screens and for sprites,
  * by ratio or by addition.
  * RBG0 has both rotation parameters, coefficient tables (scale or
- * viewpoint, per line or per dot) and the screen over modes.
- * Not yet: RBG1, line colour from coefficients, sprite and line windows, sprite shadows,
+ * viewpoint, per line or per dot) and the screen over modes; RBG1 takes
+ * parameter B and the display settings of NBG0, and turns off the NBGs.
+ * The line colour screen (one colour RAM entry per line, or one for the
+ * whole screen) goes under the screens that ask for it, and colour
+ * calculation then mixes them with it.
+ * Not yet: line colour from coefficients, sprite and line windows, sprite shadows,
  * mosaic, special priority, and in colour calculation the per character
  * and per dot modes, the line colour screen, the extended (three screen)
  * mode, the gradation and the colour calculation window. */
@@ -29,7 +33,8 @@ enum {
     R_PRINB = 0xFA / 2, R_CLOFEN = 0x110 / 2, R_CLOFSL = 0x112 / 2, R_COAR = 0x114 / 2,
     R_BMPNB = 0x2E / 2, R_PNCR = 0x38 / 2, R_MPOFR = 0x3E / 2, R_MPABRA = 0x50 / 2,
     R_RPMD = 0xB0 / 2, R_KTCTL = 0xB4 / 2, R_KTAOF = 0xB6 / 2, R_OVPNRA = 0xB8 / 2,
-    R_RPTAU = 0xBC / 2, R_PRIR = 0xFC / 2, R_CCRR = 0x10C / 2
+    R_RPTAU = 0xBC / 2, R_PRIR = 0xFC / 2, R_CCRR = 0x10C / 2,
+    R_LCTAU = 0xA8 / 2, R_LNCLEN = 0xE8 / 2
 };
 
 typedef struct {
@@ -544,6 +549,38 @@ static bool setup_rbg0(saturn_t *sat, int line, int width, rot_t *R, layer_t *L)
     return true;
 }
 
+/* RBG1: rotation parameter B, drawn with the settings of NBG0 (cells
+ * only). The top bit of its coefficients always means transparent. */
+static bool setup_rbg1(saturn_t *sat, int line, int width, rot_t *R, layer_t *L)
+{
+    const u16 *reg = sat->vdp2.reg;
+    u16 cha = reg[R_CHCTLA];
+
+    memset(L, 0, sizeof *L);
+    L->on = (reg[R_BGON] & 0x30) == 0x30;
+    L->opaque = (reg[R_BGON] >> 8) & 1;
+    L->prio = reg[R_PRINA] & 7;
+    if (!L->on || !L->prio) {
+        L->on = false;
+        return false;
+    }
+    L->cell_shift = (cha & 1) ? 4 : 3;
+    L->depth = (cha >> 4) & 7;
+    if (L->depth > 4)
+        L->depth = 4;
+    L->pncn = reg[R_PNCN0];
+    L->pn_words = (L->pncn & 0x8000) ? 1 : 2;
+    L->page_bytes = (L->cell_shift == 3 ? 0x1000u : 0x400u) * (u32)L->pn_words * 2;
+    L->cram_off = (reg[R_CRAOFA] & 7u) << 8;
+    color_offset(reg, 0, L->ofs);
+
+    R->mode = 1;
+    R->windowed = false;
+    R->hshift = width > 352 ? 1 : 0;
+    setup_rparam(sat, 1, line, &R->p[1], L);
+    return true;
+}
+
 /* Windows. Each screen has a control byte: for each of the two rectangular
  * windows an enable bit and an area bit (inside or outside), and a bit
  * that says whether several windows combine with OR or AND. Where the
@@ -701,19 +738,43 @@ void vdp2_render_line(saturn_t *sat, int line)
     u32 back = apply_offset(back_raw, bofs);
 
     /* Colour calculation: a screen that has it enabled is mixed with
-     * whatever is right under it at that dot. */
-    bool cc_on = (reg[R_CCCTL] & 0x4F) != 0;
+     * whatever is right under it at that dot, or with the line colour
+     * screen when that one is inserted under it. */
+    bool cc_on = (reg[R_CCCTL] & 0x5F) != 0;
+    u32 lncl = 0;
+    unsigned lncl_ratio = reg[R_CCRLB] & 31;
+    bool lc_en[7] = { false };
+    {
+        unsigned en = reg[R_LNCLEN];
+        static const u8 bit_of[7] = { 0, 1, 2, 3, 5, 4, 0 }; /* NBG0-3, sprites, RBG0, RBG1 */
+        for (int i = 0; i < 7; i++)
+            lc_en[i] = cc_on && ((en >> bit_of[i]) & 1);
+        if (en & 0x3F) {
+            /* a word per line (per line of the whole picture in double
+             * density), or the first word for every line */
+            u32 a = ((((u32)reg[R_LCTAU] & 7) << 16) | reg[R_LCTAU + 1]) * 2;
+            if (reg[R_LCTAU] & 0x8000)
+                a += (u32)row * 2;
+            lncl = cram_color(sat, be_read(&sat->vdp2_vram[a & VRAM_MASK & ~1u], 2) & 0x7FF);
+        }
+    }
     bool cc_add = (reg[R_CCCTL] & 0x100) != 0, cc_second = (reg[R_CCCTL] & 0x200) != 0;
 
     layer_t layers[4];
     for (int n = 0; n < 4; n++)
         setup_layer(sat, n, &layers[n]);
-    static __thread rot_t rot;     /* large: kept off the stack */
-    layer_t rbg;
-    bool rbg_on = setup_rbg0(sat, line, width, &rot, &rbg);
+    /* the rotation screens: RBG0, and RBG1 in place of the NBGs */
+    static __thread rot_t rot[2];  /* large: kept off the stack */
+    layer_t rbg[2];
+    bool rbg_on[2];
+    rbg_on[0] = setup_rbg0(sat, line, width, &rot[0], &rbg[0]);
+    rbg_on[1] = rbg_on[0] && setup_rbg1(sat, line, width, &rot[1], &rbg[1]);
+    if ((reg[R_BGON] & 0x30) == 0x30)
+        for (int n = 0; n < 4; n++)
+            layers[n].on = false;
     u8 rp_inside[VDP2_MAX_W];
-    if (rbg_on && rot.mode == 3)
-        rot.windowed = window_line(reg, reg[R_WCTLA + 3] & 0xFF, row, width, rp_inside);
+    if (rbg_on[0] && rot[0].mode == 3)
+        rot[0].windowed = window_line(reg, reg[R_WCTLA + 3] & 0xFF, row, width, rp_inside);
 
     u32 srgb[VDP2_MAX_W];
     u8  sprio[VDP2_MAX_W], scc[VDP2_MAX_W];
@@ -738,20 +799,26 @@ void vdp2_render_line(saturn_t *sat, int line)
     u8  state[VDP2_MAX_W];
     u32 top[VDP2_MAX_W];            /* colour of a waiting dot */
     u8  tratio[VDP2_MAX_W], twho[VDP2_MAX_W];
-    const int *ofs_of[6] = { layers[0].ofs, layers[1].ofs, layers[2].ofs, layers[3].ofs, sofs, rbg.ofs };
-    bool has_ofs[6];
+    const int *ofs_of[7] = { layers[0].ofs, layers[1].ofs, layers[2].ofs, layers[3].ofs, sofs,
+                             rbg[0].ofs, rbg[1].ofs };
+    bool has_ofs[7];
     int left = width;               /* dots not settled yet */
 
     memset(state, OPEN, (size_t)width);
     for (int n = 0; n < 4; n++)
         has_ofs[n] = layers[n].ofs[0] || layers[n].ofs[1] || layers[n].ofs[2];
     has_ofs[4] = s_has_ofs;
-    has_ofs[5] = rbg_on && (rbg.ofs[0] || rbg.ofs[1] || rbg.ofs[2]);
+    for (int r = 0; r < 2; r++)
+        has_ofs[5 + r] = rbg_on[r] && (rbg[r].ofs[0] || rbg[r].ofs[1] || rbg[r].ofs[2]);
 
 /* A screen shows colour c at dot x; cc and ratio are its colour calculation. */
 #define SHOW(x, c, who, cc, ratio) do { \
     if (state[x] == OPEN) { \
-        if (cc) { \
+        if ((cc) && lc_en[who]) { \
+            u32 m_ = blend((c), lncl, cc_second ? lncl_ratio : (unsigned)(ratio), cc_add); \
+            out[x] = has_ofs[who] ? apply_offset(m_, ofs_of[who]) : m_; \
+            state[x] = DONE; left--; \
+        } else if (cc) { \
             top[x] = (c); tratio[x] = (u8)(ratio); twho[x] = (u8)(who); state[x] = WAITING; \
         } else { \
             out[x] = has_ofs[who] ? apply_offset((c), ofs_of[who]) : (c); \
@@ -770,17 +837,23 @@ void vdp2_render_line(saturn_t *sat, int line)
                 continue;
             SHOW(x, srgb[x], 4, cc_on && scc[x], scc[x] & 31);
         }
-        if (rbg_on && rbg.prio == prio && left > 0) {
-            bool lcc = cc_on && ((reg[R_CCCTL] >> 4) & 1) && !((reg[R_SFCCMD] >> 8) & 3);
-            unsigned lratio = reg[R_CCRR] & 31;
-            bool windowed = window_line(reg, reg[R_WCTLA + 2] & 0xFF, row, width, hide);
+        /* on a tie RBG0 comes under the sprites, and RBG1 under RBG0 in
+         * the place of NBG0, whose colour calculation and window it uses */
+        for (int r = 0; r < 2 && left > 0; r++) {
+            if (!rbg_on[r] || rbg[r].prio != prio)
+                continue;
+            unsigned bit = r ? 0 : 4;
+            bool lcc = cc_on && ((reg[R_CCCTL] >> bit) & 1) && !((reg[R_SFCCMD] >> (bit * 2)) & 3);
+            unsigned lratio = (r ? reg[R_CCRNA] : reg[R_CCRR]) & 31;
+            unsigned wctl = r ? reg[R_WCTLA] & 0xFF : reg[R_WCTLA + 2] & 0xFF;
+            bool windowed = window_line(reg, wctl, row, width, hide);
             for (int x = 0; x < width; x++) {
                 u32 rgb;
                 if (state[x] == DONE || (windowed && hide[x]))
                     continue;
-                if (!rot_pixel(sat, &rot, x, rp_inside, &rgb))
+                if (!rot_pixel(sat, &rot[r], x, rp_inside, &rgb))
                     continue;
-                SHOW(x, rgb, 5, lcc, lratio);
+                SHOW(x, rgb, 5 + r, lcc, lratio);
             }
         }
         for (int n = 0; n < 4 && left > 0; n++) {
