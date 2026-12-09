@@ -339,6 +339,23 @@ static void execute(saturn_t *sat)
     }
 
     case 0x04: /* initialize CD system */
+        if (c1 & 0x01) {
+            /* software reset: the buffer, the filters and the connections
+             * go back to how they were at power on. A program that left a
+             * filter set up for its own reads would otherwise keep the next
+             * one from getting any sector at all. */
+            for (int i = 0; i < CD_PARTITIONS; i++) {
+                free_sectors(cd, i, 0, CD_BLOCKS);
+                reset_filter(&cd->filter[i], i);
+            }
+            cd->cd_conn = 0xFF;
+            cd->last_buffer = 0xFF;
+            cd->get_size = 2048;
+            cd->xfer = XFER_NONE;
+            cd->file_play = false;
+            cd->repcnt = 0;
+            cd->max_repeat = 0;
+        }
         if (cd->status != ST_NODISC && cd->status != ST_OPEN) {
             cd->status = ST_PAUSE;
             cd->fad = 150;

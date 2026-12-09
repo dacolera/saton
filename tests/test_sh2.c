@@ -2288,6 +2288,27 @@ static void test_cdblock(void)
     CHECK_EQ(sat->cd.part_count[0], 0);
     CHECK_EQ(sat->cd.filter[0].mode, 0);
 
+    /* initialize with the software reset bit: the same filter and the
+     * sector it let through are gone, every sector reaches partition 0 */
+    cd_command(sat, 0x4000, 151, 0x0000, 1);
+    cd_command(sat, 0x4440, 0, 0x0000, 0);
+    cd_command(sat, 0x4602, 0x0003, 0x0000, 0);        /* filter 0: false -> filter 3 */
+    cd_command(sat, 0x3000, 0, 0x0000, 0);
+    cd_command(sat, 0x1080, 150, 0x0080, 3);
+    spin(sat, 179000 * 4);
+    CHECK_EQ(sat->cd.part_count[0], 1);
+    cd_command(sat, 0x0401, 0, 0, 0);                  /* initialize: software reset */
+    CHECK_EQ(sat->cd.part_count[0], 0);
+    CHECK_EQ(sat->cd.free_blocks, 200);
+    CHECK_EQ(sat->cd.filter[0].mode, 0);
+    CHECK_EQ(sat->cd.filter[0].false_conn, 0xFF);
+    CHECK_EQ(sat->cd.cd_conn, 0xFF);
+    cd_command(sat, 0x3000, 0, 0x0000, 0);
+    cd_command(sat, 0x1080, 150, 0x0080, 3);
+    spin(sat, 179000 * 4);
+    CHECK_EQ(sat->cd.part_count[0], 3);
+    cd_command(sat, 0x4800 | 0xFC, 0, 0, 0);
+
     /* file system: root directory, then read the file into partition 1 */
     cd_command(sat, 0x7000, 0, 0x00FF, 0xFFFF);        /* change directory: root */
     CHECK_EQ(saturn_read(sat, 0x05890018, 2) >> 8 != 0xFF, 1);
