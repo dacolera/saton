@@ -2057,6 +2057,41 @@ static void test_vdp1_budget(void)
 
 /* Vertex coordinates are 13 bit signed: what programs leave in the three
  * bits above does not count. */
+/* A list longer than the budget, drawn at a change the program asked for:
+ * nothing comes to stop it, so it goes on as time goes by and ends with
+ * the end flag (Funky Fantasy waits for it). Changing frames by itself,
+ * the VDP1 drops it as before. */
+static void test_vdp1_manual_long(void)
+{
+    saturn_t *sat = idle_machine();
+    if (!sat) { fails++; puts("FAIL: saturn_create"); return; }
+
+    static const s16 clip[8] = { 0, 0, 0, 0, 319, 223, 0, 0 };
+    static const s16 full[8] = { 0, 0, 319, 0, 319, 223, 0, 223 };
+    vdp1_cmd(sat, 0, 0x0009, 0, 0, 0, 0, clip);
+    for (int i = 1; i <= 30; i++) /* some 2 million pixels */
+        vdp1_cmd(sat, i, 0x0004, 0x00C0, 0x801F, 0, 0, full);
+    saturn_write(sat, 0x05C00000 + 31 * 0x20, 0x8000, 2);
+    saturn_write(sat, 0x05D00004, 2, 2);       /* PTMR: at the change */
+
+    saturn_write(sat, 0x05D00002, 3, 2);       /* FBCR: manual, change */
+    sat->vdp1.edsr = 0;
+    vdp1_frame_start(sat);
+    CHECK_EQ(sat->vdp1.busy, 1);
+    CHECK_EQ(sat->vdp1.edsr & 2, 0);
+    for (int i = 0; i < sat->vdp2.cycles_per_line * 263 * 4 / 1000 && sat->vdp1.busy; i++)
+        vdp1_tick(sat, 1000);
+    CHECK_EQ(sat->vdp1.busy, 0);
+    CHECK_EQ(sat->vdp1.edsr & 2, 2);
+
+    saturn_write(sat, 0x05D00002, 0, 2);       /* FBCR: automatic */
+    sat->vdp1.edsr = 0;
+    vdp1_frame_start(sat);
+    CHECK_EQ(sat->vdp1.busy, 0);
+    CHECK_EQ(sat->vdp1.edsr & 2, 0);
+    saturn_destroy(sat);
+}
+
 static void test_vdp1_coordinates(void)
 {
     saturn_t *sat = idle_machine();
@@ -2664,6 +2699,7 @@ int main(void)
     test_vdp1();
     test_vdp1_coordinates();
     test_vdp1_budget();
+    test_vdp1_manual_long();
     test_vdp1_manual();
     test_vdp1_hires();
     test_vdp2_interlace();

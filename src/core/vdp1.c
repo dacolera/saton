@@ -362,7 +362,12 @@ static void execute(saturn_t *sat, u32 addr, u16 ctrl)
  * A list drawn all at once (see change_frame) has no frame change to stop
  * it, so it is cut after two frames of clocks, which also keeps lists some
  * games build on purpose to never end from taking long to emulate (2048
- * full screen polygons in Burning Rangers). A cut list sets no end flag. */
+ * full screen polygons in Burning Rangers). A cut list sets no end flag.
+ * That holds when frames change by themselves, as the next change would
+ * drop the list anyway. When the program changes them by hand nothing is
+ * coming to stop it, so the rest of the list is drawn as time goes by:
+ * Funky Fantasy asks for a change and waits for the end flag of a list
+ * of some 250 full screen sprites, which takes about 26 frames. */
 #define DRAW_FRAMES 2
 #define AT_ONCE ((u64)1 << 40) /* the clocks given to a list drawn all at once */
 #define COMMAND_CLOCKS 16
@@ -401,6 +406,10 @@ static void draw_run(saturn_t *sat)
         }
         v->spent += COMMAND_CLOCKS;
         if (v->clocks >= AT_ONCE && v->spent > budget) {
+            if (v->reg[R_FBCR] & 2) { /* manual change: go on as time goes by */
+                v->clocks = v->spent;
+                return;
+            }
             v->busy = false; /* out of time: no end flag, no end interrupt */
             return;
         }
@@ -498,7 +507,7 @@ static void change_frame(saturn_t *sat, bool at_once)
         if (at_once) /* still cut by the budget: a list that never ends gets no end flag */
             v->clocks = AT_ONCE;
         draw_run(sat);
-        if (at_once)
+        if (v->clocks >= AT_ONCE) /* not left to go on as time goes by */
             v->busy = false;
     }
 }
