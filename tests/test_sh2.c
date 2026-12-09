@@ -1269,6 +1269,48 @@ static void test_vdp2_special(void)
     saturn_destroy(sat);
 }
 
+/* Mosaic on NBG0: blocks of dots and lines repeat their top left dot. */
+static void test_vdp2_mosaic(void)
+{
+    saturn_t *sat = idle_machine();
+    if (!sat) { fails++; puts("FAIL: saturn_create"); return; }
+    const u32 *fb = sat->vdp2.fb;
+    const u32 red = 0xF80000, green = 0x00F800, blue = 0x0000F8;
+
+    saturn_write(sat, 0x05F80000, 0x8000, 2);     /* display on */
+    saturn_write(sat, 0x05F800AE, 0x1000, 2);     /* back screen at 0x2000: blue */
+    saturn_write(sat, 0x05E02000, 0x7C00, 2);
+    saturn_write(sat, 0x05F80028, 0x0012, 2);     /* NBG0: bitmap 512x256, 256 colours */
+    saturn_write(sat, 0x05F80020, 0x0001, 2);
+    saturn_write(sat, 0x05F800F8, 0x0001, 2);
+    saturn_write(sat, 0x05F80078, 0x0001, 2);
+    saturn_write(sat, 0x05F8007C, 0x0001, 2);
+    saturn_write(sat, 0x05F00002, 0x001F, 2);     /* colour 1: red */
+    saturn_write(sat, 0x05F00004, 0x03E0, 2);     /* colour 2: green */
+    saturn_write(sat, 0x05E00000, 0x01, 1);       /* (0,0) red */
+    saturn_write(sat, 0x05E00001, 0x02, 1);       /* (1,0) green */
+    saturn_write(sat, 0x05E00003, 0x02, 1);       /* (3,0) green */
+    vdp2_render_line(sat, 0);
+    CHECK_EQ(fb[1], green);
+    CHECK_EQ(fb[2], blue);
+    vdp2_render_line(sat, 1);
+    CHECK_EQ(fb[VDP2_MAX_W], blue);
+
+    saturn_write(sat, 0x05F80022, 0x1101, 2);     /* MZCTL: NBG0, 2 x 2 */
+    vdp2_render_line(sat, 0);
+    CHECK_EQ(fb[1], red);
+    CHECK_EQ(fb[2], blue);                        /* next block: dot 2 */
+    CHECK_EQ(fb[3], blue);
+    vdp2_render_line(sat, 1);                     /* line 1 repeats line 0 */
+    CHECK_EQ(fb[VDP2_MAX_W], red);
+    CHECK_EQ(fb[VDP2_MAX_W + 1], red);
+    saturn_write(sat, 0x05F80022, 0x1100, 2);     /* NBG0 not enabled */
+    vdp2_render_line(sat, 0);
+    CHECK_EQ(fb[1], green);
+
+    saturn_destroy(sat);
+}
+
 static void test_vdp2_scroll_window(void)
 {
     saturn_t *sat = idle_machine();
@@ -2108,6 +2150,7 @@ int main(void)
     test_vdp2_rotation();
     test_vdp2_line_colour();
     test_vdp2_special();
+    test_vdp2_mosaic();
     test_vdp2_scroll_window();
     test_vdp1();
     test_vdp1_coordinates();

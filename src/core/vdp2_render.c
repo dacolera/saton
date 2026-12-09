@@ -19,8 +19,10 @@
  * Special priority and special colour calculation (per character, per
  * dot by special code, or by the top bit of the colour), and sprite
  * shadows (normal and top bit, the transparent kind too).
- * Not yet: line colour from coefficients, mosaic, and in colour
- * calculation the extended (three screen) mode and the gradation. */
+ * Mosaic: each block of dots shows the dot at its top left corner
+ * (rotation screens only across, and NBG0/1 lose vertical cell scroll).
+ * Not yet: line colour from coefficients, and in colour calculation the
+ * extended (three screen) mode and the gradation. */
 #include "saturn.h"
 #include <string.h>
 
@@ -37,7 +39,7 @@ enum {
     R_RPMD = 0xB0 / 2, R_KTCTL = 0xB4 / 2, R_KTAOF = 0xB6 / 2, R_OVPNRA = 0xB8 / 2,
     R_RPTAU = 0xBC / 2, R_PRIR = 0xFC / 2, R_CCRR = 0x10C / 2,
     R_LCTAU = 0xA8 / 2, R_LNCLEN = 0xE8 / 2, R_LWTA0U = 0xD8 / 2,
-    R_SFSEL = 0x24 / 2, R_SFCODE = 0x26 / 2, R_SDCTL = 0xE2 / 2, R_SFPRMD = 0xEA / 2
+    R_MZCTL = 0x22 / 2, R_SFSEL = 0x24 / 2, R_SFCODE = 0x26 / 2, R_SDCTL = 0xE2 / 2, R_SFPRMD = 0xEA / 2
 };
 
 /* What a fetched dot carries besides its colour: its colour RAM index
@@ -954,6 +956,13 @@ void vdp2_render_line(saturn_t *sat, int line)
     bool has_ofs[7];
     int left = width;               /* dots not settled yet */
 
+    /* mosaic: a block of mzh dots across and mzv lines down repeats its
+     * top left dot; with double density both fields show the same lines */
+    unsigned mz = reg[R_MZCTL];
+    int mzh = (int)((mz >> 8) & 15) + 1, mzv = (int)(mz >> 12) + 1;
+    int mz_line = line - line % mzv;
+    int mz_row = dense ? mz_line * 2 : mz_line;
+
     memset(state, OPEN, (size_t)width);
     memset(shadowed, 0, (size_t)width);
     for (int n = 0; n < 4; n++)
@@ -1010,12 +1019,25 @@ void vdp2_render_line(saturn_t *sat, int line)
             unsigned lratio = (r ? reg[R_CCRNA] : reg[R_CCRR]) & 31;
             unsigned wctl = r ? reg[R_WCTLA] & 0xFF : reg[R_WCTLA + 2] & 0xFF;
             bool windowed = window_line(&wc, wctl, hide);
+            /* mosaic: across only */
+            int bw = ((mz >> (r ? 0 : 4)) & 1) ? mzh : 1;
+            bool got = false;
+            u32 brgb = 0, binfo = 0;
             for (int x = 0; x < width; x++) {
                 u32 rgb, info;
-                if (state[x] == DONE || (windowed && hide[x]))
-                    continue;
-                if (!rot_pixel(sat, &rot[r], x, rp_inside, &rgb, &info))
-                    continue;
+                if (bw > 1) {
+                    if (x % bw == 0)
+                        got = rot_pixel(sat, &rot[r], x, rp_inside, &brgb, &binfo);
+                    if (state[x] == DONE || (windowed && hide[x]) || !got)
+                        continue;
+                    rgb = brgb;
+                    info = binfo;
+                } else {
+                    if (state[x] == DONE || (windowed && hide[x]))
+                        continue;
+                    if (!rot_pixel(sat, &rot[r], x, rp_inside, &rgb, &info))
+                        continue;
+                }
                 if (sp.prmode && special_prio(sat, &sp, info) != prio)
                     continue;
                 SHOW(x, rgb, 5 + r, lcc && special_cc(sat, &sp, info), lratio);
@@ -1026,7 +1048,10 @@ void vdp2_render_line(saturn_t *sat, int line)
             special_t sp;
             if (!L->on || !special_setup(sat, (unsigned)n, L->prio, prio, &sp))
                 continue;
-            u32 yf = L->scy + (u32)row * L->zmy;
+            bool mosaic = (mz >> n) & 1;
+            int lline = mosaic ? mz_line : line, lrow = mosaic ? mz_row : row;
+            int bw = mosaic ? mzh : 1;
+            u32 yf = L->scy + (u32)lrow * L->zmy;
             u32 xf = L->scx, zmx = L->zmx;
             const u8 *vcs = NULL;
             int vcs_step = 4;
@@ -1043,12 +1068,12 @@ void vdp2_render_line(saturn_t *sat, int line)
                 if (sc & 0x0E) {
                     u32 addr = ((((u32)reg[R_LSTA0U + n * 2] & 7) << 16) | reg[R_LSTA0U + n * 2 + 1]) * 2;
                     u32 per = ((sc >> 1) & 1) + ((sc >> 2) & 1) + ((sc >> 3) & 1);
-                    addr += ((u32)line >> ((sc >> 4) & 3)) * per * 4;
+                    addr += ((u32)lline >> ((sc >> 4) & 3)) * per * 4;
                     if (sc & 2) { xf += be_read(&sat->vdp2_vram[addr & VRAM_MASK & ~3u], 4) & 0x07FFFF00; addr += 4; }
                     if (sc & 4) { yf = L->scy + (be_read(&sat->vdp2_vram[addr & VRAM_MASK & ~3u], 4) & 0x07FFFF00); addr += 4; }
                     if (sc & 8) zmx = be_read(&sat->vdp2_vram[addr & VRAM_MASK & ~3u], 4) & 0x0007FF00;
                 }
-                if (sc & 1) {
+                if ((sc & 1) && !mosaic) {
                     u32 addr = ((((u32)reg[R_VCSTAU] & 7) << 16) | reg[R_VCSTAU + 1]) * 2;
                     /* with both screens scrolling this way their entries alternate */
                     if ((reg[R_SCRCTL] & 0x0101) == 0x0101) { vcs_step = 8; addr += (u32)n * 4; }
@@ -1056,14 +1081,25 @@ void vdp2_render_line(saturn_t *sat, int line)
                 }
             }
             cell_t cell = { ~0u, 0, 0, 0, 0, 0 };
+            bool got = false;
+            u32 brgb = 0, binfo = 0;
             for (int x = 0; x < width; x++, xf += zmx) {
                 u32 rgb, info, y = yf;
-                if (state[x] == DONE || (windowed && hide[x]))
-                    continue;
-                if (vcs)
-                    y += be_read(vcs + (x >> 3) * vcs_step, 4) & 0x07FFFF00;
-                if (!layer_pixel(sat, L, xf >> 16, y >> 16, &cell, &rgb, &info))
-                    continue;
+                if (bw > 1) {
+                    if (x % bw == 0)
+                        got = layer_pixel(sat, L, xf >> 16, y >> 16, &cell, &brgb, &binfo);
+                    if (state[x] == DONE || (windowed && hide[x]) || !got)
+                        continue;
+                    rgb = brgb;
+                    info = binfo;
+                } else {
+                    if (state[x] == DONE || (windowed && hide[x]))
+                        continue;
+                    if (vcs)
+                        y += be_read(vcs + (x >> 3) * vcs_step, 4) & 0x07FFFF00;
+                    if (!layer_pixel(sat, L, xf >> 16, y >> 16, &cell, &rgb, &info))
+                        continue;
+                }
                 if (sp.prmode && special_prio(sat, &sp, info) != prio)
                     continue;
                 SHOW(x, rgb, n, lcc && special_cc(sat, &sp, info), lratio);
