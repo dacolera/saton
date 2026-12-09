@@ -532,6 +532,14 @@ static void sound_write(void *ctx, u32 addr, u32 value, unsigned size)
         scsp_write(sat, addr, value, size);
 }
 
+void scsp_init(saturn_t *sat)
+{
+    m68k_bus_t bus = { sat, sound_read, sound_write };
+
+    build_tables();
+    sat->sound_cpu.bus = bus;
+}
+
 void scsp_reset(saturn_t *sat)
 {
     m68k_bus_t bus = { sat, sound_read, sound_write };
