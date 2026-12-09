@@ -1083,6 +1083,26 @@ static void test_vdp2_rotation(void)
     CHECK_EQ(fb[3 * VDP2_MAX_W + 4], green);
     CHECK_EQ(fb[3 * VDP2_MAX_W + 2], blue);
 
+    /* line colour from the coefficient: its bits 30-24 replace the lower
+     * 7 bits of the line colour screen's colour (0x080 here, blue) */
+    saturn_write(sat, 0x05F800A8, 0x0000, 2);     /* LCTA: one colour, at 0x3000 */
+    saturn_write(sat, 0x05F800AA, 0x1800, 2);
+    saturn_write(sat, 0x05E03000, 0x0080, 2);
+    saturn_write(sat, 0x05F00100, 0x7C00, 2);     /* colour 0x080: blue */
+    saturn_write(sat, 0x05F00106, 0x001F, 2);     /* colour 0x083: red */
+    saturn_write(sat, 0x05F800E8, 0x0010, 2);     /* LNCLEN: under RBG0 */
+    saturn_write(sat, 0x05F800EC, 0x0110, 2);     /* CCCTL: RBG0, by addition */
+    vram32(sat, 0x4040C, 0x03008000);             /* line colour 3 */
+    vdp2_render_line(sat, 3);
+    CHECK_EQ(fb[3 * VDP2_MAX_W + 4], green | blue);
+    saturn_write(sat, 0x05F800B4, 0x0011, 2);     /* KTCTL: RAKLCE */
+    vdp2_render_line(sat, 3);
+    CHECK_EQ(fb[3 * VDP2_MAX_W + 4], green | red);
+    saturn_write(sat, 0x05F800B4, 0x0001, 2);
+    saturn_write(sat, 0x05F800E8, 0x0000, 2);
+    saturn_write(sat, 0x05F800EC, 0x0000, 2);
+    vram32(sat, 0x4040C, 0x00008000);
+
     /* mode 2: where A's coefficient has its top bit set, B shows */
     saturn_write(sat, 0x05F800B0, 0x0002, 2);     /* RPMD */
     vdp2_render_line(sat, 2);
@@ -1321,6 +1341,77 @@ static void test_vdp2_mosaic(void)
     saturn_write(sat, 0x05F80022, 0x1100, 2);     /* NBG0 not enabled */
     vdp2_render_line(sat, 0);
     CHECK_EQ(fb[1], green);
+
+    saturn_destroy(sat);
+}
+
+/* Extended colour calculation (three screens) and gradation. */
+static void test_vdp2_extended_cc(void)
+{
+    saturn_t *sat = idle_machine();
+    if (!sat) { fails++; puts("FAIL: saturn_create"); return; }
+    const u32 *fb = sat->vdp2.fb;
+    const u32 red = 0xF80000, blue = 0x0000F8;
+
+    saturn_write(sat, 0x05F80000, 0x8000, 2);     /* display on */
+    saturn_write(sat, 0x05F800AE, 0x1000, 2);     /* back screen at 0x2000: blue */
+    saturn_write(sat, 0x05E02000, 0x7C00, 2);
+    saturn_write(sat, 0x05F80028, 0x1212, 2);     /* NBG0, NBG1: bitmaps, 256 colours */
+    saturn_write(sat, 0x05F8003C, 0x0010, 2);     /* NBG1 bitmap at 0x20000 */
+    saturn_write(sat, 0x05F80020, 0x0003, 2);
+    saturn_write(sat, 0x05F800F8, 0x0203, 2);     /* NBG0 priority 3, NBG1 2 */
+    saturn_write(sat, 0x05F80078, 0x0001, 2);
+    saturn_write(sat, 0x05F8007C, 0x0001, 2);
+    saturn_write(sat, 0x05F80088, 0x0001, 2);
+    saturn_write(sat, 0x05F8008C, 0x0001, 2);
+    saturn_write(sat, 0x05F00002, 0x001F, 2);     /* colour 1: red */
+    saturn_write(sat, 0x05F00004, 0x03E0, 2);     /* colour 2: green */
+    saturn_write(sat, 0x05F00006, 0x7FFF, 2);     /* colour 3: white */
+    saturn_write(sat, 0x05E00000, 0x01, 1);       /* NBG0 (0,0) red */
+    saturn_write(sat, 0x05E20000, 0x02, 1);       /* NBG1 (0,0) green */
+
+    /* by addition: red + green, then with NBG1's own colour calculation on
+     * NBG1 is first mixed half and half with the back screen */
+    saturn_write(sat, 0x05F800EC, 0x0501, 2);     /* EXCCEN, add, NBG0 */
+    vdp2_render_line(sat, 0);
+    CHECK_EQ(fb[0], 0xF8F800);
+    saturn_write(sat, 0x05F800EC, 0x0503, 2);     /* and NBG1 */
+    vdp2_render_line(sat, 0);
+    CHECK_EQ(fb[0], 0xF87C7C);
+    saturn_write(sat, 0x05F800EC, 0x0103, 2);     /* not extended: red + green */
+    vdp2_render_line(sat, 0);
+    CHECK_EQ(fb[0], 0xF8F800);
+
+    /* the line colour (white) under NBG0: with LCCCEN it takes NBG1 in,
+     * and the back screen too when NBG1 calculates */
+    saturn_write(sat, 0x05F800AA, 0x1800, 2);     /* LCTA: one colour at 0x3000 */
+    saturn_write(sat, 0x05E03000, 0x0003, 2);
+    saturn_write(sat, 0x05F800E8, 0x0001, 2);     /* LNCLEN: NBG0 */
+    saturn_write(sat, 0x05F800EC, 0x0501, 2);
+    vdp2_render_line(sat, 0);
+    CHECK_EQ(fb[0], 0xFFF8F8);                    /* red + white */
+    saturn_write(sat, 0x05F800EC, 0x0521, 2);     /* LCCCEN */
+    vdp2_render_line(sat, 0);
+    CHECK_EQ(fb[0], 0xFFF87C);                    /* red + (white + green) / 2 */
+    saturn_write(sat, 0x05F800EC, 0x0523, 2);     /* and NBG1 */
+    vdp2_render_line(sat, 0);
+    CHECK_EQ(fb[0], 0xFFBABA);                    /* red + white/2 + green/4 + blue/4 */
+    saturn_write(sat, 0x05F800E8, 0x0000, 2);
+
+    /* gradation on NBG0 alone: red, green, blue across; at dot 2 the
+     * second image is red/4 + green/4 + blue/2 */
+    saturn_write(sat, 0x05F80020, 0x0001, 2);
+    saturn_write(sat, 0x05E00001, 0x02, 1);
+    saturn_write(sat, 0x05E00002, 0x03, 1);
+    saturn_write(sat, 0x05F00006, 0x7C00, 2);     /* colour 3: blue */
+    saturn_write(sat, 0x05F800EC, 0xA101, 2);     /* BOKEN, NBG0, add */
+    vdp2_render_line(sat, 0);
+    CHECK_EQ(fb[2], 0x3E3EFF);
+    CHECK_EQ(fb[0], 0xFF0000);                    /* red + red */
+    saturn_write(sat, 0x05F800EC, 0x0101, 2);     /* no gradation: blue + back blue */
+    vdp2_render_line(sat, 0);
+    CHECK_EQ(fb[2], 0x0000FF);
+    CHECK_EQ(fb[0], red | blue);
 
     saturn_destroy(sat);
 }
@@ -2165,6 +2256,7 @@ int main(void)
     test_vdp2_line_colour();
     test_vdp2_special();
     test_vdp2_mosaic();
+    test_vdp2_extended_cc();
     test_vdp2_scroll_window();
     test_vdp1();
     test_vdp1_coordinates();

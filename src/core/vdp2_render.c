@@ -21,8 +21,9 @@
  * shadows (normal and top bit, the transparent kind too).
  * Mosaic: each block of dots shows the dot at its top left corner
  * (rotation screens only across, and NBG0/1 lose vertical cell scroll).
- * Not yet: line colour from coefficients, and in colour calculation the
- * extended (three screen) mode and the gradation. */
+ * Line colour from two word rotation coefficients, extended (three
+ * screen) colour calculation and gradation. Rotation start values are
+ * read once a frame, or again on the lines RPRCTL asks for. */
 #include "saturn.h"
 #include <string.h>
 
@@ -48,6 +49,7 @@ enum {
 #define DOT_RGB  0x8000u
 #define DOT_SPR  0x10000u
 #define DOT_SCC  0x20000u
+#define DOT_LC   0x80000000u   /* bits 30-24: line colour from a coefficient */
 
 typedef struct {
     bool on, bitmap, opaque;       /* opaque: dot 0 is drawn too */
@@ -366,6 +368,7 @@ typedef struct {
     s64 xsp, ysp, xp, yp, dx, dy, kx, ky;
     s64 ka, dkax;                  /* coefficient address of the line, 16.16 */
     bool kte, kword, per_dot;      /* coefficients on, one word each, per dot */
+    bool klce;                     /* two word coefficients carry line colour */
     int  kmode;
     u32  kbase;
     cell_t cell;
@@ -477,6 +480,7 @@ static void setup_rparam(saturn_t *sat, int n, int line, rparam_t *P, const laye
     P->kte = kt & 1;
     P->kword = (kt >> 1) & 1;
     P->kmode = (kt >> 2) & 3;
+    P->klce = P->kte && !P->kword && ((kt >> 4) & 1);
     unsigned aos = (reg[R_KTAOF] >> (8 * n)) & 7;
     P->kbase = P->kword ? aos * 0x20000u : (aos & 3) * 0x40000u;
     P->ka = v2->rp_st[n][2] + tbl(sat, t + 0x58, 25) * (V - v2->rp_v0[n][2]);
@@ -486,7 +490,7 @@ static void setup_rparam(saturn_t *sat, int n, int line, rparam_t *P, const laye
 
 /* Reads the coefficient at address ka and puts it in place. Returns false
  * when its top bit is set. */
-static bool coefficient(saturn_t *sat, rparam_t *P, s64 ka, s64 *kx, s64 *ky, s64 *xp)
+static bool coefficient(saturn_t *sat, rparam_t *P, s64 ka, s64 *kx, s64 *ky, s64 *xp, u32 *lc)
 {
     u32 i = (u32)(ka >> 16), v;
     s64 k;
@@ -505,6 +509,8 @@ static bool coefficient(saturn_t *sat, rparam_t *P, s64 ka, s64 *kx, s64 *ky, s6
     } else {
         if (v & 0x80000000u)
             return false;
+        if (P->klce)
+            *lc = DOT_LC | (v & 0x7F000000u);
         k = (s64)(s32)(v << 8) >> 8;                /* sign at bit 23 */
         if (P->kmode == 3)
             k <<= 8;                                /* 8 fraction bits */
@@ -522,7 +528,8 @@ static bool coefficient(saturn_t *sat, rparam_t *P, s64 ka, s64 *kx, s64 *ky, s6
 static bool rot_param_pixel(saturn_t *sat, rparam_t *P, s64 h, u32 *rgb, u32 *info, bool *coef_msb)
 {
     s64 kx = P->kx, ky = P->ky, xp = P->xp;
-    if (P->kte && !coefficient(sat, P, P->ka + P->dkax * h, &kx, &ky, &xp)) {
+    u32 lc = 0;
+    if (P->kte && !coefficient(sat, P, P->ka + P->dkax * h, &kx, &ky, &xp, &lc)) {
         *coef_msb = true;
         return false;
     }
@@ -543,7 +550,7 @@ static bool rot_param_pixel(saturn_t *sat, rparam_t *P, s64 h, u32 *rgb, u32 *in
             decode_pn(L, L->ovpnr, 1, (u32)x & 511, (u32)y & 511, &c);
             if (!fetch_dot(sat, L, c.base, c.row + (((u32)x & 7) ^ c.flip), c.pal, rgb, info))
                 return false;
-            *info |= c.sp;
+            *info |= c.sp | lc;
             return true;
         }
         break;
@@ -556,7 +563,10 @@ static bool rot_param_pixel(saturn_t *sat, rparam_t *P, s64 h, u32 *rgb, u32 *in
             return false;
         break;
     }
-    return layer_pixel(sat, L, (u32)x, (u32)y, &P->cell, rgb, info);
+    if (!layer_pixel(sat, L, (u32)x, (u32)y, &P->cell, rgb, info))
+        return false;
+    *info |= lc;
+    return true;
 }
 
 static bool rot_pixel(saturn_t *sat, rot_t *R, int x, const u8 *inside, u32 *rgb, u32 *info)
@@ -917,7 +927,7 @@ void vdp2_render_line(saturn_t *sat, int line)
      * whatever is right under it at that dot, or with the line colour
      * screen when that one is inserted under it. */
     bool cc_on = (reg[R_CCCTL] & 0x5F) != 0;
-    u32 lncl = 0;
+    u32 lncl = 0, lncl_idx = 0;
     unsigned lncl_ratio = reg[R_CCRLB] & 31;
     bool lc_en[7] = { false };
     {
@@ -931,7 +941,8 @@ void vdp2_render_line(saturn_t *sat, int line)
             u32 a = ((((u32)reg[R_LCTAU] & 7) << 16) | reg[R_LCTAU + 1]) * 2;
             if (reg[R_LCTAU] & 0x8000)
                 a += (u32)row * 2;
-            lncl = cram_color(sat, be_read(&sat->vdp2_vram[a & VRAM_MASK & ~1u], 2) & 0x7FF);
+            lncl_idx = be_read(&sat->vdp2_vram[a & VRAM_MASK & ~1u], 2) & 0x7FF;
+            lncl = cram_color(sat, lncl_idx);
         }
     }
     bool cc_add = (reg[R_CCCTL] & 0x100) != 0, cc_second = (reg[R_CCCTL] & 0x200) != 0;
@@ -975,9 +986,16 @@ void vdp2_render_line(saturn_t *sat, int line)
      * asks for colour calculation: then it waits for the next one down,
      * which it is mixed with. The colour offset is the top screen's and
      * goes on the result. */
-    enum { OPEN, WAITING, DONE };
+    /* OPEN: nothing yet. WAITING: the top screen waits for the second.
+     * Extended colour calculation (three screens) adds: W3, the second
+     * waits for the third; W_L2, the line colour went in as the second
+     * and waits for the screen under the top; W_L3, both wait for one
+     * more screen. */
+    enum { OPEN, WAITING, W3, W_L2, W_L3, DONE };
     u8  state[VDP2_MAX_W];
     u32 top[VDP2_MAX_W];            /* colour of a waiting dot */
+    u32 mid[VDP2_MAX_W], mid2[VDP2_MAX_W]; /* second (and third) of a waiting dot */
+    u8  sratio[VDP2_MAX_W];
     u8  tratio[VDP2_MAX_W], twho[VDP2_MAX_W];
     u8  owho[VDP2_MAX_W];           /* the top screen of a settled dot, 7 = back screen */
     u8  shadowed[VDP2_MAX_W];       /* a shadow sprite was on top */
@@ -996,31 +1014,103 @@ void vdp2_render_line(saturn_t *sat, int line)
 
     memset(state, OPEN, (size_t)width);
     memset(shadowed, 0, (size_t)width);
+
+    /* Extended colour calculation, normal TV modes only: the second image
+     * is first mixed half and half with the third when its own colour
+     * calculation is on. With the line colour screen as the second and
+     * LCCCEN on, the screen under the top is mixed in too: line colour 1/2
+     * and that screen 1/2, or 1/4 and 1/4 with the one under it when that
+     * screen has colour calculation on. */
+    u16 ccctl = reg[R_CCCTL];
+    bool cc_ext = (ccctl & 0x400) && !(ccctl & 0x8000) && width <= 352;
+    bool lc_cc = (ccctl & 0x20) != 0;
+    u32 dot_lncl = lncl;            /* the line colour of the dot being shown */
+
+    /* Gradation: the second image of the chosen screen's dots (where it is
+     * the top or the second) is that screen blurred across: the dot two to
+     * the left and the one to the left a quarter each, the dot itself half.
+     * Normal TV modes and colour RAM mode 0 only. */
+    int blur_who = -1;
+    if ((ccctl & 0x8000) && width <= 352 && !((reg[R_RAMCTL] >> 12) & 3)) {
+        static const s8 who_of[8] = { 4, 5, 0, -1, 1, 2, 3, -1 };
+        blur_who = who_of[(ccctl >> 12) & 7];
+        if (blur_who == 0 && rbg_on[1])
+            blur_who = 6;
+    }
+#define HALF(c)    (((c) >> 1) & 0x7F7F7Fu)
+#define QUARTER(c) (((c) >> 2) & 0x3F3F3Fu)
+    u32 sblur[VDP2_MAX_W];
+    if (blur_who == 4) {
+        u32 b1 = 0, b2 = 0;
+        for (int x = 0; x < width; x++) {
+            u32 c = sprio[x] && shade[x] != SHADE_UNDER ? srgb[x] : 0;
+            if (!x) b1 = b2 = c;
+            sblur[x] = QUARTER(b2) + QUARTER(b1) + HALF(c);
+            b2 = b1; b1 = c;
+        }
+    }
     for (int n = 0; n < 4; n++)
         has_ofs[n] = layers[n].ofs[0] || layers[n].ofs[1] || layers[n].ofs[2];
     has_ofs[4] = s_has_ofs;
     for (int r = 0; r < 2; r++)
         has_ofs[5 + r] = rbg_on[r] && (rbg[r].ofs[0] || rbg[r].ofs[1] || rbg[r].ofs[2]);
 
+/* The top dot mixed with what is under it, colour offset of the top. */
+#define FINAL(x, under, r2) do { \
+    u32 m_ = blend(top[x], (under), cc_second ? (unsigned)(r2) : tratio[x], cc_add); \
+    out[x] = has_ofs[twho[x]] ? apply_offset(m_, ofs_of[twho[x]]) : m_; \
+    state[x] = DONE; left--; \
+} while (0)
+
 /* A screen shows colour c at dot x; cc and ratio are its colour calculation. */
 #define SHOW(x, c, who, cc_, ratio) do { \
-    bool cc = (cc_) && !(ccw_on && ccwin[x]); \
-    if (state[x] == OPEN) { \
+    switch (state[x]) { \
+    case OPEN: { \
+        bool cc = (cc_) && !(ccw_on && ccwin[x]); \
         owho[x] = (u8)(who); \
-        if (cc && lc_en[who]) { \
-            u32 m_ = blend((c), lncl, cc_second ? lncl_ratio : (unsigned)(ratio), cc_add); \
-            out[x] = has_ofs[who] ? apply_offset(m_, ofs_of[who]) : m_; \
-            state[x] = DONE; left--; \
-        } else if (cc) { \
-            top[x] = (c); tratio[x] = (u8)(ratio); twho[x] = (u8)(who); state[x] = WAITING; \
+        if (cc) { \
+            top[x] = (c); tratio[x] = (u8)(ratio); twho[x] = (u8)(who); \
+            if (!lc_en[who]) \
+                state[x] = WAITING; \
+            else if (cc_ext && lc_cc) { \
+                mid[x] = dot_lncl; state[x] = W_L2; \
+            } else \
+                FINAL(x, dot_lncl, lncl_ratio); \
         } else { \
             out[x] = has_ofs[who] ? apply_offset((c), ofs_of[who]) : (c); \
             state[x] = DONE; left--; \
         } \
+        break; \
+    } \
+    case WAITING: \
+        if (cc_ext && (cc_)) { mid[x] = (c); sratio[x] = (u8)(ratio); state[x] = W3; } \
+        else FINAL(x, (c), (ratio)); \
+        break; \
+    case W3: \
+        FINAL(x, HALF(mid[x]) + HALF(c), sratio[x]); \
+        break; \
+    case W_L2: \
+        if (cc_) { mid2[x] = (c); state[x] = W_L3; } \
+        else FINAL(x, HALF(mid[x]) + HALF(c), lncl_ratio); \
+        break; \
+    default: \
+        FINAL(x, HALF(mid[x]) + QUARTER(mid2[x]) + QUARTER(c), lncl_ratio); \
+        break; \
+    } \
+} while (0)
+
+/* The gradation screen: bl is its blurred colour at x. */
+#define SHOW_BLUR(x, c, bl, who, cc_, ratio) do { \
+    if (state[x] == OPEN) { \
+        if ((cc_) && !(ccw_on && ccwin[x])) { \
+            owho[x] = (u8)(who); \
+            top[x] = (c); tratio[x] = (u8)(ratio); twho[x] = (u8)(who); \
+            FINAL(x, (bl), (ratio)); \
+        } else { \
+            SHOW(x, (c), who, false, ratio); \
+        } \
     } else { \
-        u32 m_ = blend(top[x], (c), cc_second ? (unsigned)(ratio) : tratio[x], cc_add); \
-        out[x] = has_ofs[twho[x]] ? apply_offset(m_, ofs_of[twho[x]]) : m_; \
-        state[x] = DONE; left--; \
+        SHOW(x, (bl), who, (cc_), ratio); \
     } \
 } while (0)
 
@@ -1037,7 +1127,10 @@ void vdp2_render_line(saturn_t *sat, int line)
                     continue;
                 }
             }
-            SHOW(x, srgb[x], 4, cc_on && scc[x], scc[x] & 31);
+            if (blur_who == 4)
+                SHOW_BLUR(x, srgb[x], sblur[x], 4, cc_on && scc[x], scc[x] & 31);
+            else
+                SHOW(x, srgb[x], 4, cc_on && scc[x], scc[x] & 31);
         }
         /* on a tie RBG0 comes under the sprites, and RBG1 under RBG0 in
          * the place of NBG0, whose colour calculation and window it uses */
@@ -1052,27 +1145,41 @@ void vdp2_render_line(saturn_t *sat, int line)
             bool windowed = window_line(&wc, wctl, hide);
             /* mosaic: across only */
             int bw = ((mz >> (r ? 0 : 4)) & 1) ? mzh : 1;
-            bool got = false;
-            u32 brgb = 0, binfo = 0;
+            bool got = false, blur_me = blur_who == 5 + r;
+            u32 brgb = 0, binfo = 0, b1 = 0, b2 = 0, bl = 0;
             for (int x = 0; x < width; x++) {
-                u32 rgb, info;
+                u32 rgb = 0, info = 0;
+                bool skip = state[x] == DONE || (windowed && hide[x]), ok;
+                if (skip && !blur_me)
+                    continue;
                 if (bw > 1) {
                     if (x % bw == 0)
                         got = rot_pixel(sat, &rot[r], x, rp_inside, &brgb, &binfo);
-                    if (state[x] == DONE || (windowed && hide[x]) || !got)
-                        continue;
+                    ok = got;
                     rgb = brgb;
                     info = binfo;
                 } else {
-                    if (state[x] == DONE || (windowed && hide[x]))
-                        continue;
-                    if (!rot_pixel(sat, &rot[r], x, rp_inside, &rgb, &info))
-                        continue;
+                    ok = rot_pixel(sat, &rot[r], x, rp_inside, &rgb, &info);
                 }
+                if (blur_me) {
+                    u32 c = ok ? rgb : 0;
+                    if (!x) b1 = b2 = c;
+                    bl = QUARTER(b2) + QUARTER(b1) + HALF(c);
+                    b2 = b1; b1 = c;
+                }
+                if (skip || !ok)
+                    continue;
                 if (sp.prmode && special_prio(sat, &sp, info) != prio)
                     continue;
-                SHOW(x, rgb, 5 + r, lcc && special_cc(sat, &sp, info), lratio);
+                /* line colour from the coefficient: its lower 7 bits */
+                dot_lncl = (info & DOT_LC) ? cram_color(sat, (lncl_idx & 0x780) | ((info >> 24) & 0x7F))
+                                           : lncl;
+                if (blur_me)
+                    SHOW_BLUR(x, rgb, bl, 5 + r, lcc && special_cc(sat, &sp, info), lratio);
+                else
+                    SHOW(x, rgb, 5 + r, lcc && special_cc(sat, &sp, info), lratio);
             }
+            dot_lncl = lncl;
         }
         for (int n = 0; n < 4 && left > 0; n++) {
             const layer_t *L = &layers[n];
@@ -1112,28 +1219,38 @@ void vdp2_render_line(saturn_t *sat, int line)
                 }
             }
             cell_t cell = { ~0u, 0, 0, 0, 0, 0 };
-            bool got = false;
-            u32 brgb = 0, binfo = 0;
+            bool got = false, blur_me = blur_who == n;
+            u32 brgb = 0, binfo = 0, b1 = 0, b2 = 0, bl = 0;
             for (int x = 0; x < width; x++, xf += zmx) {
-                u32 rgb, info, y = yf;
+                u32 rgb = 0, info = 0, y = yf;
+                bool skip = state[x] == DONE || (windowed && hide[x]), ok;
+                if (skip && !blur_me)
+                    continue;
                 if (bw > 1) {
                     if (x % bw == 0)
                         got = layer_pixel(sat, L, xf >> 16, y >> 16, &cell, &brgb, &binfo);
-                    if (state[x] == DONE || (windowed && hide[x]) || !got)
-                        continue;
+                    ok = got;
                     rgb = brgb;
                     info = binfo;
                 } else {
-                    if (state[x] == DONE || (windowed && hide[x]))
-                        continue;
                     if (vcs)
                         y += be_read(vcs + (x >> 3) * vcs_step, 4) & 0x07FFFF00;
-                    if (!layer_pixel(sat, L, xf >> 16, y >> 16, &cell, &rgb, &info))
-                        continue;
+                    ok = layer_pixel(sat, L, xf >> 16, y >> 16, &cell, &rgb, &info);
                 }
+                if (blur_me) {
+                    u32 c = ok ? rgb : 0;
+                    if (!x) b1 = b2 = c;
+                    bl = QUARTER(b2) + QUARTER(b1) + HALF(c);
+                    b2 = b1; b1 = c;
+                }
+                if (skip || !ok)
+                    continue;
                 if (sp.prmode && special_prio(sat, &sp, info) != prio)
                     continue;
-                SHOW(x, rgb, n, lcc && special_cc(sat, &sp, info), lratio);
+                if (blur_me)
+                    SHOW_BLUR(x, rgb, bl, n, lcc && special_cc(sat, &sp, info), lratio);
+                else
+                    SHOW(x, rgb, n, lcc && special_cc(sat, &sp, info), lratio);
             }
         }
     }
@@ -1144,11 +1261,15 @@ void vdp2_render_line(saturn_t *sat, int line)
         if (state[x] == OPEN) {
             out[x] = back;
             owho[x] = 7;
-        } else if (state[x] == WAITING) {
+        } else if (state[x] != DONE) {
             SHOW(x, back_raw, 4, false, bratio);
         }
     }
 #undef SHOW
+#undef SHOW_BLUR
+#undef FINAL
+#undef HALF
+#undef QUARTER
 
     /* Shadows come last, after colour calculation and colour offset:
      * half the brightness of the top screen where it allows shadows, and
