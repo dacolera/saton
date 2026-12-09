@@ -428,6 +428,11 @@ static int take_interrupt(sh2_t *s)
         return 13;
     }
 
+    if (s->in_capture || (!external && vector == (s->io[IO_VCRC] & 0x7Fu) &&
+                          (s->io[IO_FTCSR] & s->io[IO_TIER] & 0x80))) {
+        if (!s->in_capture++)
+            sh2_stop(s); /* the turn ends: the CPUs are kept closer from here */
+    }
     exception(s, vector, s->pc);
     s->interrupts++;
     s->sr = (s->sr & ~0xF0u) | (level << 4);
@@ -570,6 +575,8 @@ static int exec(sh2_t *s, u16 op)
                 return 3;
             case 2: { /* RTE */
                 u32 target = mr32(R[15]); R[15] += 4;
+                if (s->in_capture)
+                    s->in_capture--;
                 s->sr = mr32(R[15]) & SH2_SR_MASK; R[15] += 4;
                 return 4 + delay_branch(s, target);
             }
