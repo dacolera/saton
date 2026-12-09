@@ -59,6 +59,7 @@ struct hal_video {
     u8   in[4096];          /* bytes read ahead of the event parser */
     int  in_len;
     struct timespec next_frame;
+    bool clock_started;
     bool awake;                /* waiting for frames without sleeping, see hal_video_wait_frame */
     vkp_t *vk;                 /* frames go through Vulkan when it works */
     gamepads_t *pads;          /* controllers, read straight from the kernel */
@@ -529,7 +530,6 @@ hal_video_t *hal_video_open(const char *title, int width, int height, bool fulls
     }
 
     w->pads = gamepads_open();
-    clock_gettime(CLOCK_MONOTONIC, &w->next_frame);
 
     /* without the thread frames are simply sent from the caller */
     w->frame = malloc((size_t)FRAME_MAX_PIXELS * 4);
@@ -775,6 +775,12 @@ int64_t hal_video_wait_frame(hal_video_t *w, long frame_ns)
 {
     struct timespec now;
 
+    /* the clock starts with the first frame, so what is set up after the
+     * window opens (the sound, for one) does not count against it */
+    if (!w->clock_started) {
+        clock_gettime(CLOCK_MONOTONIC, &w->next_frame);
+        w->clock_started = true;
+    }
     w->next_frame.tv_nsec += frame_ns;
     while (w->next_frame.tv_nsec >= 1000000000L) {
         w->next_frame.tv_nsec -= 1000000000L;

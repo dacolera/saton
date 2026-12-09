@@ -303,6 +303,7 @@ int main(int argc, char **argv)
     sound_out_init(&sound, audio);
     u64 late_frames = 0;
     s64 latest = 0;
+    u64 latest_frame = 0;
 
     FILE *wav_file = NULL;
     u32 wav_frames = 0;
@@ -399,8 +400,10 @@ int main(int argc, char **argv)
             s64 late = hal_video_wait_frame(win, 16715200L);
             if (late > 1000000) /* more than a millisecond */
                 late_frames++;
-            if (late > latest)
+            if (late > latest) {
                 latest = late;
+                latest_frame = shown;
+            }
         }
     }
     hal_video_close(win);
@@ -408,8 +411,9 @@ int main(int argc, char **argv)
         !hal_file_save(backup_path, sat->backup, sizeof sat->backup))
         fprintf(stderr, "backup RAM: cannot write %s\n", backup_path);
     if (win)
-        printf("pace: %llu of %llu frames late, the latest by %.1f ms\n", (unsigned long long)late_frames,
-               (unsigned long long)shown, (double)latest / 1e6);
+        printf("pace: %llu of %llu frames late, the latest by %.1f ms (frame %llu)\n",
+               (unsigned long long)late_frames, (unsigned long long)shown, (double)latest / 1e6,
+               (unsigned long long)latest_frame);
     if (audio)
         printf("sound output: %d Hz, %u underruns; device held %.0f to %.0f ms (target %.0f); "
                "speed %+.2f%% to %+.2f%%, %+.2f%% at the end\n", sound.rate, hal_audio_underruns(audio),
