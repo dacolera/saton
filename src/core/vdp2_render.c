@@ -15,10 +15,12 @@
  * The line colour screen (one colour RAM entry per line, or one for the
  * whole screen) goes under the screens that ask for it, and colour
  * calculation then mixes them with it.
- * Not yet: line colour from coefficients, sprite and line windows, sprite shadows,
- * mosaic, special priority, and in colour calculation the per character
- * and per dot modes, the line colour screen, the extended (three screen)
- * mode, the gradation and the colour calculation window. */
+ * Line windows, the sprite window and the colour calculation window.
+ * Special priority and special colour calculation (per character, per
+ * dot by special code, or by the top bit of the colour), and sprite
+ * shadows (normal and top bit, the transparent kind too).
+ * Not yet: line colour from coefficients, mosaic, and in colour
+ * calculation the extended (three screen) mode and the gradation. */
 #include "saturn.h"
 #include <string.h>
 
@@ -34,8 +36,16 @@ enum {
     R_BMPNB = 0x2E / 2, R_PNCR = 0x38 / 2, R_MPOFR = 0x3E / 2, R_MPABRA = 0x50 / 2,
     R_RPMD = 0xB0 / 2, R_KTCTL = 0xB4 / 2, R_KTAOF = 0xB6 / 2, R_OVPNRA = 0xB8 / 2,
     R_RPTAU = 0xBC / 2, R_PRIR = 0xFC / 2, R_CCRR = 0x10C / 2,
-    R_LCTAU = 0xA8 / 2, R_LNCLEN = 0xE8 / 2, R_LWTA0U = 0xD8 / 2
+    R_LCTAU = 0xA8 / 2, R_LNCLEN = 0xE8 / 2, R_LWTA0U = 0xD8 / 2,
+    R_SFSEL = 0x24 / 2, R_SFCODE = 0x26 / 2, R_SDCTL = 0xE2 / 2, R_SFPRMD = 0xEA / 2
 };
+
+/* What a fetched dot carries besides its colour: its colour RAM index
+ * (or DOT_RGB for direct colour) and the special priority and special
+ * colour calculation bits of its character or bitmap. */
+#define DOT_RGB  0x8000u
+#define DOT_SPR  0x10000u
+#define DOT_SCC  0x20000u
 
 typedef struct {
     bool on, bitmap, opaque;       /* opaque: dot 0 is drawn too */
@@ -54,6 +64,7 @@ typedef struct {
     u32  cram_off;
     u32  scx, scy, zmx, zmy;       /* 16.16 fixed point */
     u32  bm_base, bm_pal;
+    u32  bm_sp;                    /* bitmap special bits, as DOT_SPR / DOT_SCC */
     int  bm_ws, bm_hs;             /* bitmap size as shifts */
     int  ofs[3];                   /* colour offset per channel */
 } layer_t;
@@ -78,7 +89,8 @@ static inline u32 cram_color(saturn_t *sat, u32 idx)
 }
 
 /* Reads dot number index from pixel data starting at base. */
-static inline bool fetch_dot(saturn_t *sat, const layer_t *L, u32 base, u32 index, u32 pal, u32 *rgb)
+static inline bool fetch_dot(saturn_t *sat, const layer_t *L, u32 base, u32 index, u32 pal, u32 *rgb,
+                             u32 *info)
 {
     const u8 *vram = sat->vdp2_vram;
     u32 dot;
@@ -88,26 +100,31 @@ static inline bool fetch_dot(saturn_t *sat, const layer_t *L, u32 base, u32 inde
         dot = vram[(base + (index >> 1)) & VRAM_MASK];
         dot = (index & 1) ? (dot & 0xF) : (dot >> 4);
         if (!dot && !L->opaque) return false;
-        *rgb = cram_color(sat, ((pal << 4) | dot) + L->cram_off);
+        *info = ((pal << 4) | dot) + L->cram_off;
+        *rgb = cram_color(sat, *info);
         return true;
     case 1:
         dot = vram[(base + index) & VRAM_MASK];
         if (!dot && !L->opaque) return false;
-        *rgb = cram_color(sat, (((pal & 0x70) << 4) | dot) + L->cram_off);
+        *info = (((pal & 0x70) << 4) | dot) + L->cram_off;
+        *rgb = cram_color(sat, *info);
         return true;
     case 2:
         dot = be_read(&vram[(base + index * 2) & VRAM_MASK & ~1u], 2) & 0x7FF;
         if (!dot && !L->opaque) return false;
-        *rgb = cram_color(sat, dot + L->cram_off);
+        *info = dot + L->cram_off;
+        *rgb = cram_color(sat, *info);
         return true;
     case 3:
         dot = be_read(&vram[(base + index * 2) & VRAM_MASK & ~1u], 2);
         if (!(dot & 0x8000) && !L->opaque) return false;
+        *info = DOT_RGB;
         *rgb = rgb555(dot);
         return true;
     default:
         dot = be_read(&vram[(base + index * 4) & VRAM_MASK & ~3u], 4);
         if (!(dot & 0x80000000u) && !L->opaque) return false;
+        *info = DOT_RGB;
         *rgb = ((dot & 0xFF) << 16) | (dot & 0xFF00) | ((dot >> 16) & 0xFF);
         return true;
     }
@@ -121,6 +138,7 @@ typedef struct {
     u32 base, row;     /* pixel data address and number of the first dot of the row */
     u32 flip;          /* 7 when the row is read backwards */
     u32 pal;
+    u32 sp;            /* special bits, as DOT_SPR / DOT_SCC */
 } cell_t;
 
 /* The character a pattern name points at, and where dot px, py of the
@@ -136,9 +154,12 @@ static void decode_pn(const layer_t *L, u32 pn, int words, u32 px, u32 py, cell_
         xflip = (pn >> 30) & 1;
         pal = (pn >> 16) & 0x7F;
         ch = pn & 0x7FFF;
+        cell->sp = ((pn >> 29) & 1 ? DOT_SPR : 0) | ((pn >> 28) & 1 ? DOT_SCC : 0);
     } else {
         u32 scn = L->pncn & 0x1F, splt = (L->pncn >> 5) & 7;
         bool wide = (L->pncn & 0x4000) != 0; /* 12-bit character number, no flip */
+
+        cell->sp = ((L->pncn >> 9) & 1 ? DOT_SPR : 0) | ((L->pncn >> 8) & 1 ? DOT_SCC : 0);
 
         if (L->depth == 0) pal = (pn >> 12) | (splt << 4);
         else               pal = ((pn >> 12) & 7) << 4;
@@ -186,7 +207,8 @@ static void cell_lookup(saturn_t *sat, const layer_t *L, u32 x, u32 y, cell_t *c
     decode_pn(L, pn, L->pn_words, px, py, cell);
 }
 
-static inline bool cell_pixel(saturn_t *sat, const layer_t *L, u32 x, u32 y, cell_t *cell, u32 *rgb)
+static inline bool cell_pixel(saturn_t *sat, const layer_t *L, u32 x, u32 y, cell_t *cell, u32 *rgb,
+                              u32 *info)
 {
     x &= (1u << L->map_ws) - 1;
     y &= (1u << L->map_hs) - 1;
@@ -196,17 +218,24 @@ static inline bool cell_pixel(saturn_t *sat, const layer_t *L, u32 x, u32 y, cel
         cell_lookup(sat, L, x, y, cell);
         cell->key = key;
     }
-    return fetch_dot(sat, L, cell->base, cell->row + ((x & 7) ^ cell->flip), cell->pal, rgb);
+    if (!fetch_dot(sat, L, cell->base, cell->row + ((x & 7) ^ cell->flip), cell->pal, rgb, info))
+        return false;
+    *info |= cell->sp;
+    return true;
 }
 
-static inline bool layer_pixel(saturn_t *sat, const layer_t *L, u32 x, u32 y, cell_t *cell, u32 *rgb)
+static inline bool layer_pixel(saturn_t *sat, const layer_t *L, u32 x, u32 y, cell_t *cell, u32 *rgb,
+                               u32 *info)
 {
     if (L->bitmap) {
         x &= (1u << L->bm_ws) - 1;
         y &= (1u << L->bm_hs) - 1;
-        return fetch_dot(sat, L, L->bm_base, (y << L->bm_ws) + x, L->bm_pal, rgb);
+        if (!fetch_dot(sat, L, L->bm_base, (y << L->bm_ws) + x, L->bm_pal, rgb, info))
+            return false;
+        *info |= L->bm_sp;
+        return true;
     }
-    return cell_pixel(sat, L, x, y, cell, rgb);
+    return cell_pixel(sat, L, x, y, cell, rgb, info);
 }
 
 static int sext9(u32 v)
@@ -296,6 +325,8 @@ static void setup_layer(saturn_t *sat, int n, layer_t *L)
         L->bm_hs = (bmsz & 1) ? 9 : 8;
         L->bm_base = mapoff * 0x20000u;
         L->bm_pal = ((reg[R_BMPNA] >> (8 * n)) & 7u) << 4;
+        L->bm_sp = (((reg[R_BMPNA] >> (8 * n)) >> 5) & 1 ? DOT_SPR : 0)
+                 | (((reg[R_BMPNA] >> (8 * n)) >> 4) & 1 ? DOT_SCC : 0);
     }
 
     if (n < 2) {
@@ -456,7 +487,7 @@ static bool coefficient(saturn_t *sat, rparam_t *P, s64 ka, s64 *kx, s64 *ky, s6
 }
 
 /* Dot x of the line through one parameter; false when nothing shows. */
-static bool rot_param_pixel(saturn_t *sat, rparam_t *P, s64 h, u32 *rgb, bool *coef_msb)
+static bool rot_param_pixel(saturn_t *sat, rparam_t *P, s64 h, u32 *rgb, u32 *info, bool *coef_msb)
 {
     s64 kx = P->kx, ky = P->ky, xp = P->xp;
     if (P->kte && !coefficient(sat, P, P->ka + P->dkax * h, &kx, &ky, &xp)) {
@@ -478,7 +509,10 @@ static bool rot_param_pixel(saturn_t *sat, rparam_t *P, s64 h, u32 *rgb, bool *c
                 return false;
             cell_t c;
             decode_pn(L, L->ovpnr, 1, (u32)x & 511, (u32)y & 511, &c);
-            return fetch_dot(sat, L, c.base, c.row + (((u32)x & 7) ^ c.flip), c.pal, rgb);
+            if (!fetch_dot(sat, L, c.base, c.row + (((u32)x & 7) ^ c.flip), c.pal, rgb, info))
+                return false;
+            *info |= c.sp;
+            return true;
         }
         break;
     case 2:
@@ -490,25 +524,25 @@ static bool rot_param_pixel(saturn_t *sat, rparam_t *P, s64 h, u32 *rgb, bool *c
             return false;
         break;
     }
-    return layer_pixel(sat, L, (u32)x, (u32)y, &P->cell, rgb);
+    return layer_pixel(sat, L, (u32)x, (u32)y, &P->cell, rgb, info);
 }
 
-static bool rot_pixel(saturn_t *sat, rot_t *R, int x, const u8 *inside, u32 *rgb)
+static bool rot_pixel(saturn_t *sat, rot_t *R, int x, const u8 *inside, u32 *rgb, u32 *info)
 {
     s64 h = x >> R->hshift;
     bool msb = false;
     switch (R->mode) {
     case 0:
-        return rot_param_pixel(sat, &R->p[0], h, rgb, &msb);
+        return rot_param_pixel(sat, &R->p[0], h, rgb, info, &msb);
     case 1:
-        return rot_param_pixel(sat, &R->p[1], h, rgb, &msb);
+        return rot_param_pixel(sat, &R->p[1], h, rgb, info, &msb);
     case 2:
         /* the top bit of A's coefficient hands the dot to B */
-        if (rot_param_pixel(sat, &R->p[0], h, rgb, &msb))
+        if (rot_param_pixel(sat, &R->p[0], h, rgb, info, &msb))
             return true;
-        return msb && rot_param_pixel(sat, &R->p[1], h, rgb, &msb);
+        return msb && rot_param_pixel(sat, &R->p[1], h, rgb, info, &msb);
     default:
-        return rot_param_pixel(sat, &R->p[R->windowed && inside[x] ? 1 : 0], h, rgb, &msb);
+        return rot_param_pixel(sat, &R->p[R->windowed && inside[x] ? 1 : 0], h, rgb, info, &msb);
     }
 }
 
@@ -535,6 +569,7 @@ static bool setup_rbg0(saturn_t *sat, int line, int width, rot_t *R, layer_t *L)
     L->bm_ws = 9;
     L->bm_hs = (chb & 0x400) ? 9 : 8;
     L->bm_pal = (reg[R_BMPNB] & 7u) << 4;
+    L->bm_sp = ((reg[R_BMPNB] >> 5) & 1 ? DOT_SPR : 0) | ((reg[R_BMPNB] >> 4) & 1 ? DOT_SCC : 0);
     L->pncn = reg[R_PNCR];
     L->pn_words = (L->pncn & 0x8000) ? 1 : 2;
     L->page_bytes = (L->cell_shift == 3 ? 0x1000u : 0x400u) * (u32)L->pn_words * 2;
@@ -675,8 +710,18 @@ static bool cram_msb(saturn_t *sat, u32 idx)
 
 /* Decodes one line of the VDP1 frame buffer into colours and priorities
  * (priority 0 = nothing to show). cc[] gets 0 where the dot takes no part
- * in colour calculation and 0x80 plus its ratio where it does. */
-static void sprite_line(saturn_t *sat, int line, int width, u32 *rgb, u8 *prio, u8 *cc, u8 *spwin)
+ * in colour calculation and 0x80 plus its ratio where it does.
+ * shade[] marks shadows: SHADE_UNDER for a shadow dot, which is not
+ * drawn but halves the brightness of the screen under it, SHADE_SELF for
+ * a sprite dot with the top bit set, drawn at half brightness. A shadow
+ * dot has the colour code that is all ones but its lowest bit; with the
+ * top bit shadow (types 2 to 7, palette dots, no sprite window) a dot
+ * that is only the top bit is a transparent shadow, shown when SDCTL
+ * allows it, with the priority of register 0. */
+enum { SHADE_NONE, SHADE_UNDER, SHADE_SELF };
+
+static void sprite_line(saturn_t *sat, int line, int width, u32 *rgb, u8 *prio, u8 *cc, u8 *spwin,
+                        u8 *shade)
 {
     static const u8  cc_shift[16] = { 11, 11, 11, 11, 10, 11, 10, 9, 0, 6, 0, 6, 0, 6, 0, 6 };
     static const u8  cc_mask[16]  = { 7, 3, 7, 3, 7, 1, 3, 7, 0, 1, 0, 3, 0, 1, 0, 3 };
@@ -690,6 +735,8 @@ static void sprite_line(saturn_t *sat, int line, int width, u32 *rgb, u8 *prio, 
     bool mixed = (reg[R_SPCTL] & 0x20) != 0; /* RGB pixels allowed */
     /* sprite window: the top bit of palette dots of types 2 to 7 */
     bool win = spwin && (reg[R_SPCTL] & 0x10) && !mixed && type >= 2 && type <= 7;
+    bool msb_shadow = !(reg[R_SPCTL] & 0x10) && !mixed && type >= 2 && type <= 7;
+    bool clear_shadow = msb_shadow && (reg[R_SDCTL] & 0x100);
     u32 cram_off = ((reg[R_CRAOFB] >> 4) & 7u) << 8;
     int shift = width > 352 ? 1 : 0;         /* low resolution sprites on a hi-res screen */
     bool fb8 = (sat->vdp1.reg[0] & 7) == 1;  /* VDP1 in high resolution: 1024 wide, 8 bits */
@@ -704,10 +751,22 @@ static void sprite_line(saturn_t *sat, int line, int width, u32 *rgb, u8 *prio, 
 
         prio[x] = 0;
         cc[x] = 0;
+        shade[x] = SHADE_NONE;
         if (spwin)
             spwin[x] = (u8)(win && (pix & 0x8000));
         if (!pix)
             continue;
+        if (msb_shadow && (pix & 0x8000)) {
+            pix &= 0x7FFF;
+            if (!pix) {
+                if (clear_shadow) {
+                    shade[x] = SHADE_UNDER;
+                    prio[x] = reg[R_PRISA] & 7;
+                }
+                continue;
+            }
+            shade[x] = SHADE_SELF;
+        }
         if (mixed && (pix & 0x8000)) {
             rgb[x] = rgb555(pix);
             pr = 0;
@@ -718,6 +777,11 @@ static void sprite_line(saturn_t *sat, int line, int width, u32 *rgb, u8 *prio, 
             if (!dc)
                 continue;
             pr = (pix >> pr_shift[type]) & pr_mask[type];
+            if (dc == dc_mask[type] - 1u) {
+                shade[x] = SHADE_UNDER;
+                prio[x] = (reg[R_PRISA + (pr >> 1)] >> ((pr & 1) * 8)) & 7;
+                continue;
+            }
             ccn = (pix >> cc_shift[type]) & cc_mask[type];
             rgb[x] = cram_color(sat, dc + cram_off);
             if (cc_en && cc_cond == 3)
@@ -731,6 +795,51 @@ static void sprite_line(saturn_t *sat, int line, int width, u32 *rgb, u8 *prio, 
             if (en)
                 cc[x] = (u8)(0x80 | ((reg[R_CCRSA + (ccn >> 1)] >> ((ccn & 1) * 8)) & 31));
         }
+    }
+}
+
+/* Special priority and special colour calculation of one screen (bit:
+ * its number in SFPRMD / SFCCMD / SFSEL, NBG0-3 and RBG0 = 4). With
+ * special priority the lowest bit of the priority comes from each dot,
+ * so the screen shows at two levels. */
+typedef struct {
+    unsigned prmode, ccmode, base;
+    u8 code;                       /* the special codes of the screen */
+} special_t;
+
+static bool special_setup(saturn_t *sat, unsigned bit, int prio, int level, special_t *sp)
+{
+    const u16 *reg = sat->vdp2.reg;
+    sp->prmode = (reg[R_SFPRMD] >> (bit * 2)) & 3;
+    if (sp->prmode == 3)
+        sp->prmode = 0;
+    sp->ccmode = (reg[R_SFCCMD] >> (bit * 2)) & 3;
+    sp->base = (unsigned)prio & 6;
+    sp->code = (u8)(reg[R_SFCODE] >> (((reg[R_SFSEL] >> bit) & 1) ? 8 : 0));
+    return sp->prmode ? (prio | 1) == (level | 1) : prio == level;
+}
+
+/* Whether a palette dot has one of the special codes: each code bit
+ * stands for two values of the lowest four bits of the dot. */
+static inline bool special_code(const special_t *sp, u32 info)
+{
+    return !(info & DOT_RGB) && ((sp->code >> ((info & 0xF) >> 1)) & 1);
+}
+
+static inline int special_prio(saturn_t *sat, const special_t *sp, u32 info)
+{
+    (void)sat;
+    bool b = sp->prmode == 1 ? (info & DOT_SPR) != 0 : special_code(sp, info);
+    return (int)(sp->base | (b ? 1u : 0u));
+}
+
+static inline bool special_cc(saturn_t *sat, const special_t *sp, u32 info)
+{
+    switch (sp->ccmode) {
+    case 0:  return true;
+    case 1:  return (info & DOT_SCC) != 0;
+    case 2:  return special_code(sp, info);
+    default: return (info & DOT_RGB) || cram_msb(sat, info & 0xFFF);
     }
 }
 
@@ -807,9 +916,9 @@ void vdp2_render_line(saturn_t *sat, int line)
         for (int n = 0; n < 4; n++)
             layers[n].on = false;
     u32 srgb[VDP2_MAX_W];
-    u8  sprio[VDP2_MAX_W], scc[VDP2_MAX_W], spwin[VDP2_MAX_W];
+    u8  sprio[VDP2_MAX_W], scc[VDP2_MAX_W], spwin[VDP2_MAX_W], shade[VDP2_MAX_W];
     int sofs[3];
-    sprite_line(sat, line, width, srgb, sprio, scc, spwin);
+    sprite_line(sat, line, width, srgb, sprio, scc, spwin, shade);
     wctx_t wc = { sat, row, width, (reg[R_SPCTL] & 0x10) ? spwin : NULL };
 
     u8 rp_inside[VDP2_MAX_W];
@@ -837,12 +946,16 @@ void vdp2_render_line(saturn_t *sat, int line)
     u8  state[VDP2_MAX_W];
     u32 top[VDP2_MAX_W];            /* colour of a waiting dot */
     u8  tratio[VDP2_MAX_W], twho[VDP2_MAX_W];
+    u8  owho[VDP2_MAX_W];           /* the top screen of a settled dot, 7 = back screen */
+    u8  shadowed[VDP2_MAX_W];       /* a shadow sprite was on top */
+    bool any_shade = false;
     const int *ofs_of[7] = { layers[0].ofs, layers[1].ofs, layers[2].ofs, layers[3].ofs, sofs,
                              rbg[0].ofs, rbg[1].ofs };
     bool has_ofs[7];
     int left = width;               /* dots not settled yet */
 
     memset(state, OPEN, (size_t)width);
+    memset(shadowed, 0, (size_t)width);
     for (int n = 0; n < 4; n++)
         has_ofs[n] = layers[n].ofs[0] || layers[n].ofs[1] || layers[n].ofs[2];
     has_ofs[4] = s_has_ofs;
@@ -853,6 +966,7 @@ void vdp2_render_line(saturn_t *sat, int line)
 #define SHOW(x, c, who, cc_, ratio) do { \
     bool cc = (cc_) && !(ccw_on && ccwin[x]); \
     if (state[x] == OPEN) { \
+        owho[x] = (u8)(who); \
         if (cc && lc_en[who]) { \
             u32 m_ = blend((c), lncl, cc_second ? lncl_ratio : (unsigned)(ratio), cc_add); \
             out[x] = has_ofs[who] ? apply_offset(m_, ofs_of[who]) : m_; \
@@ -874,37 +988,49 @@ void vdp2_render_line(saturn_t *sat, int line)
         for (int x = 0; x < width; x++) {
             if (sprio[x] != prio || state[x] == DONE)
                 continue;
+            if (shade[x]) {
+                any_shade = true;
+                if (shade[x] == SHADE_UNDER) {
+                    /* only a shadow on top counts; the dot itself is clear */
+                    if (state[x] == OPEN)
+                        shadowed[x] = 1;
+                    continue;
+                }
+            }
             SHOW(x, srgb[x], 4, cc_on && scc[x], scc[x] & 31);
         }
         /* on a tie RBG0 comes under the sprites, and RBG1 under RBG0 in
          * the place of NBG0, whose colour calculation and window it uses */
         for (int r = 0; r < 2 && left > 0; r++) {
-            if (!rbg_on[r] || rbg[r].prio != prio)
-                continue;
             unsigned bit = r ? 0 : 4;
-            bool lcc = cc_on && ((reg[R_CCCTL] >> bit) & 1) && !((reg[R_SFCCMD] >> (bit * 2)) & 3);
+            special_t sp;
+            if (!rbg_on[r] || !special_setup(sat, bit, rbg[r].prio, prio, &sp))
+                continue;
+            bool lcc = cc_on && ((reg[R_CCCTL] >> bit) & 1);
             unsigned lratio = (r ? reg[R_CCRNA] : reg[R_CCRR]) & 31;
             unsigned wctl = r ? reg[R_WCTLA] & 0xFF : reg[R_WCTLA + 2] & 0xFF;
             bool windowed = window_line(&wc, wctl, hide);
             for (int x = 0; x < width; x++) {
-                u32 rgb;
+                u32 rgb, info;
                 if (state[x] == DONE || (windowed && hide[x]))
                     continue;
-                if (!rot_pixel(sat, &rot[r], x, rp_inside, &rgb))
+                if (!rot_pixel(sat, &rot[r], x, rp_inside, &rgb, &info))
                     continue;
-                SHOW(x, rgb, 5 + r, lcc, lratio);
+                if (sp.prmode && special_prio(sat, &sp, info) != prio)
+                    continue;
+                SHOW(x, rgb, 5 + r, lcc && special_cc(sat, &sp, info), lratio);
             }
         }
         for (int n = 0; n < 4 && left > 0; n++) {
             const layer_t *L = &layers[n];
-            if (!L->on || L->prio != prio)
+            special_t sp;
+            if (!L->on || !special_setup(sat, (unsigned)n, L->prio, prio, &sp))
                 continue;
             u32 yf = L->scy + (u32)row * L->zmy;
             u32 xf = L->scx, zmx = L->zmx;
             const u8 *vcs = NULL;
             int vcs_step = 4;
-            /* only the whole screen mode of colour calculation is handled */
-            bool lcc = cc_on && ((reg[R_CCCTL] >> n) & 1) && !((reg[R_SFCCMD] >> (n * 2)) & 3);
+            bool lcc = cc_on && ((reg[R_CCCTL] >> n) & 1);
             unsigned lratio = (reg[R_CCRNA + (n >> 1)] >> ((n & 1) * 8)) & 31;
             bool windowed = window_line(&wc, (reg[R_WCTLA + (n >> 1)] >> ((n & 1) * 8)) & 0xFF, hide);
 
@@ -929,16 +1055,18 @@ void vdp2_render_line(saturn_t *sat, int line)
                     vcs = &sat->vdp2_vram[addr & VRAM_MASK & ~3u];
                 }
             }
-            cell_t cell = { ~0u, 0, 0, 0, 0 };
+            cell_t cell = { ~0u, 0, 0, 0, 0, 0 };
             for (int x = 0; x < width; x++, xf += zmx) {
-                u32 rgb, y = yf;
+                u32 rgb, info, y = yf;
                 if (state[x] == DONE || (windowed && hide[x]))
                     continue;
                 if (vcs)
                     y += be_read(vcs + (x >> 3) * vcs_step, 4) & 0x07FFFF00;
-                if (!layer_pixel(sat, L, xf >> 16, y >> 16, &cell, &rgb))
+                if (!layer_pixel(sat, L, xf >> 16, y >> 16, &cell, &rgb, &info))
                     continue;
-                SHOW(x, rgb, n, lcc, lratio);
+                if (sp.prmode && special_prio(sat, &sp, info) != prio)
+                    continue;
+                SHOW(x, rgb, n, lcc && special_cc(sat, &sp, info), lratio);
             }
         }
     }
@@ -946,10 +1074,27 @@ void vdp2_render_line(saturn_t *sat, int line)
     /* what is left shows the back screen, or is mixed with it */
     unsigned bratio = (reg[R_CCRLB] >> 8) & 31;
     for (int x = 0; x < width && left > 0; x++) {
-        if (state[x] == OPEN)
+        if (state[x] == OPEN) {
             out[x] = back;
-        else if (state[x] == WAITING)
+            owho[x] = 7;
+        } else if (state[x] == WAITING) {
             SHOW(x, back_raw, 4, false, bratio);
+        }
     }
 #undef SHOW
+
+    /* Shadows come last, after colour calculation and colour offset:
+     * half the brightness of the top screen where it allows shadows, and
+     * of the sprite dots that shade themselves. */
+    if (any_shade) {
+        static const u8 sd_bit[8] = { 0, 1, 2, 3, 0xFF, 4, 0, 5 };
+        unsigned sden = reg[R_SDCTL];
+        for (int x = 0; x < width; x++) {
+            unsigned w = owho[x];
+            bool half = shadowed[x] ? (sd_bit[w] != 0xFF && ((sden >> sd_bit[w]) & 1))
+                                    : (w == 4 && shade[x] == SHADE_SELF && sprio[x]);
+            if (half)
+                out[x] = (out[x] >> 1) & 0x7F7F7F;
+        }
+    }
 }

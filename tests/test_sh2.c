@@ -1165,6 +1165,110 @@ static void test_vdp2_line_colour(void)
     saturn_destroy(sat);
 }
 
+/* Special priority and colour calculation from the bitmap's special bits
+ * or the special codes, and sprite shadows. */
+static void test_vdp2_special(void)
+{
+    saturn_t *sat = idle_machine();
+    if (!sat) { fails++; puts("FAIL: saturn_create"); return; }
+    const u32 *fb = sat->vdp2.fb;
+    const u32 red = 0xF80000, green = 0x00F800, blue = 0x0000F8;
+
+    saturn_write(sat, 0x05F80000, 0x8000, 2);     /* display on */
+    saturn_write(sat, 0x05F800AE, 0x1000, 2);     /* back screen at 0x2000: blue */
+    saturn_write(sat, 0x05E02000, 0x7C00, 2);
+    saturn_write(sat, 0x05F80028, 0x1212, 2);     /* NBG0, NBG1: bitmaps, 256 colours */
+    saturn_write(sat, 0x05F8003C, 0x0010, 2);     /* NBG1 bitmap at 0x20000 */
+    saturn_write(sat, 0x05F80020, 0x0003, 2);
+    saturn_write(sat, 0x05F800F8, 0x0302, 2);     /* NBG0 priority 2, NBG1 3 */
+    saturn_write(sat, 0x05F80078, 0x0001, 2);     /* zoom 1 */
+    saturn_write(sat, 0x05F8007C, 0x0001, 2);
+    saturn_write(sat, 0x05F80088, 0x0001, 2);
+    saturn_write(sat, 0x05F8008C, 0x0001, 2);
+    saturn_write(sat, 0x05F00002, 0x001F, 2);     /* colour 1: red */
+    saturn_write(sat, 0x05F00004, 0x03E0, 2);     /* colour 2: green */
+    saturn_write(sat, 0x05E00000, 0x01, 1);       /* NBG0 dot (0,0): red */
+    saturn_write(sat, 0x05E20000, 0x02, 1);       /* NBG1 dot (0,0): green */
+    vdp2_render_line(sat, 0);
+    CHECK_EQ(fb[0], green);
+
+    /* special priority by the bitmap's bit: NBG0 goes up to 3 and wins the tie */
+    saturn_write(sat, 0x05F800EA, 0x0001, 2);     /* SFPRMD: NBG0 mode 1 */
+    vdp2_render_line(sat, 0);
+    CHECK_EQ(fb[0], green);                       /* bit clear: still 2 */
+    saturn_write(sat, 0x05F8002C, 0x0020, 2);     /* BMPNA: special priority bit */
+    vdp2_render_line(sat, 0);
+    CHECK_EQ(fb[0], red);
+    saturn_write(sat, 0x05F8002C, 0x0000, 2);
+
+    /* by special code: code A bit 0 stands for dots 0 and 1 */
+    saturn_write(sat, 0x05F800EA, 0x0002, 2);     /* SFPRMD: NBG0 mode 2 */
+    saturn_write(sat, 0x05F80026, 0x0001, 2);
+    vdp2_render_line(sat, 0);
+    CHECK_EQ(fb[0], red);
+    saturn_write(sat, 0x05F80026, 0x0002, 2);     /* dots 2 and 3 only */
+    vdp2_render_line(sat, 0);
+    CHECK_EQ(fb[0], green);
+    saturn_write(sat, 0x05F80024, 0x0001, 2);     /* SFSEL: NBG0 takes code B */
+    saturn_write(sat, 0x05F80026, 0x0100, 2);
+    vdp2_render_line(sat, 0);
+    CHECK_EQ(fb[0], red);
+    saturn_write(sat, 0x05F80024, 0x0000, 2);
+    saturn_write(sat, 0x05F80026, 0x0000, 2);
+    saturn_write(sat, 0x05F800EA, 0x0000, 2);
+
+    /* special colour calculation by the top bit of the colour: NBG1 off,
+     * NBG0 by addition with the back screen only where colour 1 has it */
+    saturn_write(sat, 0x05F80020, 0x0001, 2);
+    saturn_write(sat, 0x05F800EC, 0x0101, 2);     /* CCCTL: NBG0, by addition */
+    saturn_write(sat, 0x05F800EE, 0x0003, 2);     /* SFCCMD: NBG0 mode 3 */
+    vdp2_render_line(sat, 0);
+    CHECK_EQ(fb[0], red);
+    saturn_write(sat, 0x05F00002, 0x801F, 2);
+    vdp2_render_line(sat, 0);
+    CHECK_EQ(fb[0], red | blue);
+    saturn_write(sat, 0x05F800EE, 0x0001, 2);     /* mode 1: the bitmap's bit */
+    vdp2_render_line(sat, 0);
+    CHECK_EQ(fb[0], red);
+    saturn_write(sat, 0x05F8002C, 0x0010, 2);
+    vdp2_render_line(sat, 0);
+    CHECK_EQ(fb[0], red | blue);
+    saturn_write(sat, 0x05F8002C, 0x0000, 2);
+    saturn_write(sat, 0x05F800EE, 0x0000, 2);
+    saturn_write(sat, 0x05F800EC, 0x0000, 2);
+    saturn_write(sat, 0x05F00002, 0x001F, 2);
+
+    /* a normal shadow sprite (type 0, colour code 0x7FE) over NBG0 */
+    u8 *sfb = sat->vdp1.fb[sat->vdp1.draw ^ 1];
+    saturn_write(sat, 0x05F800F0, 0x0007, 2);     /* PRISA: register 0 at 7 */
+    be_write(&sfb[0], 0x07FE, 2);
+    vdp2_render_line(sat, 0);
+    CHECK_EQ(fb[0], red);                         /* NBG0 does not take shadows */
+    saturn_write(sat, 0x05F800E2, 0x0001, 2);     /* SDCTL: NBG0 does */
+    vdp2_render_line(sat, 0);
+    CHECK_EQ(fb[0], 0x7C0000);
+    saturn_write(sat, 0x05F800F0, 0x0001, 2);     /* shadow under NBG0: nothing */
+    vdp2_render_line(sat, 0);
+    CHECK_EQ(fb[0], red);
+    saturn_write(sat, 0x05F800F0, 0x0007, 2);
+
+    /* top bit shadow, type 2: a sprite dot shades itself, a dot with
+     * only the top bit is a transparent shadow when SDCTL allows it */
+    saturn_write(sat, 0x05F800E0, 0x0002, 2);
+    be_write(&sfb[0], 0x8002, 2);
+    vdp2_render_line(sat, 0);
+    CHECK_EQ(fb[0], 0x007C00);
+    be_write(&sfb[0], 0x8000, 2);
+    vdp2_render_line(sat, 0);
+    CHECK_EQ(fb[0], red);
+    saturn_write(sat, 0x05F800E2, 0x0101, 2);
+    vdp2_render_line(sat, 0);
+    CHECK_EQ(fb[0], 0x7C0000);
+    be_write(&sfb[0], 0, 2);
+
+    saturn_destroy(sat);
+}
+
 static void test_vdp2_scroll_window(void)
 {
     saturn_t *sat = idle_machine();
@@ -2003,6 +2107,7 @@ int main(void)
     test_vdp2_render();
     test_vdp2_rotation();
     test_vdp2_line_colour();
+    test_vdp2_special();
     test_vdp2_scroll_window();
     test_vdp1();
     test_vdp1_coordinates();
