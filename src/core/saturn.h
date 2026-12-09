@@ -219,11 +219,19 @@ typedef struct saturn {
     u8 vdp2_vram[0x80000];
     u8 vdp2_cram[0x1000];
 
+    /* the cartridge slot: nothing, or an extended RAM cartridge */
+    int cart;                  /* SAT_CART_* */
+    u8  cart_ram[0x400000];
+
     bool verbose;
     u64  unmapped_count;
 } saturn_t;
 
+enum { SAT_CART_NONE, SAT_CART_RAM1M, SAT_CART_RAM4M };
+
 saturn_t *saturn_create(void);
+/* Puts a cartridge in the slot (before the first reset). */
+void saturn_set_cart(saturn_t *sat, int cart);
 void saturn_destroy(saturn_t *sat);
 bool saturn_load_bios(saturn_t *sat, const char *path);
 void saturn_reset(saturn_t *sat);

@@ -35,7 +35,7 @@ nenhum é jogável ainda: falta boa parte do vídeo.
 | Saída de som | Linux, protocolo nativo do PulseAudio falado direto pelo socket (sem libpulse), junto com a janela |
 | Áudio de CD | As faixas de áudio tocam em velocidade simples pela entrada externa do SCSP, com repetição |
 | Memória de backup | Os 64 KB do endereço 0180000 ficam num arquivo entre uma execução e outra: com `--window`, em `~/.local/share/saton/backup.bin` (ou `$XDG_DATA_HOME/saton`); com `--backup ARQUIVO`, onde for indicado; `--no-backup` desliga. O arquivo é gravado um segundo depois de o jogo terminar de salvar, e ao sair, sempre por inteiro (um arquivo novo que só toma o lugar do antigo quando está completo). Sem janela e sem `--backup` a memória começa sem nenhum jogo salvo, para as imagens geradas não dependerem deles. Uma memória vazia (arquivo novo ou nenhum) começa formatada, como num console que já passou pela configuração inicial; sem isso muitos jogos só pedem para ir ao gerenciador de memória |
-| Cartucho | Ainda não |
+| Cartucho | Cartucho de RAM expandida de 4 MB (padrão) ou de 1 MB, escolhido com `--cart ram4m`, `ram1m` ou `none`. O de 4 MB também atende os jogos feitos para o de 1 MB. Cartuchos de ROM (como o do King of Fighters '95) e de dados ainda não |
 
 Simplificações conhecidas: contagem de ciclos aproximada, sem emulação de cache,
 sem exceção de erro de endereço, WDT/SCI internos ausentes, DMA do DSP só no caso comum. No VDP2 falta seguir as restrições de banco de VRAM
@@ -196,6 +196,9 @@ de contato (`sheet-NNN.png`) com a última imagem de cada jogo.
 
 Sem `--region`, o código de área vem do próprio disco: América do Norte
 quando o disco aceita, senão Japão, senão a primeira região que ele lista.
+
+O slot de cartucho vem com o cartucho de RAM expandida de 4 MB, que muitos
+jogos de luta da Capcom e da SNK exigem; `--cart none` deixa o slot vazio.
 
 ## Estrutura
 

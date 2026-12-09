@@ -22,7 +22,13 @@
  *
  *   5800000-58FFFFF  CD block (handled apart)
  *
- * The cartridge slot is not mapped yet. */
+ * The cartridge slot, with an extended RAM cartridge in it:
+ *
+ *   2400000-27FFFFF  4M cartridge RAM
+ *   2400000-247FFFF  1M cartridge: first half    2600000-267FFFF  second half
+ *   4FFFFFF          cartridge ID byte (handled apart): 5A = 1M, 5C = 4M
+ *
+ * Without a cartridge, or elsewhere in the slot, reads give all ones. */
 static u8 *region(saturn_t *sat, u32 addr, u32 *mask, bool *read_only)
 {
     *read_only = false;
@@ -31,6 +37,14 @@ static u8 *region(saturn_t *sat, u32 addr, u32 *mask, bool *read_only)
     if (addr <  0x00180000) return NULL; /* SMPC, handled apart */
     if (addr <  0x00200000) { *mask = 0xFFFF;  return sat->backup; }
     if (addr <  0x00300000) { *mask = SAT_WRAM_SIZE - 1; return sat->wram_lo; }
+    if (addr >= 0x02400000 && addr < 0x02800000) {
+        if (sat->cart == SAT_CART_RAM4M) { *mask = 0x3FFFFF; return sat->cart_ram; }
+        if (sat->cart == SAT_CART_RAM1M && (addr & 0x180000) == 0) {
+            *mask = 0x7FFFF;
+            return sat->cart_ram + ((addr >> 21) & 1) * 0x80000;
+        }
+        return NULL;
+    }
     if (addr <  0x05A00000) return NULL;
     if (addr <  0x05B00000) { *mask = 0x7FFFF; return sat->sound_ram; }
     if (addr <  0x05C00000) return NULL; /* SCSP, handled apart */
@@ -140,6 +154,12 @@ u32 saturn_read(saturn_t *sat, u32 addr, unsigned size)
         return vdp2_reg_read(sat, addr, size);
     if (addr >= 0x05FE0000 && addr < 0x05FF0000)
         return scu_read(sat, addr, size);
+    if (addr >= 0x04000000 && addr < 0x05000000) { /* cartridge ID in the last byte */
+        u32 all = 0xFFFFFFFFu >> (32 - size * 8);
+        if (addr + size == 0x05000000 && sat->cart != SAT_CART_NONE)
+            return (all & ~0xFFu) | (sat->cart == SAT_CART_RAM4M ? 0x5C : 0x5A);
+        return all;
+    }
 
     u8 *p = region(sat, addr, &mask, &ro);
     if (!p) {
@@ -240,6 +260,23 @@ saturn_t *saturn_create(void)
     sh2_init(&sat->slave, &bus, true);
     scsp_init(sat); /* a state may be loaded without a reset first */
     return sat;
+}
+
+/* The CPUs reach the cartridge RAM directly too, like work RAM. */
+void saturn_set_cart(saturn_t *sat, int cart)
+{
+    sh2_t *cpu[2] = { &sat->master, &sat->slave };
+
+    sat->cart = cart;
+    for (int c = 0; c < 2; c++)
+        for (int i = 0x48; i < 0x50; i++) {
+            u8 *p = NULL;
+            if (cart == SAT_CART_RAM4M)
+                p = sat->cart_ram + (i - 0x48) * 0x80000;
+            else if (cart == SAT_CART_RAM1M && (i == 0x48 || i == 0x4C))
+                p = sat->cart_ram + (i == 0x4C) * 0x80000;
+            cpu[c]->bus.rpage[i] = cpu[c]->bus.wpage[i] = p;
+        }
 }
 
 void saturn_destroy(saturn_t *sat)
@@ -431,6 +468,7 @@ bool saturn_state_load(saturn_t *sat, const char *path, char *err, size_t errcap
     struct vdp2_worker *worker = sat->vdp2.worker;
     disc_t *disc = sat->cd.disc;
     bool render = sat->vdp2.render, verbose = sat->verbose;
+    int cart = sat->cart;
     int slice = sat->cpu_slice;
 
     memcpy(in->bios, sat->bios, sizeof in->bios);
@@ -449,6 +487,7 @@ bool saturn_state_load(saturn_t *sat, const char *path, char *err, size_t errcap
     sat->vdp2.render = render;
     sat->verbose = verbose;
     sat->cpu_slice = slice;
+    sat->cart = cart; /* the slot of this run; the pages above point to it */
     if (jit)
         sh2_jit_flush(jit); /* translated from what memory held before */
     return true;
