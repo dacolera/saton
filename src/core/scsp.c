@@ -398,9 +398,16 @@ static u32 read16(saturn_t *sat, u32 off)
 
     switch (off) {
     case 0x404:     return 0x0900;       /* MIDI: both buffers empty */
-    case 0x408: {                        /* monitor: play position of the chosen slot */
+    case 0x408: {                        /* monitor of the chosen slot */
+        /* CA: play position in 4K samples; SGC: envelope phase; EG: the
+         * top five bits of its attenuation, 31 = silent. A slot that is
+         * not sounding reads as released and silent. Sound drivers watch
+         * EG to know when a released note has died away. */
         const scsp_slot_t *sl = &s->slot[(stored(s, 0x408) >> 11) & 31];
-        return sl->on ? (u32)((sl->phase >> 30) & 15) << 7 : 0;
+        if (!sl->on)
+            return 3u << 5 | 0x1F;
+        u32 eg = (sl->eg >= EG_MAX ? EG_MAX : sl->eg) >> 21;
+        return (u32)((sl->phase >> 30) & 15) << 7 | (u32)(sl->eg_state & 3) << 5 | eg;
     }
     case REG_SCIPD: return s->scipd;
     case REG_MCIPD: return s->mcipd;
