@@ -4,7 +4,7 @@
 /* The way of the sound from the console to the device of the platform.
  *
  * The console makes 44100 samples a second of its own time; the device
- * takes HAL_AUDIO_RATE samples a second of its own clock. The two clocks
+ * takes its own rate, by its own clock. The two clocks
  * are never quite the same, and the picture may be tied to a screen that
  * is a little faster or slower than the console's. So the conversion from
  * one rate to the other is made a touch faster or slower, by an amount
@@ -17,7 +17,10 @@
 #include "types.h"
 
 #define SOUND_IN_RATE   44100
-#define SOUND_LATENCY   (HAL_AUDIO_RATE * 60 / 1000) /* asked of the device: 60 ms, three to four frames */
+#define SOUND_LATENCY_MS 60    /* asked of the device unless told otherwise: three to four frames */
+#define SOUND_LATENCY_MIN 20
+#define SOUND_LATENCY_MAX 250
+#define SOUND_DC_HZ     5.0    /* below this the output is let go, as through a coupling capacitor */
 #define SOUND_TAPS      48     /* input samples that go into each output sample */
 #define SOUND_PHASES    512    /* places between two input samples the filter is kept for */
 #define SOUND_CHUNK     1024   /* input frames taken in one go */
@@ -40,15 +43,19 @@ void resample_speed(resampler_t *r, double speed);
 int  resample_run(resampler_t *r, const s16 *in, int frames, s16 *out);
 int  resample_room(const resampler_t *r, int frames);
 
-/* How far the conversion may be bent, as a fraction: 1% is a sixth of a
- * semitone, and it only gets there when the clocks are that far apart. */
-#define SOUND_MAX_BEND  0.010
-#define SOUND_PULL      0.005  /* bend when the device is empty or holds twice the target */
+/* How far the conversion may be bent, as a fraction. A lasting difference
+ * of clocks takes a few tenths of a percent; the rest is there to fill the
+ * device again quickly after something held the emulator up, and is only
+ * used for the second or two that takes. 2% is a third of a semitone. */
+#define SOUND_MAX_BEND  0.020
+#define SOUND_PULL      0.020  /* bend when the device is empty or holds twice the target */
 #define SOUND_SETTLE    30.0   /* seconds over which a lasting difference of clocks is learned */
 
 typedef struct {
     hal_audio_t *dev;
     resampler_t  rs;
+    float   dc_pole, dc_in[2], dc_out[2];
+    int     rate;              /* of the device */
     int     target;            /* frames the device should hold */
     double  level;             /* what it holds, smoothed */
     double  learned;           /* the part of the bend that makes up for the clocks */
@@ -59,7 +66,8 @@ typedef struct {
     u64     frames_in, frames_out;
 } sound_out_t;
 
-/* The target is what the device says it wants to hold. */
+/* The target is what the device says it wants to hold, the rate the one
+ * it plays at. */
 void sound_out_init(sound_out_t *o, hal_audio_t *dev);
 /* Sound the console made, 16 bit stereo at SOUND_IN_RATE. */
 void sound_out_push(sound_out_t *o, const s16 *in, int frames);

@@ -30,6 +30,8 @@ static void usage(void)
         "  --autoplay   press buttons without anyone at the keyboard: A and C in turns, Start\n"
         "               now and then during the first 90 seconds and whenever the picture stops\n"
         "  --volume N   sound volume with --window, 0 to 100 (default 100, 0 = no sound)\n"
+        "  --latency MS time between the console making a sound and the speaker playing it,\n"
+        "               20 to 250 (default 60); more is safer on a busy machine\n"
         "  --pad F:HEX  from video frame F on, pad 1 reads HEX (active low, FFFF = idle);\n"
         "               may be given several times, in frame order\n"
         "  --ppm FILE   save the last complete frame as a PPM image\n"
@@ -159,7 +161,7 @@ int main(int argc, char **argv)
     bool trace = false, verbose = false, threads = true, use_window = false, fullscreen = false;
     int stall_exit = 0;
     bool autoplay = false;
-    int volume = 100;
+    int volume = 100, latency = SOUND_LATENCY_MS;
     struct { u64 frame; u16 pad; } script[64];
     int nscript = 0, script_pos = 0;
 
@@ -187,6 +189,7 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "--stall-exit") && i + 1 < argc) stall_exit = atoi(argv[++i]);
         else if (!strcmp(argv[i], "--autoplay")) autoplay = true;
         else if (!strcmp(argv[i], "--volume") && i + 1 < argc) volume = atoi(argv[++i]);
+        else if (!strcmp(argv[i], "--latency") && i + 1 < argc) latency = atoi(argv[++i]);
         else if (!strcmp(argv[i], "--trace-after") && i + 1 < argc) { trace = true; trace_after = strtoull(argv[++i], NULL, 0); }
         else if (!strcmp(argv[i], "--verbose")) verbose = true;
         else if (!strcmp(argv[i], "--no-threads")) threads = false;
@@ -262,7 +265,9 @@ int main(int argc, char **argv)
     static sound_out_t sound;
     if (win && volume > 0) {
         char err[256] = "";
-        audio = hal_audio_open("Saton", volume, SOUND_LATENCY, err, sizeof err);
+        if (latency < SOUND_LATENCY_MIN) latency = SOUND_LATENCY_MIN;
+        if (latency > SOUND_LATENCY_MAX) latency = SOUND_LATENCY_MAX;
+        audio = hal_audio_open("Saton", volume, latency, err, sizeof err);
         if (!audio)
             fprintf(stderr, "no sound: %s\n", err); /* carry on silent */
     }
@@ -359,10 +364,10 @@ int main(int argc, char **argv)
         printf("pace: %llu of %llu frames late, the latest by %.1f ms\n", (unsigned long long)late_frames,
                (unsigned long long)shown, (double)latest / 1e6);
     if (audio)
-        printf("sound output: %u underruns; device held %.0f to %.0f ms (target %.0f); "
-               "speed %+.2f%% to %+.2f%%, %+.2f%% at the end\n", hal_audio_underruns(audio),
-               sound.level_min * 1000.0 / HAL_AUDIO_RATE, sound.level_max * 1000.0 / HAL_AUDIO_RATE,
-               sound.target * 1000.0 / HAL_AUDIO_RATE, (sound.speed_min - 1) * 100, (sound.speed_max - 1) * 100,
+        printf("sound output: %d Hz, %u underruns; device held %.0f to %.0f ms (target %.0f); "
+               "speed %+.2f%% to %+.2f%%, %+.2f%% at the end\n", sound.rate, hal_audio_underruns(audio),
+               sound.level_min * 1000.0 / sound.rate, sound.level_max * 1000.0 / sound.rate,
+               sound.target * 1000.0 / sound.rate, (sound.speed_min - 1) * 100, (sound.speed_max - 1) * 100,
                (sound.speed - 1) * 100);
     hal_audio_close(audio);
     if (wav_file) {

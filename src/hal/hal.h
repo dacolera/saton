@@ -93,16 +93,19 @@ int64_t hal_video_wait_frame(hal_video_t *v, long frame_ns);
  * active low) and returns false once the user asked to quit. */
 bool hal_input_poll(hal_video_t *v, uint16_t *pad);
 
-/* Sound output: HAL_AUDIO_RATE, 16 bit, stereo. The front end converts
- * what the console makes to this rate (src/front/sound.c). volume: 0 to
- * 100. latency: frames wished for between a write and the speaker; the
- * device settles on what it can do and starts out holding that much
- * silence. */
-#define HAL_AUDIO_RATE 48000
+/* Sound output: 16 bit, stereo, at the rate the device plays at, so that
+ * nothing between here and the speaker converts it again. The front end
+ * converts what the console makes to that rate (src/front/sound.c).
+ * volume: 0 to 100. latency_ms: time wished for between a write and the
+ * speaker; the device settles on what it can do and starts out holding
+ * that much silence. */
+#define HAL_AUDIO_RATE 48000   /* when the device does not say */
 
 typedef struct hal_audio hal_audio_t;
 
-hal_audio_t *hal_audio_open(const char *name, int volume, int latency, char *err, size_t errcap);
+hal_audio_t *hal_audio_open(const char *name, int volume, int latency_ms, char *err, size_t errcap);
+/* Samples a second the device takes. */
+int hal_audio_rate(const hal_audio_t *a);
 /* Frames the device holds when it is as full as it wants to be: what the
  * front end steers hal_audio_queued towards. */
 int hal_audio_target(const hal_audio_t *a);

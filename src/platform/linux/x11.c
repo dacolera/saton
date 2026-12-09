@@ -57,6 +57,8 @@ struct hal_video {
     u8   in[4096];          /* bytes read ahead of the event parser */
     int  in_len;
     struct timespec next_frame;
+    bool awake;                /* waiting for frames without sleeping, see hal_video_wait_frame */
+    int  light;                /* light frames in a row while awake */
 
     /* Scaling a frame and sending it to the server takes several
      * milliseconds on a large screen, so a second thread does it. After
@@ -755,8 +757,37 @@ int64_t hal_video_wait_frame(hal_video_t *w, long frame_ns)
         w->next_frame = now; /* far behind: give up on catching up */
         return late;
     }
-    if (late >= 0)
-        return late;         /* a little behind: make it up on the next frames */
+    if (late >= 0) {
+        w->awake = true;     /* a little behind: make it up on the next frames */
+        w->light = 0;
+        return late;
+    }
+
+    /* A processor that saves power lowers its clock while the thread
+     * sleeps a good part of every frame, and the next heavy frame then
+     * takes longer than it has. So after a frame that left less than a
+     * third of its time the rest is waited out awake, and only a run of
+     * light frames, each leaving more than half, goes back to sleeping. */
+    long long left = -late;
+    if (left * 10 < (long long)frame_ns * 3) {
+        w->awake = true;
+        w->light = 0;
+    } else if (left * 100 > (long long)frame_ns * 55) {
+        if (w->awake && ++w->light >= 30)
+            w->awake = false;
+    } else {
+        w->light = 0;
+    }
+    if (w->awake) {
+        do {
+#if defined(__x86_64__) || defined(__i386__)
+            __builtin_ia32_pause();
+#endif
+            clock_gettime(CLOCK_MONOTONIC, &now);
+        } while (now.tv_sec < w->next_frame.tv_sec ||
+                 (now.tv_sec == w->next_frame.tv_sec && now.tv_nsec < w->next_frame.tv_nsec));
+        return 0;
+    }
     while (clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &w->next_frame, NULL) == EINTR)
         ;
     return 0;
