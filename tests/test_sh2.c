@@ -582,6 +582,31 @@ static void test_onchip(void)
     CHECK_EQ(sh2_mem_read(&cpu, 0xFFFFFF08, 4) & 1, 1);
     CHECK_EQ(sh2_mem_read(&cpu, 0xFFFFFF04, 4), 0x7FFFFFFF);
 
+    /* SCI: clearing TDRE with the transmitter on sends the byte. TDRE
+     * comes back at once (EGWord sends from the slave and waits for it),
+     * TEND when the frame is out: start bit and 8 data bits of 128 * 256
+     * cycles each at BRR = FF and clock select 0 */
+    begin();
+    CHECK_EQ(sh2_mem_read(&cpu, 0xFFFFFE04, 1), 0x84);       /* SSR after reset */
+    CHECK_EQ(sh2_mem_read(&cpu, 0xFFFFFE01, 1), 0xFF);       /* BRR */
+    sh2_mem_write(&cpu, 0xFFFFFE02, 0x20, 1);                /* SCR: TE */
+    sh2_mem_write(&cpu, 0xFFFFFE03, 0x41, 1);                /* TDR */
+    sh2_mem_write(&cpu, 0xFFFFFE04, 0x7F, 1);                /* clear TDRE */
+    CHECK_EQ(sh2_mem_read(&cpu, 0xFFFFFE04, 1) & 0x84, 0x80);
+    cpu.cycles += 9 * 128 * 256 - 1;
+    CHECK_EQ(sh2_mem_read(&cpu, 0xFFFFFE04, 1) & 0x84, 0x80);
+    cpu.cycles += 1;
+    CHECK_EQ(sh2_mem_read(&cpu, 0xFFFFFE04, 1) & 0x84, 0x84);
+    sh2_mem_write(&cpu, 0xFFFFFE04, 0xFF, 1);                /* no flag can be set */
+    CHECK_EQ(sh2_mem_read(&cpu, 0xFFFFFE04, 1), 0x85);       /* only MPBT */
+    /* an outside clock nothing drives: the byte never goes out */
+    sh2_mem_write(&cpu, 0xFFFFFE02, 0x22, 1);                /* SCR: TE, CKE1 */
+    sh2_mem_write(&cpu, 0xFFFFFE04, 0x7F, 1);
+    cpu.cycles += 1u << 30;
+    CHECK_EQ(sh2_mem_read(&cpu, 0xFFFFFE04, 1) & 0x84, 0x80);
+    sh2_mem_write(&cpu, 0xFFFFFE02, 0x00, 1);                /* TE off: both set */
+    CHECK_EQ(sh2_mem_read(&cpu, 0xFFFFFE04, 1) & 0x84, 0x84);
+
     /* DIVU overflow interrupt */
     begin();
     vector(0x50, 0x1500);
