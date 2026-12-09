@@ -24,7 +24,7 @@ nenhum é jogável ainda: falta boa parte do vídeo.
 | Barramento do Saturn | BIOS, work RAM baixa e alta, backup RAM, VRAMs, espelhos |
 | SMPC | Comandos de sistema, INTBACK (status, relógio, um controle digital), SH-2 escravo, troca de clock |
 | SCU | Controlador de interrupções, DMA direto e indireto, timer 0, DSP |
-| VDP2 | Temporização NTSC, planos NBG0 a NBG3 (células e bitmap), camada de sprites, color RAM, prioridades, back screen, color offset, line scroll, vertical cell scroll, janelas retangulares, color calculation entre a tela de cima e a de baixo (por proporção ou por soma, por tela inteira e por sprite), entrelaçado de dupla densidade (os dois campos são entrelaçados numa imagem de 448 ou 480 linhas), planos de rotação RBG0 e RBG1 (parâmetros A e B, tabela de coeficientes por linha ou por ponto, troca de parâmetro pelo coeficiente ou pela janela, modos de fora do mapa), tela de cor de linha inserida sob as telas que pedem, para o cálculo de cor |
+| VDP2 | Temporização NTSC, planos NBG0 a NBG3 (células e bitmap), camada de sprites, color RAM, prioridades, back screen, color offset, line scroll, vertical cell scroll, janelas retangulares, por linha (bordas tiradas de uma tabela na VRAM) e de sprite, janela de color calculation, color calculation entre a tela de cima e a de baixo (por proporção ou por soma, por tela inteira e por sprite), entrelaçado de dupla densidade (os dois campos são entrelaçados numa imagem de 448 ou 480 linhas), planos de rotação RBG0 e RBG1 (parâmetros A e B, tabela de coeficientes por linha ou por ponto, troca de parâmetro pelo coeficiente ou pela janela, modos de fora do mapa), tela de cor de linha inserida sob as telas que pedem, para o cálculo de cor |
 | VDP1 | Lista de comandos, sprites normais, escalados e distorcidos, polígonos, linhas, clipping, modos de cor, Gouraud, meia transparência, troca de framebuffer, modo de alta resolução (framebuffer de 1024x256 com 8 bits por pixel) e entrelaçado duplo |
 | CD block | Emulado no nível dos comandos: status, TOC, play, seek, filtros, partições de buffer, transferência de setores, sistema de arquivos, autenticação |
 | Imagens de disco | CHD v5 (descompressores LZMA, deflate e FLAC próprios, verificação por CRC), CUE/BIN e ISO |
@@ -38,8 +38,8 @@ nenhum é jogável ainda: falta boa parte do vídeo.
 | Cartucho | Ainda não |
 
 Simplificações conhecidas: contagem de ciclos aproximada, sem emulação de cache,
-sem exceção de erro de endereço, WDT/SCI internos ausentes, DMA do DSP só no caso comum. No VDP2 faltam planos de rotação, janela de
-sprite e janelas por linha, sombra de sprite e mosaico, e no color calculation os modos por caractere e por ponto, a tela de line color, o modo estendido (três telas), a gradação e a janela de color calculation. No VDP1 faltam os modos de rotação e HDTV do framebuffer e o tratamento exato de end codes. No CD block faltam
+sem exceção de erro de endereço, WDT/SCI internos ausentes, DMA do DSP só no caso comum. No VDP2 faltam a cor de linha vinda dos
+coeficientes de rotação, sombra de sprite, mosaico e prioridade especial, e no color calculation os modos por caractere e por ponto, o modo estendido (três telas) e a gradação. No VDP1 faltam os modos de rotação e HDTV do framebuffer e o tratamento exato de end codes. No CD block faltam
 subcódigo, placa MPEG e a interrupção para o host. O CUE/BIN e o ISO só
 foram exercitados por testes sintéticos. No 68000 não há
 exceção de erro de endereço nem modo trace, e o tempo é aproximado em quatro

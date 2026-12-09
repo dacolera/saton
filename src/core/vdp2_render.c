@@ -34,7 +34,7 @@ enum {
     R_BMPNB = 0x2E / 2, R_PNCR = 0x38 / 2, R_MPOFR = 0x3E / 2, R_MPABRA = 0x50 / 2,
     R_RPMD = 0xB0 / 2, R_KTCTL = 0xB4 / 2, R_KTAOF = 0xB6 / 2, R_OVPNRA = 0xB8 / 2,
     R_RPTAU = 0xBC / 2, R_PRIR = 0xFC / 2, R_CCRR = 0x10C / 2,
-    R_LCTAU = 0xA8 / 2, R_LNCLEN = 0xE8 / 2
+    R_LCTAU = 0xA8 / 2, R_LNCLEN = 0xE8 / 2, R_LWTA0U = 0xD8 / 2
 };
 
 typedef struct {
@@ -581,25 +581,55 @@ static bool setup_rbg1(saturn_t *sat, int line, int width, rot_t *R, layer_t *L)
     return true;
 }
 
-/* Windows. Each screen has a control byte: for each of the two rectangular
- * windows an enable bit and an area bit (inside or outside), and a bit
- * that says whether several windows combine with OR or AND. Where the
- * result is true the screen is transparent. The sprite window and line
- * windows are not handled. Fills hide[] and returns false when no window
- * applies to this screen. */
-static bool window_line(const u16 *reg, unsigned ctl, int line, int width, u8 *hide)
+/* Windows. Each screen has a control byte: for each of the two windows
+ * W0 and W1 and for the sprite window an enable bit and an area bit
+ * (inside or outside), and a bit that says whether several windows
+ * combine with OR or AND. Where the result is true the screen is
+ * transparent (for the colour calculation window: not calculated).
+ *
+ * W0 and W1 are rectangles, unless their line window bit is set: then the
+ * left and right edges of each line come from a table in VRAM (start and
+ * end, a word each), and only top and bottom from the registers. Edges
+ * count as inside; a start past the end leaves the whole line outside.
+ * The sprite window is inside where a sprite dot has its top bit set.
+ * Fills hide[] and returns false when no window applies. */
+typedef struct {
+    saturn_t *sat;
+    int row, width;
+    const u8 *spwin;               /* sprite window bit per dot, NULL when off */
+} wctx_t;
+
+static bool window_line(const wctx_t *wc, unsigned ctl, u8 *hide)
 {
+    const u16 *reg = wc->sat->vdp2.reg;
+    int width = wc->width, line = wc->row;
     bool hi = width > 352, use_and = ctl & 0x80;
     bool any = false;
 
-    if (!(ctl & 0x0A))
+    if (!(ctl & 0x2A))
         return false;
-    for (int w = 0; w < 2; w++) {
+    for (int w = 0; w < 3; w++) {
         if (!((ctl >> (w * 2 + 1)) & 1))
             continue;
+        bool outside = (ctl >> (w * 2)) & 1;
+        if (w == 2) {
+            for (int x = 0; x < width; x++) {
+                u8 v = (u8)((wc->spwin && wc->spwin[x]) != outside);
+                if (!any)         hide[x] = v;
+                else if (use_and) hide[x] &= v;
+                else              hide[x] |= v;
+            }
+            any = true;
+            continue;
+        }
         const u16 *r = &reg[R_WPSX0 + w * 4];
         int sx = r[0] & 0x3FF, sy = r[1] & 0x1FF, ex = r[2] & 0x3FF, ey = r[3] & 0x1FF;
-        bool outside = (ctl >> (w * 2)) & 1;
+        const u16 *lw = &reg[R_LWTA0U + w * 2];
+        if (lw[0] & 0x8000) {
+            u32 a = ((((u32)lw[0] & 7) << 16) | (lw[1] & 0xFFFE)) * 2 + (u32)line * 4;
+            sx = (int)(be_read(&wc->sat->vdp2_vram[a & VRAM_MASK & ~3u], 2) & 0x3FF);
+            ex = (int)(be_read(&wc->sat->vdp2_vram[(a + 2) & VRAM_MASK & ~1u], 2) & 0x3FF);
+        }
         bool in_y = line >= sy && line <= ey;
 
         if (!hi) { sx >>= 1; ex >>= 1; }
@@ -646,7 +676,7 @@ static bool cram_msb(saturn_t *sat, u32 idx)
 /* Decodes one line of the VDP1 frame buffer into colours and priorities
  * (priority 0 = nothing to show). cc[] gets 0 where the dot takes no part
  * in colour calculation and 0x80 plus its ratio where it does. */
-static void sprite_line(saturn_t *sat, int line, int width, u32 *rgb, u8 *prio, u8 *cc)
+static void sprite_line(saturn_t *sat, int line, int width, u32 *rgb, u8 *prio, u8 *cc, u8 *spwin)
 {
     static const u8  cc_shift[16] = { 11, 11, 11, 11, 10, 11, 10, 9, 0, 6, 0, 6, 0, 6, 0, 6 };
     static const u8  cc_mask[16]  = { 7, 3, 7, 3, 7, 1, 3, 7, 0, 1, 0, 3, 0, 1, 0, 3 };
@@ -658,6 +688,8 @@ static void sprite_line(saturn_t *sat, int line, int width, u32 *rgb, u8 *prio, 
     const u8 *fb = sat->vdp1.fb[sat->vdp1.draw ^ 1];
     unsigned type = reg[R_SPCTL] & 0xF;
     bool mixed = (reg[R_SPCTL] & 0x20) != 0; /* RGB pixels allowed */
+    /* sprite window: the top bit of palette dots of types 2 to 7 */
+    bool win = spwin && (reg[R_SPCTL] & 0x10) && !mixed && type >= 2 && type <= 7;
     u32 cram_off = ((reg[R_CRAOFB] >> 4) & 7u) << 8;
     int shift = width > 352 ? 1 : 0;         /* low resolution sprites on a hi-res screen */
     bool fb8 = (sat->vdp1.reg[0] & 7) == 1;  /* VDP1 in high resolution: 1024 wide, 8 bits */
@@ -672,6 +704,8 @@ static void sprite_line(saturn_t *sat, int line, int width, u32 *rgb, u8 *prio, 
 
         prio[x] = 0;
         cc[x] = 0;
+        if (spwin)
+            spwin[x] = (u8)(win && (pix & 0x8000));
         if (!pix)
             continue;
         if (mixed && (pix & 0x8000)) {
@@ -772,19 +806,23 @@ void vdp2_render_line(saturn_t *sat, int line)
     if ((reg[R_BGON] & 0x30) == 0x30)
         for (int n = 0; n < 4; n++)
             layers[n].on = false;
+    u32 srgb[VDP2_MAX_W];
+    u8  sprio[VDP2_MAX_W], scc[VDP2_MAX_W], spwin[VDP2_MAX_W];
+    int sofs[3];
+    sprite_line(sat, line, width, srgb, sprio, scc, spwin);
+    wctx_t wc = { sat, row, width, (reg[R_SPCTL] & 0x10) ? spwin : NULL };
+
     u8 rp_inside[VDP2_MAX_W];
     if (rbg_on[0] && rot[0].mode == 3)
-        rot[0].windowed = window_line(reg, reg[R_WCTLA + 3] & 0xFF, row, width, rp_inside);
-
-    u32 srgb[VDP2_MAX_W];
-    u8  sprio[VDP2_MAX_W], scc[VDP2_MAX_W];
-    int sofs[3];
-    sprite_line(sat, line, width, srgb, sprio, scc);
+        rot[0].windowed = window_line(&wc, reg[R_WCTLA + 3] & 0xFF, rp_inside);
+    /* the colour calculation window: no calculation where it says so */
+    u8 ccwin[VDP2_MAX_W];
+    bool ccw_on = window_line(&wc, reg[R_WCTLA + 3] >> 8, ccwin);
     color_offset(reg, 6, sofs);
     bool s_has_ofs = sofs[0] || sofs[1] || sofs[2];
 
     u8 hide[VDP2_MAX_W];
-    if (window_line(reg, reg[R_WCTLA + 2] >> 8, row, width, hide))
+    if (window_line(&wc, reg[R_WCTLA + 2] >> 8, hide))
         for (int x = 0; x < width; x++)
             if (hide[x]) sprio[x] = 0;
 
@@ -812,9 +850,10 @@ void vdp2_render_line(saturn_t *sat, int line)
         has_ofs[5 + r] = rbg_on[r] && (rbg[r].ofs[0] || rbg[r].ofs[1] || rbg[r].ofs[2]);
 
 /* A screen shows colour c at dot x; cc and ratio are its colour calculation. */
-#define SHOW(x, c, who, cc, ratio) do { \
+#define SHOW(x, c, who, cc_, ratio) do { \
+    bool cc = (cc_) && !(ccw_on && ccwin[x]); \
     if (state[x] == OPEN) { \
-        if ((cc) && lc_en[who]) { \
+        if (cc && lc_en[who]) { \
             u32 m_ = blend((c), lncl, cc_second ? lncl_ratio : (unsigned)(ratio), cc_add); \
             out[x] = has_ofs[who] ? apply_offset(m_, ofs_of[who]) : m_; \
             state[x] = DONE; left--; \
@@ -846,7 +885,7 @@ void vdp2_render_line(saturn_t *sat, int line)
             bool lcc = cc_on && ((reg[R_CCCTL] >> bit) & 1) && !((reg[R_SFCCMD] >> (bit * 2)) & 3);
             unsigned lratio = (r ? reg[R_CCRNA] : reg[R_CCRR]) & 31;
             unsigned wctl = r ? reg[R_WCTLA] & 0xFF : reg[R_WCTLA + 2] & 0xFF;
-            bool windowed = window_line(reg, wctl, row, width, hide);
+            bool windowed = window_line(&wc, wctl, hide);
             for (int x = 0; x < width; x++) {
                 u32 rgb;
                 if (state[x] == DONE || (windowed && hide[x]))
@@ -867,7 +906,7 @@ void vdp2_render_line(saturn_t *sat, int line)
             /* only the whole screen mode of colour calculation is handled */
             bool lcc = cc_on && ((reg[R_CCCTL] >> n) & 1) && !((reg[R_SFCCMD] >> (n * 2)) & 3);
             unsigned lratio = (reg[R_CCRNA + (n >> 1)] >> ((n & 1) * 8)) & 31;
-            bool windowed = window_line(reg, (reg[R_WCTLA + (n >> 1)] >> ((n & 1) * 8)) & 0xFF, row, width, hide);
+            bool windowed = window_line(&wc, (reg[R_WCTLA + (n >> 1)] >> ((n & 1) * 8)) & 0xFF, hide);
 
             if (n < 2) {
                 /* line scroll: a table with, for each line (or group of
