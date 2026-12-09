@@ -39,9 +39,12 @@ if [ "${1:-}" = "--one" ]; then
     segs=$((minutes * 2))
     for s in $(seq 1 "$segs"); do
         # 30 seconds: Start and A in turns, then a picture
+        # (a button pressed while the BIOS shows its logo opens the
+        # console's menu: the first 10 seconds go by untouched)
         cmds=()
-        [ "$s" = 1 ] && cmds+=("speed max")
-        for _ in 1 2 3; do cmds+=("press start" "step 294" "press a" "step 294"); done
+        rounds="1 2 3"
+        [ "$s" = 1 ] && cmds+=("speed max" "step 600") && rounds="1 2"
+        for _ in $rounds; do cmds+=("press start" "step 294" "press a" "step 294"); done
         cmds+=("shot $(printf 't%04d.png' $((s * 30)))")
         json=$(timeout 60 "$SATON" --send "$dir" "${cmds[@]}" 2>&1)
         rc=$?
