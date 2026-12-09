@@ -862,6 +862,11 @@ void sh2_reset(sh2_t *s)
     s->sr = 0xF0;
     s->sleeping = false;
     s->nmi_pending = false;
+    /* a wait loop found before the reset is not being waited in any more:
+     * left as it was, the CPU would keep skipping turns of a loop it has
+     * left, and not run at all until what that loop read changed */
+    memset(&s->idle, 0, sizeof s->idle);
+    s->idle.countdown = -1;
     s->irl_level = s->irl_vector = 0;
     s->dvsr = s->dvdnt = s->dvcr = s->vcrdiv = s->dvdnth = s->dvdntl = 0;
     s->frc = 0; s->ficr = 0; s->frt_acc = 0;
