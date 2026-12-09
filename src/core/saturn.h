@@ -57,6 +57,7 @@ typedef struct scu {
     u32 ims, ist;
     int irq_bit;           /* source currently on the master's IRL lines, -1 = none */
     u8  slave_pending;     /* bit 0 HBLANK, bit 1 VBLANK */
+    s32 dma_end[3];        /* master cycles until each level's end interrupt, 0 = none */
 } scu_t;
 
 #define VDP2_MAX_W 704
@@ -268,6 +269,8 @@ void scu_irq_ack(saturn_t *sat, sh2_t *cpu);
 void scu_dma_trigger(saturn_t *sat, int factor);
 void scu_slave_irq(saturn_t *sat, unsigned bit);
 void scu_dsp_run(saturn_t *sat, int instructions);
+void scu_tick(saturn_t *sat, int cycles);
+int  scu_next_event(const saturn_t *sat);
 
 /* scsp.c */
 void scsp_init(saturn_t *sat);   /* once, when the machine is made */

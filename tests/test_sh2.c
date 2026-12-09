@@ -870,6 +870,10 @@ static void test_scu_and_timing(void)
     CHECK_EQ(saturn_read(sat, 0x06003000, 4), 0xA0A1A2A3);
     CHECK_EQ(saturn_read(sat, 0x0600300C, 4), 0xACADAEAF);
     CHECK_EQ(saturn_read(sat, 0x06003010, 4), 0);
+    /* the data is there at once, the end interrupt comes a little later */
+    CHECK_EQ(sat->scu.ist & (1u << SCU_INT_DMA0_END), 0);
+    CHECK_EQ(sat->scu.dma_end[0] > 0, 1);
+    spin(sat, 64);
     CHECK_EQ(sat->scu.ist & (1u << SCU_INT_DMA0_END), 1u << SCU_INT_DMA0_END);
 
     /* direct DMA into VDP2 VRAM (B-bus, 16-bit steps) */
@@ -902,6 +906,7 @@ static void test_scu_and_timing(void)
     CHECK_EQ(be_read(&sat->vdp2_vram[0x204], 4), 0);
     CHECK_EQ(be_read(&sat->vdp2_vram[0x300], 4), 0xA8A90000);
     CHECK_EQ(be_read(&sat->vdp2_vram[0x400], 4), 0);
+    spin(sat, 64);
     CHECK_EQ(sat->scu.ist & (1u << SCU_INT_DMA1_END), 1u << SCU_INT_DMA1_END);
     CHECK_EQ(saturn_read(sat, 0x05FE0024, 4), 0x06002018);
 
