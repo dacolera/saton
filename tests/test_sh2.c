@@ -1958,6 +1958,21 @@ static void test_vdp1_budget(void)
     vdp1_line0_hblank(sat);                                   /* asked once, made once */
     CHECK_EQ(sat->vdp1.draw, before ^ 1);
 
+    /* a list asked for while that change is still waiting goes into the
+     * frame the change hands over, so the change is made first */
+    saturn_write(sat, 0x05D00004, 0, 2);                      /* PTMR: idle */
+    before = sat->vdp1.draw;
+    saturn_write(sat, 0x05D00002, 3, 2);                      /* FBCR: change now */
+    CHECK_EQ(sat->vdp1.draw, before);
+    saturn_write(sat, 0x05D00004, 1, 2);                      /* PTMR: draw now */
+    CHECK_EQ(sat->vdp1.draw, before ^ 1);
+    CHECK_EQ(sat->vdp1.manual_change, 0);
+    CHECK_EQ(sat->vdp1.busy, 1);
+    draw_done(sat);
+    vdp1_line0_hblank(sat);                                   /* nothing left */
+    CHECK_EQ(sat->vdp1.draw, before ^ 1);
+    CHECK_EQ(sat->vdp1.edsr & 2, 2);
+
     saturn_destroy(sat);
 }
 

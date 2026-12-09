@@ -582,8 +582,14 @@ static void reg_write(saturn_t *sat, unsigned idx, u16 value)
          * if it is still set. */
         break;
     case R_PTMR:
-        if ((value & 3) == 1) /* draw right now */
+        if ((value & 3) == 1) { /* draw right now */
+            /* into the frame the change waiting for this line's blanking
+             * hands over: Alone in the Dark 2 asks for the change and
+             * then for a list, and waits for its end */
+            if (v->manual_change && sat->vdp2.line == 0 && !sat->vdp2.vblank && !sat->vdp2.hblank)
+                vdp1_line0_hblank(sat);
             draw_list(sat);
+        }
         break;
     }
 }
