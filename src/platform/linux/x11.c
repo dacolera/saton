@@ -1,10 +1,11 @@
-/* Window and keyboard for Linux, speaking the X11 wire protocol straight to
+/* Window, keyboard and controllers for Linux, speaking the X11 wire protocol straight to
  * the server socket (no Xlib, no extensions). Frames go out with plain
  * PutImage requests, scaled in software to the window size. */
 #define _POSIX_C_SOURCE 200809L
 
 #include "hal.h"
 #include "types.h"
+#include "gamepad.h"
 #include "vulkan.h"
 
 #include <errno.h>
@@ -60,6 +61,7 @@ struct hal_video {
     struct timespec next_frame;
     bool awake;                /* waiting for frames without sleeping, see hal_video_wait_frame */
     vkp_t *vk;                 /* frames go through Vulkan when it works */
+    gamepads_t *pads;          /* controllers, read straight from the kernel */
     int  light;                /* light frames in a row while awake */
 
     /* Scaling a frame and sending it to the server takes several
@@ -526,6 +528,7 @@ hal_video_t *hal_video_open(const char *title, int width, int height, bool fulls
         fprintf(stderr, "video: X11\n");
     }
 
+    w->pads = gamepads_open();
     clock_gettime(CLOCK_MONOTONIC, &w->next_frame);
 
     /* without the thread frames are simply sent from the caller */
@@ -558,6 +561,7 @@ void hal_video_close(hal_video_t *w)
         pthread_cond_destroy(&w->cond);
     }
     vkp_close(w->vk);
+    gamepads_close(w->pads);
     if (w->fd >= 0)
         close(w->fd);
     free(w->frame);
@@ -583,7 +587,7 @@ bool hal_input_poll(hal_video_t *w, u16 *pad)
         memmove(w->in, w->in + used, (size_t)(w->in_len - used));
         w->in_len -= used;
     }
-    *pad = w->pad;
+    *pad = w->pad & gamepads_poll(w->pads);
     return !w->quit;
 }
 

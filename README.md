@@ -31,7 +31,7 @@ nenhum é jogável ainda: falta boa parte do vídeo.
 | Disassembler SH-2 | Completo, usado pelo `--trace` e pelo `--dasm` |
 | 68000 (CPU de som) | Conjunto de instruções completo, exceções, interrupções autovetoradas, STOP |
 | SCSP | Registradores, três timers, os dois controladores de interrupção (68000 e CPU principal) e os 32 slots PCM (afinação, laços, envelope, nível, pan) e o DSP de efeitos, mixados e gravados com `--wav`. A vinheta de abertura da BIOS já sai na gravação |
-| Janela e teclado | Linux, protocolo X11 falado direto pelo socket (sem Xlib), um controle digital no teclado. A imagem é ampliada na GPU pelo Vulkan (libvulkan e libxcb carregadas ao abrir a janela); sem Vulkan, a ampliação fica com o servidor X (extensão RENDER), ou com o software quando ela não existe |
+| Janela, teclado e controles | Linux, protocolo X11 falado direto pelo socket (sem Xlib), um controle digital no teclado e nos controles USB ou Bluetooth, lidos direto do kernel (evdev), inclusive ligados com o jogo aberto. A imagem é ampliada na GPU pelo Vulkan (libvulkan e libxcb carregadas ao abrir a janela); sem Vulkan, a ampliação fica com o servidor X (extensão RENDER), ou com o software quando ela não existe |
 | Saída de som | Linux, protocolo nativo do PulseAudio falado direto pelo socket (sem libpulse), junto com a janela |
 | Áudio de CD | As faixas de áudio tocam em velocidade simples pela entrada externa do SCSP, com repetição |
 | Cartucho | Ainda não |
@@ -109,6 +109,17 @@ com a mesma fatia a execução é sempre a mesma.
 Teclas: setas no direcional, Enter no Start, Z X C em A B C, A S D em X Y Z,
 Q W em L R, Esc para sair.
 
+Controles: todo controle ligado comanda o controle 1, junto com o teclado. A
+disposição segue a do Saturn, com A B C embaixo e X Y Z em cima:
+
+| Controle | Saturn |
+|---|---|
+| Botões da esquerda, de baixo e da direita | A, B, C |
+| Ombro esquerdo, botão de cima, ombro direito | X, Y, Z |
+| Gatilhos esquerdo e direito | L, R |
+| Start (Options) | Start |
+| Direcional ou analógico esquerdo | Direcional |
+
 `--fullscreen` faz o mesmo ocupando a tela inteira; a imagem mantém a proporção
 4:3. `--autoplay` aperta botões sozinho (A e C alternados, Start de tempos em
 tempos e quando a imagem para), junto com o teclado, e `--stall-exit N` encerra
@@ -147,6 +158,7 @@ src/core/flac.c         decodificador FLAC
 src/hal/hal.h           interface entre o núcleo, o front end e a plataforma
 src/platform/linux/sys.c    arquivos, relógio e log
 src/platform/linux/x11.c    janela e teclado pelo protocolo X11
+src/platform/linux/gamepad.c controles pelos dispositivos de evento do kernel
 src/platform/linux/vulkan.c imagem na tela pelo Vulkan, na janela aberta pelo x11.c
 src/platform/linux/pulse.c  saída de som pelo protocolo do PulseAudio
 src/front/sound.c       conversão de taxa e controle do buffer de som, iguais em toda plataforma
