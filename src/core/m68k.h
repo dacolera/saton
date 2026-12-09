@@ -21,6 +21,7 @@ typedef struct m68k {
     u32  op_pc;            /* address of the instruction being executed */
     int  cycles;           /* spent by the current step */
     u64  total_cycles, instructions;
+    u64  illegal;          /* illegal instructions met so far */
     m68k_bus_t bus;
 } m68k_t;
 

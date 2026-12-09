@@ -3,6 +3,7 @@
 #include "disc.h"
 #include "hal.h"
 #include "sound.h"
+#include "control.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -18,6 +19,8 @@ static void usage(void)
         "  saton --bin FILE[@HEXADDR] [...]   run a raw SH-2 binary (default 06004000)\n"
         "  saton --dasm FILE [HEXBASE]        disassemble a raw SH-2 binary\n"
         "  saton --disc-info FILE [--verify]  show a disc image (CHD, CUE/BIN, ISO)\n"
+        "  saton --send DIR COMMAND...        send commands to an emulator in control mode\n"
+        "                                     and print its answer (exit 2 on an anomaly)\n"
         "\n"
         "options:\n"
         "  --disc FILE  disc image to put in the drive (CHD, CUE/BIN or ISO)\n"
@@ -45,7 +48,10 @@ static void usage(void)
         "  --no-threads draw the picture on the same thread as everything else\n"
         "  --no-jit     interpret the main CPUs instead of translating their code\n"
         "  --cpu-slice N  cycles the main CPU runs before the second one catches up\n"
-        "               (default 64; 0 = after every instruction, exact and slower)\n",
+        "               (default 64; 0 = after every instruction, exact and slower)\n"
+        "  --control DIR  control mode: wait for commands at DIR/saton.sock (see --send);\n"
+        "               step N, hold BUTTONS, press BUTTONS [N], shot [FILE], peek ADDR LEN,\n"
+        "               poke ADDR VALUE [SIZE], speed real|max, status, quit\n",
         stderr);
 }
 
@@ -149,6 +155,28 @@ static int do_disc_info(const char *path, bool verify)
     return rc;
 }
 
+/* Control mode, the other side: the commands go as one request. */
+static int do_send(const char *dir, int n, char **cmds)
+{
+    char path[1024], req[16384];
+    size_t len = 0;
+    snprintf(path, sizeof path, "%s/saton.sock", dir);
+    for (int i = 0; i < n && len < sizeof req - 2; i++)
+        len += (size_t)snprintf(req + len, sizeof req - len, "%s\n", cmds[i]);
+    if (len >= sizeof req)
+        len = sizeof req - 1;
+    char *reply = NULL;
+    size_t rlen = 0;
+    if (!hal_ctl_request(path, req, len, &reply, &rlen)) {
+        fprintf(stderr, "nobody is listening at %s\n", path);
+        return 3;
+    }
+    fwrite(reply, 1, rlen, stdout);
+    int code = strstr(reply, "\"anomaly\": null") ? 0 : 2;
+    free(reply);
+    return code;
+}
+
 int main(int argc, char **argv)
 {
     if (!hal_platform_init()) { /* before anything else: see hal.h */
@@ -169,8 +197,13 @@ int main(int argc, char **argv)
     struct { u64 frame; u16 pad; } script[64];
     int nscript = 0, script_pos = 0;
 
+    const char *control_dir = NULL;
+
     for (int i = 1; i < argc; i++) {
-        if (!strcmp(argv[i], "--dasm") && i + 1 < argc)
+        if (!strcmp(argv[i], "--send") && i + 1 < argc)
+            return do_send(argv[i + 1], argc - i - 2, argv + i + 2);
+        else if (!strcmp(argv[i], "--control") && i + 1 < argc) control_dir = argv[++i];
+        else if (!strcmp(argv[i], "--dasm") && i + 1 < argc)
             return do_dasm(argv[i + 1], i + 2 < argc ? (u32)strtoul(argv[i + 2], NULL, 16) : 0);
         else if (!strcmp(argv[i], "--disc-info") && i + 1 < argc)
             return do_disc_info(argv[i + 1], i + 2 < argc && !strcmp(argv[i + 2], "--verify"));
@@ -208,7 +241,7 @@ int main(int argc, char **argv)
     saturn_t *sat = saturn_create();
     if (!sat) { fputs("out of memory\n", stderr); return 1; }
     sat->verbose = verbose;
-    sat->vdp2.render = ppm != NULL || use_window || autoplay || stall_exit;
+    sat->vdp2.render = ppm != NULL || use_window || autoplay || stall_exit || control_dir;
     sat->smpc.region = (u8)(region & 0xF);
     if (jit && !trace)
         saturn_jit_start(sat); /* where it cannot be had, everything is interpreted */
@@ -286,6 +319,18 @@ int main(int argc, char **argv)
         if (!frames && steps == 1000000)
             steps = UINT64_MAX; /* run until the window is closed */
     }
+    control_t *ctl = NULL;
+    if (control_dir) {
+        char err[256] = "";
+        ctl = control_open(control_dir, win != NULL, err, sizeof err);
+        if (!ctl) {
+            fprintf(stderr, "control mode: %s\n", err);
+            return 1;
+        }
+        if (!frames)
+            steps = UINT64_MAX;
+        fprintf(stderr, "control mode: waiting for commands at %s/saton.sock\n", control_dir);
+    }
     u64 shown = 0, stall_since = 0;
     u32 stall_hash = 0;
     u16 script_pad = 0xFFFF;
@@ -361,7 +406,8 @@ int main(int argc, char **argv)
             }
             memcpy(backup_seen, sat->backup, sizeof backup_seen);
         }
-        sound_out_push(&sound, sat->scsp.audio, sat->scsp.audio_len);
+        if (!ctl || control_realtime(ctl))
+            sound_out_push(&sound, sat->scsp.audio, sat->scsp.audio_len);
         sat->scsp.audio_len = 0;
         while (script_pos < nscript && script[script_pos].frame <= shown)
             sat->smpc.pad1 = script_pad = script[script_pos++].pad;
@@ -395,7 +441,23 @@ int main(int argc, char **argv)
                 break;
             }
         }
-        if (win) {
+        if (ctl) {
+            /* the request moves on; between requests the console waits,
+             * with the window still answering */
+            control_frame(ctl, sat);
+            while (control_paused(ctl) && !control_quit(ctl) && !hal_quit_requested()) {
+                if (win) {
+                    hal_video_present(win, sat->vdp2.out, VDP2_MAX_W, sat->vdp2.out_w, sat->vdp2.out_h);
+                    if (!hal_input_poll(win, &keys))
+                        goto window_closed;
+                }
+                control_poll(ctl, sat, 15);
+            }
+            if (control_quit(ctl))
+                break;
+            sat->smpc.pad1 &= control_pad(ctl);
+        }
+        if (win && (!ctl || control_realtime(ctl))) {
             /* 263 lines at 15734.26 Hz: 59.83 frames per second */
             s64 late = hal_video_wait_frame(win, 16715200L);
             if (late > 1000000) /* more than a millisecond */
@@ -406,6 +468,11 @@ int main(int argc, char **argv)
             }
         }
     }
+    if (0) {
+window_closed:
+        fprintf(stderr, "window closed, quitting at frame %llu\n", (unsigned long long)shown);
+    }
+    control_close(ctl);
     hal_video_close(win);
     if (*backup_path && memcmp(sat->backup, backup_saved, sizeof backup_saved) &&
         !hal_file_save(backup_path, sat->backup, sizeof sat->backup))

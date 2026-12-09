@@ -128,4 +128,24 @@ int hal_audio_queued(hal_audio_t *a);
 unsigned hal_audio_underruns(const hal_audio_t *a); /* times the device ran out of data */
 void hal_audio_close(hal_audio_t *a);
 
+/* A control channel: another program on the same machine drives the
+ * emulator through it (tests, automated runs). A request is a piece of
+ * text; the emulator answers it with another one, and then the next
+ * request may come. */
+typedef struct hal_ctl hal_ctl_t;
+
+/* Starts listening at path (a name in the file system); NULL and the
+ * reason in err when that cannot be done. */
+hal_ctl_t *hal_ctl_open(const char *path, char *err, size_t errcap);
+/* Waits up to timeout_ms for a request. Returns its length, with the text
+ * in buf ended by a 0, or -1 when none came. A request must be answered
+ * with hal_ctl_reply before the next one is taken. */
+int hal_ctl_wait(hal_ctl_t *c, char *buf, size_t cap, int timeout_ms);
+void hal_ctl_reply(hal_ctl_t *c, const char *text, size_t len);
+void hal_ctl_close(hal_ctl_t *c);
+/* The other side: sends a request to the emulator listening at path and
+ * waits for the answer, which it returns in *reply (ended by a 0, to be
+ * freed with free). False when nobody listens there. */
+bool hal_ctl_request(const char *path, const char *text, size_t len, char **reply, size_t *reply_len);
+
 #endif

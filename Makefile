@@ -15,10 +15,10 @@ CORE_OBJ := $(CORE:%.c=build/%.o)
 SYS_OBJ      := build/src/platform/$(PLATFORM)/sys.o
 PLATFORM_OBJ := $(SYS_OBJ) build/src/platform/$(PLATFORM)/x11.o \
                 build/src/platform/$(PLATFORM)/vulkan.o build/src/platform/$(PLATFORM)/pulse.o \
-                build/src/platform/$(PLATFORM)/gamepad.o
+                build/src/platform/$(PLATFORM)/gamepad.o build/src/platform/$(PLATFORM)/ctl.o
 
 # What every front end shares; no operating system calls either.
-FRONT_OBJ := build/src/front/sound.o
+FRONT_OBJ := build/src/front/sound.o build/src/front/png.o build/src/front/control.o
 
 HEADERS := $(wildcard src/core/*.h src/hal/*.h src/front/*.h src/platform/$(PLATFORM)/*.h)
 
@@ -38,7 +38,7 @@ build/test_sh2: $(CORE_OBJ) $(SYS_OBJ) build/tests/test_sh2.o
 build/test_m68k: $(CORE_OBJ) $(SYS_OBJ) build/tests/test_m68k.o
 	$(CC) $(CFLAGS) $^ -o $@
 
-build/test_sound: $(FRONT_OBJ) build/tests/test_sound.o
+build/test_sound: build/src/front/sound.o build/tests/test_sound.o
 	$(CC) $(CFLAGS) $^ -o $@
 
 build/test_gamepad: build/src/platform/$(PLATFORM)/gamepad.o build/tests/test_gamepad.o

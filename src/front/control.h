@@ -1,0 +1,39 @@
+#ifndef SATON_CONTROL_H
+#define SATON_CONTROL_H
+
+#include "saturn.h"
+
+/* Control mode: another program drives the emulator through a channel in
+ * a directory (DIR/saton.sock), one request at a time, and the emulator
+ * waits between requests. A request is a list of commands, one per line:
+ *
+ *   step N            run N frames with the buttons held
+ *   hold BUTTONS      buttons held from now on (a+start, none)
+ *   press BUTTONS [N] hold them for N frames (6), then let go
+ *   shot [FILE]       the last frame as PNG (DIR/screen.png)
+ *   peek ADDR LEN     bytes of memory, in hex
+ *   poke ADDR VALUE [SIZE]
+ *   speed real|max    pace of the frames run: the console's, or flat out
+ *   status            nothing; the answer always has the state
+ *   quit              leave the emulator
+ *
+ * The answer is a JSON object with the state of the machine, what the
+ * commands printed, and the anomaly that stopped the request, if any.
+ * A watchdog looks at every frame: an illegal instruction, the main CPU
+ * running outside memory or taking no interrupt for 10 seconds stop the
+ * request at once and leave DIR/anomaly.png. */
+typedef struct control control_t;
+
+control_t *control_open(const char *dir, bool realtime, char *err, size_t errcap);
+void control_close(control_t *c);
+/* After every frame: the watchdog, and the request moves on. */
+void control_frame(control_t *c, saturn_t *sat);
+/* True when no request is running: the emulator should wait. */
+bool control_paused(const control_t *c);
+/* While paused: waits up to timeout_ms for a request and starts it. */
+void control_poll(control_t *c, saturn_t *sat, int timeout_ms);
+u16  control_pad(const control_t *c); /* buttons held, active low */
+bool control_realtime(const control_t *c);
+bool control_quit(const control_t *c);
+
+#endif

@@ -429,6 +429,7 @@ static int take_interrupt(sh2_t *s)
     }
 
     exception(s, vector, s->pc);
+    s->interrupts++;
     s->sr = (s->sr & ~0xF0u) | (level << 4);
     s->sleeping = false;
     if (external && s->bus.irq_ack)
@@ -481,6 +482,8 @@ static int delay_branch(sh2_t *s, u32 target)
         cyc = exec(s, op);
     }
     if (cyc == 0) { /* slot illegal instruction */
+        s->illegal++;
+        s->illegal_pc = s->pc - 2;
         exception(s, 6, target);
         return 8;
     }
@@ -1055,6 +1058,8 @@ static inline int step(sh2_t *s)
             s->pc += 2;
             cyc = exec(s, op);
             if (cyc == 0) { /* general illegal instruction */
+                s->illegal++;
+                s->illegal_pc = s->pc - 2;
                 exception(s, 4, s->pc - 2);
                 cyc = 8;
             }
