@@ -28,7 +28,7 @@
 #include <string.h>
 
 enum {
-    R_TVMD = 0x00 / 2, R_RAMCTL = 0x0E / 2, R_BGON = 0x20 / 2, R_CHCTLA = 0x28 / 2,
+    R_TVMD = 0x00 / 2, R_RAMCTL = 0x0E / 2, R_CYCA0L = 0x10 / 2, R_BGON = 0x20 / 2, R_CHCTLA = 0x28 / 2,
     R_CHCTLB = 0x2A / 2, R_BMPNA = 0x2C / 2, R_PNCN0 = 0x30 / 2, R_PLSZ = 0x3A / 2,
     R_MPOFN = 0x3C / 2, R_MPABN0 = 0x40 / 2, R_SCXIN0 = 0x70 / 2, R_SCXIN1 = 0x80 / 2,
     R_SCXN2 = 0x90 / 2, R_SCRCTL = 0x9A / 2, R_VCSTAU = 0x9C / 2, R_LSTA0U = 0xA0 / 2,
@@ -71,6 +71,7 @@ typedef struct {
     u32  bm_sp;                    /* bitmap special bits, as DOT_SPR / DOT_SCC */
     int  bm_ws, bm_hs;             /* bitmap size as shifts */
     int  ofs[3];                   /* colour offset per channel */
+    u8   pn_deny, cp_deny;         /* VRAM banks with no pattern name / character read */
 } layer_t;
 
 #define VRAM_MASK 0x7FFFFu
@@ -143,6 +144,7 @@ typedef struct {
     u32 flip;          /* 7 when the row is read backwards */
     u32 pal;
     u32 sp;            /* special bits, as DOT_SPR / DOT_SCC */
+    bool blank;        /* no character read in its bank: every dot is 0 */
 } cell_t;
 
 /* The character a pattern name points at, and where dot px, py of the
@@ -208,7 +210,25 @@ static void cell_lookup(saturn_t *sat, const layer_t *L, u32 x, u32 y, cell_t *c
     u32 cx = (px & 511) >> cs, cy = (py & 511) >> cs;
     u32 pn = L->pn_words == 2 ? be_read(&vram[(addr + (cy * cells + cx) * 4) & VRAM_MASK], 4)
                               : be_read(&vram[(addr + (cy * cells + cx) * 2) & VRAM_MASK], 2);
+    if ((L->pn_deny >> ((addr & VRAM_MASK) >> 17)) & 1)
+        pn = 0;
     decode_pn(L, pn, L->pn_words, px, py, cell);
+    cell->blank = (L->cp_deny >> ((cell->base & VRAM_MASK) >> 17)) & 1;
+}
+
+/* Dot 0 of a character, for one read from a bank it may not read. */
+static bool blank_dot(saturn_t *sat, const layer_t *L, u32 pal, u32 *rgb, u32 *info)
+{
+    if (!L->opaque)
+        return false;
+    switch (L->depth) {
+    case 0:  *info = (pal << 4) + L->cram_off; break;
+    case 1:  *info = ((pal & 0x70) << 4) + L->cram_off; break;
+    case 2:  *info = L->cram_off; break;
+    default: *info = DOT_RGB; *rgb = 0; return true;
+    }
+    *rgb = cram_color(sat, *info);
+    return true;
 }
 
 static inline bool cell_pixel(saturn_t *sat, const layer_t *L, u32 x, u32 y, cell_t *cell, u32 *rgb,
@@ -222,7 +242,8 @@ static inline bool cell_pixel(saturn_t *sat, const layer_t *L, u32 x, u32 y, cel
         cell_lookup(sat, L, x, y, cell);
         cell->key = key;
     }
-    if (!fetch_dot(sat, L, cell->base, cell->row + ((x & 7) ^ cell->flip), cell->pal, rgb, info))
+    if (cell->blank ? !blank_dot(sat, L, cell->pal, rgb, info)
+                    : !fetch_dot(sat, L, cell->base, cell->row + ((x & 7) ^ cell->flip), cell->pal, rgb, info))
         return false;
     *info |= cell->sp;
     return true;
@@ -266,6 +287,34 @@ static inline u32 apply_offset(u32 rgb, const int ofs[3])
     return ((u32)r << 16) | ((u32)g << 8) | (u32)b;
 }
 
+/* VRAM banks in which the cycle pattern gives normal screen n no pattern
+ * name read (pn) or no character pattern read (cp); what the screen reads
+ * there is zero. An undivided VRAM A or B follows the pattern of its first
+ * half, high resolution has only the first four slots, and banks holding
+ * rotation data are not read by the normal screens. */
+static void cycle_deny(const u16 *reg, int n, u8 *pn, u8 *cp)
+{
+    const u16 ramctl = reg[R_RAMCTL], bgon = reg[R_BGON];
+    const int slots = (reg[R_TVMD] & 2) ? 4 : 8;
+
+    *pn = *cp = 0;
+    for (int b = 0; b < 4; b++) {
+        int src = b;
+        if (b == 1 && !(ramctl & 0x100)) src = 0;
+        if (b == 3 && !(ramctl & 0x200)) src = 2;
+        bool has_pn = false, has_cp = false;
+        for (int t = 0; t < slots; t++) {
+            unsigned code = (reg[R_CYCA0L + src * 2 + (t >> 2)] >> (12 - 4 * (t & 3))) & 0xF;
+            has_pn |= code == (unsigned)n;
+            has_cp |= code == (unsigned)n + 4;
+        }
+        bool rot = ((bgon & 0x10) && ((ramctl >> (2 * src)) & 3))
+                || ((bgon & 0x30) == 0x30 && b >= 2);
+        if (!has_pn || rot) *pn |= (u8)(1u << b);
+        if (!has_cp || rot) *cp |= (u8)(1u << b);
+    }
+}
+
 static void setup_layer(saturn_t *sat, int n, layer_t *L)
 {
     const u16 *reg = sat->vdp2.reg;
@@ -275,6 +324,7 @@ static void setup_layer(saturn_t *sat, int n, layer_t *L)
     L->on = (bgon >> n) & 1;
     L->opaque = (bgon >> (8 + n)) & 1;
     L->bitmap = false;
+    L->pn_deny = L->cp_deny = 0;
     L->prio = n < 2 ? (reg[R_PRINA] >> (8 * n)) & 7 : (reg[R_PRINB] >> (8 * (n - 2))) & 7;
     if (!L->on || !L->prio) {
         L->on = false;
@@ -346,6 +396,8 @@ static void setup_layer(saturn_t *sat, int n, layer_t *L)
         L->zmx = L->zmy = 0x10000;
     }
     color_offset(reg, (unsigned)n, L->ofs);
+    if (!L->bitmap) /* bitmaps stay drawn: films swap the pattern mid frame */
+        cycle_deny(reg, n, &L->pn_deny, &L->cp_deny);
 }
 
 /* ---- rotation scroll screen RBG0 ----------------------------------------
@@ -1218,7 +1270,7 @@ void vdp2_render_line(saturn_t *sat, int line)
                     vcs = &sat->vdp2_vram[addr & VRAM_MASK & ~3u];
                 }
             }
-            cell_t cell = { ~0u, 0, 0, 0, 0, 0 };
+            cell_t cell = { ~0u, 0, 0, 0, 0, 0, false };
             bool got = false, blur_me = blur_who == n;
             u32 brgb = 0, binfo = 0, b1 = 0, b2 = 0, bl = 0;
             for (int x = 0; x < width; x++, xf += zmx) {
