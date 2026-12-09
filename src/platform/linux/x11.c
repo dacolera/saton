@@ -5,6 +5,7 @@
 
 #include "hal.h"
 #include "types.h"
+#include "vulkan.h"
 
 #include <errno.h>
 #include <poll.h>
@@ -58,6 +59,7 @@ struct hal_video {
     int  in_len;
     struct timespec next_frame;
     bool awake;                /* waiting for frames without sleeping, see hal_video_wait_frame */
+    vkp_t *vk;                 /* frames go through Vulkan when it works */
     int  light;                /* light frames in a row while awake */
 
     /* Scaling a frame and sending it to the server takes several
@@ -510,6 +512,20 @@ hal_video_t *hal_video_open(const char *title, int width, int height, bool fulls
         hal_video_close(w);
         return NULL;
     }
+    /* the GPU scales the picture and waits for the screen; SATON_VIDEO=x11
+     * keeps the plain X11 path */
+    const char *video = getenv("SATON_VIDEO");
+    if (!video || strcmp(video, "x11")) {
+        char name[300] = "", why[200] = "";
+        w->vk = vkp_open(w->win, name, sizeof name, why, sizeof why);
+        if (w->vk)
+            fprintf(stderr, "video: Vulkan on %s\n", name);
+        else
+            fprintf(stderr, "video: X11 (Vulkan: %s)\n", why);
+    } else {
+        fprintf(stderr, "video: X11\n");
+    }
+
     clock_gettime(CLOCK_MONOTONIC, &w->next_frame);
 
     /* without the thread frames are simply sent from the caller */
@@ -541,6 +557,7 @@ void hal_video_close(hal_video_t *w)
         pthread_mutex_destroy(&w->lock);
         pthread_cond_destroy(&w->cond);
     }
+    vkp_close(w->vk);
     if (w->fd >= 0)
         close(w->fd);
     free(w->frame);
@@ -662,6 +679,13 @@ static void present_now(hal_video_t *w, const u32 *fb, int stride, int width, in
 
     if (w->quit || width <= 0 || height <= 0 || ww <= 0 || wh <= 0)
         return;
+    if (w->vk) {
+        if (vkp_present(w->vk, fb, stride, width, height, ww, wh))
+            return;
+        fprintf(stderr, "video: Vulkan stopped working, going on with X11\n");
+        vkp_close(w->vk);
+        w->vk = NULL;
+    }
     /* the picture keeps the 4:3 shape of a television, centred; the rest
      * of the window stays with its black background */
     if (ww * 3 > wh * 4) {

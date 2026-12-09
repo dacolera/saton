@@ -2,9 +2,11 @@
 
 Emulador experimental de Sega Saturn escrito do zero, em C11 puro.
 
-Regra do projeto: nenhuma dependência de terceiros. Só o compilador C, a libc e o
-`make`. Nada de SDL, nada de núcleos de CPU prontos, nada de assembler externo
-(os programas de teste são montados à mão, em hexadecimal).
+Regra do projeto: nenhum código de emulação pronto. O núcleo é todo próprio e
+só precisa do compilador C, da libc e do `make`; nada de núcleos de CPU
+prontos, nada de assembler externo (os programas de teste são montados à mão,
+em hexadecimal). As partes de plataforma podem usar as bibliotecas do sistema
+quando elas ajudam no desempenho, como o Vulkan para mostrar a imagem.
 
 ## Estado atual
 
@@ -29,7 +31,7 @@ nenhum é jogável ainda: falta boa parte do vídeo.
 | Disassembler SH-2 | Completo, usado pelo `--trace` e pelo `--dasm` |
 | 68000 (CPU de som) | Conjunto de instruções completo, exceções, interrupções autovetoradas, STOP |
 | SCSP | Registradores, três timers, os dois controladores de interrupção (68000 e CPU principal) e os 32 slots PCM (afinação, laços, envelope, nível, pan) e o DSP de efeitos, mixados e gravados com `--wav`. A vinheta de abertura da BIOS já sai na gravação |
-| Janela e teclado | Linux, protocolo X11 falado direto pelo socket (sem Xlib), um controle digital no teclado. A ampliação da imagem fica com o servidor (extensão RENDER), com ampliação por software quando ela não existe |
+| Janela e teclado | Linux, protocolo X11 falado direto pelo socket (sem Xlib), um controle digital no teclado. A imagem é ampliada na GPU pelo Vulkan (libvulkan e libxcb carregadas ao abrir a janela); sem Vulkan, a ampliação fica com o servidor X (extensão RENDER), ou com o software quando ela não existe |
 | Saída de som | Linux, protocolo nativo do PulseAudio falado direto pelo socket (sem libpulse), junto com a janela |
 | Áudio de CD | As faixas de áudio tocam em velocidade simples pela entrada externa do SCSP, com repetição |
 | Cartucho | Ainda não |
@@ -90,6 +92,9 @@ latência pedida: mais é mais seguro numa máquina ocupada. Quando um quadro
 usa mais de dois terços do seu tempo, a espera até o próximo é feita
 acordada, para o processador não baixar o clock e atrasar o quadro pesado
 seguinte; uma sequência de quadros leves volta a dormir.
+A imagem vai para a tela pelo Vulkan, ampliada na GPU e sincronizada com a
+tela; a primeira linha do log diz qual placa ficou com ela. Sem Vulkan na
+máquina, ou com `SATON_VIDEO=x11`, o caminho antigo pelo protocolo X11 assume.
 As linhas da imagem são desenhadas em uma thread própria, com resultado
 idêntico ao do desenho em linha; `--no-threads` desliga isso.
 
@@ -142,6 +147,7 @@ src/core/flac.c         decodificador FLAC
 src/hal/hal.h           interface entre o núcleo, o front end e a plataforma
 src/platform/linux/sys.c    arquivos, relógio e log
 src/platform/linux/x11.c    janela e teclado pelo protocolo X11
+src/platform/linux/vulkan.c imagem na tela pelo Vulkan, na janela aberta pelo x11.c
 src/platform/linux/pulse.c  saída de som pelo protocolo do PulseAudio
 src/front/sound.c       conversão de taxa e controle do buffer de som, iguais em toda plataforma
 src/main.c              linha de comando

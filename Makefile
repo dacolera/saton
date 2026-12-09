@@ -13,12 +13,13 @@ CORE_OBJ := $(CORE:%.c=build/%.o)
 
 # The platform: what the core needs (SYS) and what the front end needs.
 SYS_OBJ      := build/src/platform/$(PLATFORM)/sys.o
-PLATFORM_OBJ := $(SYS_OBJ) build/src/platform/$(PLATFORM)/x11.o build/src/platform/$(PLATFORM)/pulse.o
+PLATFORM_OBJ := $(SYS_OBJ) build/src/platform/$(PLATFORM)/x11.o \
+                build/src/platform/$(PLATFORM)/vulkan.o build/src/platform/$(PLATFORM)/pulse.o
 
 # What every front end shares; no operating system calls either.
 FRONT_OBJ := build/src/front/sound.o
 
-HEADERS := $(wildcard src/core/*.h src/hal/*.h src/front/*.h)
+HEADERS := $(wildcard src/core/*.h src/hal/*.h src/front/*.h src/platform/$(PLATFORM)/*.h)
 
 all: build/saton
 
@@ -26,8 +27,9 @@ build/%.o: %.c $(HEADERS)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) -c $< -o $@
 
+# libvulkan and libxcb are loaded with dlopen when the window opens
 build/saton: $(CORE_OBJ) $(FRONT_OBJ) $(PLATFORM_OBJ) build/src/main.o
-	$(CC) $(CFLAGS) $^ -o $@
+	$(CC) $(CFLAGS) $^ -o $@ -ldl
 
 build/test_sh2: $(CORE_OBJ) $(SYS_OBJ) build/tests/test_sh2.o
 	$(CC) $(CFLAGS) $^ -o $@
