@@ -1,4 +1,5 @@
-/* VDP2 rendering: normal scroll screens NBG0-NBG3, one scanline at a time.
+/* VDP2 rendering: normal scroll screens NBG0-NBG3 and the rotation scroll
+ * screen RBG0, one scanline at a time.
  *
  * Done: cell and bitmap formats, 16 / 256 / 2048 colours and RGB, 1x1 and
  * 2x2 characters, one and two word pattern names, plane sizes, scroll,
@@ -8,7 +9,9 @@
  * density interlace are also done. Colour calculation between the top
  * screen and the one under it is done for whole screens and for sprites,
  * by ratio or by addition.
- * Not yet: rotation screens, sprite and line windows, sprite shadows,
+ * RBG0 has both rotation parameters, coefficient tables (scale or
+ * viewpoint, per line or per dot) and the screen over modes.
+ * Not yet: RBG1, line colour from coefficients, sprite and line windows, sprite shadows,
  * mosaic, special priority, and in colour calculation the per character
  * and per dot modes, the line colour screen, the extended (three screen)
  * mode, the gradation and the colour calculation window. */
@@ -23,7 +26,10 @@ enum {
     R_BKTAU = 0xAC / 2, R_WPSX0 = 0xC0 / 2, R_WCTLA = 0xD0 / 2, R_SPCTL = 0xE0 / 2, R_CRAOFA = 0xE4 / 2,
     R_CCCTL = 0xEC / 2, R_SFCCMD = 0xEE / 2, R_CCRSA = 0x100 / 2, R_CCRNA = 0x108 / 2, R_CCRLB = 0x10E / 2,
     R_CRAOFB = 0xE6 / 2, R_PRISA = 0xF0 / 2, R_PRINA = 0xF8 / 2,
-    R_PRINB = 0xFA / 2, R_CLOFEN = 0x110 / 2, R_CLOFSL = 0x112 / 2, R_COAR = 0x114 / 2
+    R_PRINB = 0xFA / 2, R_CLOFEN = 0x110 / 2, R_CLOFSL = 0x112 / 2, R_COAR = 0x114 / 2,
+    R_BMPNB = 0x2E / 2, R_PNCR = 0x38 / 2, R_MPOFR = 0x3E / 2, R_MPABRA = 0x50 / 2,
+    R_RPMD = 0xB0 / 2, R_KTCTL = 0xB4 / 2, R_KTAOF = 0xB6 / 2, R_OVPNRA = 0xB8 / 2,
+    R_RPTAU = 0xBC / 2, R_PRIR = 0xFC / 2, R_CCRR = 0x10C / 2
 };
 
 typedef struct {
@@ -35,7 +41,11 @@ typedef struct {
     u16  pncn;
     int  plane_xs, plane_ys;       /* plane size in pages, as shifts */
     u32  page_bytes;
-    u32  map[4];                   /* VRAM address of planes A-D */
+    u32  map[16];                  /* VRAM address of planes A-D, A-P for rotation */
+    int  map_ws, map_hs;           /* size of the whole map in dots, as shifts */
+    int  plane_cols;               /* planes in a row of the map, as a shift */
+    int  over;                     /* rotation: what lies outside the map */
+    u16  ovpnr;                    /* rotation: pattern name repeated outside */
     u32  cram_off;
     u32  scx, scy, zmx, zmy;       /* 16.16 fixed point */
     u32  bm_base, bm_pal;
@@ -108,28 +118,20 @@ typedef struct {
     u32 pal;
 } cell_t;
 
-static void cell_lookup(saturn_t *sat, const layer_t *L, u32 x, u32 y, cell_t *cell)
+/* The character a pattern name points at, and where dot px, py of the
+ * screen falls in it. words is 1 or 2, the size of pn. */
+static void decode_pn(const layer_t *L, u32 pn, int words, u32 px, u32 py, cell_t *cell)
 {
-    const u8 *vram = sat->vdp2_vram;
-    const unsigned pxs = 9 + (unsigned)L->plane_xs, pys = 9 + (unsigned)L->plane_ys;
     const unsigned cs = (unsigned)L->cell_shift;
-    unsigned plane = ((y >> pys) << 1) | (x >> pxs);
-    u32 px = x & ((1u << pxs) - 1), py = y & ((1u << pys) - 1);
-    u32 page = ((py >> 9) << L->plane_xs) + (px >> 9);
-    u32 addr = L->map[plane] + page * L->page_bytes;
-    const u32 cells = 512u >> cs;
-    u32 cx = (px & 511) >> cs, cy = (py & 511) >> cs;
     u32 ch, pal;
     bool xflip, yflip;
 
-    if (L->pn_words == 2) {
-        u32 pn = be_read(&vram[(addr + (cy * cells + cx) * 4) & VRAM_MASK], 4);
+    if (words == 2) {
         yflip = (pn >> 31) & 1;
         xflip = (pn >> 30) & 1;
         pal = (pn >> 16) & 0x7F;
         ch = pn & 0x7FFF;
     } else {
-        u32 pn = be_read(&vram[(addr + (cy * cells + cx) * 2) & VRAM_MASK], 2);
         u32 scn = L->pncn & 0x1F, splt = (L->pncn >> 5) & 7;
         bool wide = (L->pncn & 0x4000) != 0; /* 12-bit character number, no flip */
 
@@ -163,10 +165,26 @@ static void cell_lookup(saturn_t *sat, const layer_t *L, u32 x, u32 y, cell_t *c
     cell->pal = pal;
 }
 
+static void cell_lookup(saturn_t *sat, const layer_t *L, u32 x, u32 y, cell_t *cell)
+{
+    const u8 *vram = sat->vdp2_vram;
+    const unsigned pxs = 9 + (unsigned)L->plane_xs, pys = 9 + (unsigned)L->plane_ys;
+    const unsigned cs = (unsigned)L->cell_shift;
+    unsigned plane = ((y >> pys) << L->plane_cols) | (x >> pxs);
+    u32 px = x & ((1u << pxs) - 1), py = y & ((1u << pys) - 1);
+    u32 page = ((py >> 9) << L->plane_xs) + (px >> 9);
+    u32 addr = L->map[plane] + page * L->page_bytes;
+    const u32 cells = 512u >> cs;
+    u32 cx = (px & 511) >> cs, cy = (py & 511) >> cs;
+    u32 pn = L->pn_words == 2 ? be_read(&vram[(addr + (cy * cells + cx) * 4) & VRAM_MASK], 4)
+                              : be_read(&vram[(addr + (cy * cells + cx) * 2) & VRAM_MASK], 2);
+    decode_pn(L, pn, L->pn_words, px, py, cell);
+}
+
 static inline bool cell_pixel(saturn_t *sat, const layer_t *L, u32 x, u32 y, cell_t *cell, u32 *rgb)
 {
-    x &= (1024u << L->plane_xs) - 1;
-    y &= (1024u << L->plane_ys) - 1;
+    x &= (1u << L->map_ws) - 1;
+    y &= (1u << L->map_hs) - 1;
     u32 key = (y << 12) | (x >> 3);
 
     if (key != cell->key) {
@@ -255,6 +273,9 @@ static void setup_layer(saturn_t *sat, int n, layer_t *L)
     plsz = (reg[R_PLSZ] >> (2 * n)) & 3;
     L->plane_xs = plsz & 1;
     L->plane_ys = (plsz >> 1) & 1;
+    L->map_ws = 10 + L->plane_xs;
+    L->map_hs = 10 + L->plane_ys;
+    L->plane_cols = 1;
     L->page_bytes = (L->cell_shift == 3 ? 0x1000u : 0x400u) * (u32)L->pn_words * 2;
     L->cram_off = ((reg[R_CRAOFA] >> (4 * n)) & 7u) << 8;
 
@@ -285,6 +306,242 @@ static void setup_layer(saturn_t *sat, int n, layer_t *L)
         L->zmx = L->zmy = 0x10000;
     }
     color_offset(reg, (unsigned)n, L->ofs);
+}
+
+/* ---- rotation scroll screen RBG0 ----------------------------------------
+ *
+ * Each dot of the screen is mapped to a dot of the plane with rotation
+ * parameters read from a table in VRAM (A at the table address, B 0x80
+ * after it). With Hcnt, Vcnt the dot and line counters:
+ *   Xsp = A(Xst + dXst Vcnt - Px) + B(Yst + dYst Vcnt - Py) + C(Zst - Pz)
+ *   Ysp = D(...) + E(...) + F(Zst - Pz)
+ *   Xp  = A(Px - Cx) + B(Py - Cy) + C(Pz - Cz) + Cx + Mx, Yp likewise
+ *   X   = kx (Xsp + (A dX + B dY) Hcnt) + Xp
+ *   Y   = ky (Ysp + (D dX + E dY) Hcnt) + Yp
+ * A coefficient table can replace kx and ky, one of them, or Xp, for each
+ * line (KAst + dKAst Vcnt) or each dot (+ dKAx Hcnt); a coefficient with
+ * its top bit set makes the dot transparent. Values are kept as 16.16
+ * fixed point. */
+
+typedef struct {
+    layer_t L;
+    s64 xsp, ysp, xp, yp, dx, dy, kx, ky;
+    s64 ka, dkax;                  /* coefficient address of the line, 16.16 */
+    bool kte, kword, per_dot;      /* coefficients on, one word each, per dot */
+    int  kmode;
+    u32  kbase;
+    cell_t cell;
+} rparam_t;
+
+typedef struct {
+    rparam_t p[2];
+    int mode;                      /* RPMD */
+    bool windowed;                 /* parameter window for mode 3 */
+    int hshift;                    /* Hcnt counts pairs of dots in high resolution */
+} rot_t;
+
+/* A word of the table with its low six bits cleared (they are not
+ * used), sign extended from bit top. */
+static s64 tbl(saturn_t *sat, u32 addr, int top)
+{
+    u32 v = be_read(&sat->vdp2_vram[addr & VRAM_MASK & ~3u], 4) & ~0x3Fu;
+    s64 r = (s64)(v & ((2u << top) - 1));
+    return (r >> top) & 1 ? r - ((s64)2 << top) : r;
+}
+
+static s64 tbl16(saturn_t *sat, u32 addr) /* 14 bit signed integer */
+{
+    s64 v = (s64)(be_read(&sat->vdp2_vram[addr & VRAM_MASK & ~1u], 2) & 0x3FFF);
+    return ((v & 0x2000) ? v - 0x4000 : v) << 16;
+}
+
+#define FMUL(a, b) (((a) * (b)) >> 16)
+
+static void setup_rparam(saturn_t *sat, int n, int line, rparam_t *P, const layer_t *base)
+{
+    const u16 *reg = sat->vdp2.reg;
+    layer_t *L = &P->L;
+    *L = *base;
+
+    unsigned plsz = (reg[R_PLSZ] >> (8 + 4 * n)) & 3;
+    L->plane_xs = plsz & 1;
+    L->plane_ys = (plsz >> 1) & 1;
+    L->map_ws = 11 + L->plane_xs;
+    L->map_hs = 11 + L->plane_ys;
+    L->plane_cols = 2;
+    L->over = (reg[R_PLSZ] >> (10 + 4 * n)) & 3;
+    L->ovpnr = reg[R_OVPNRA + n];
+    u32 mapoff = (reg[R_MPOFR] >> (4 * n)) & 7u;
+    u32 mask = ~(u32)((L->plane_xs ? 1 : 0) | (L->plane_ys ? 2 : 0));
+    for (int i = 0; i < 16; i++) {
+        u32 num = (reg[R_MPABRA + n * 8 + (i >> 1)] >> ((i & 1) * 8)) & 0x3F;
+        L->map[i] = (((mapoff << 6) | num) & mask) * L->page_bytes;
+    }
+    if (L->bitmap)
+        L->bm_base = mapoff * 0x20000u;
+    P->cell.key = ~0u;
+
+    u32 t = ((((u32)reg[R_RPTAU] & 7) << 16) | (reg[R_RPTAU + 1] & 0xFFFE)) * 2;
+    t = (t & ~0xFFu) + (t & 0x7Cu);   /* bit 6 of the word address is ignored */
+    t += (u32)n * 0x80;
+    s64 V = line;
+    s64 xst = tbl(sat, t + 0x00, 28), yst = tbl(sat, t + 0x04, 28), zst = tbl(sat, t + 0x08, 28);
+    s64 dxst = tbl(sat, t + 0x0C, 18), dyst = tbl(sat, t + 0x10, 18);
+    s64 dx = tbl(sat, t + 0x14, 18), dy = tbl(sat, t + 0x18, 18);
+    s64 a = tbl(sat, t + 0x1C, 19), b = tbl(sat, t + 0x20, 19), c = tbl(sat, t + 0x24, 19);
+    s64 d = tbl(sat, t + 0x28, 19), e = tbl(sat, t + 0x2C, 19), f = tbl(sat, t + 0x30, 19);
+    s64 px = tbl16(sat, t + 0x34), py = tbl16(sat, t + 0x36), pz = tbl16(sat, t + 0x38);
+    s64 cx = tbl16(sat, t + 0x3C), cy = tbl16(sat, t + 0x3E), cz = tbl16(sat, t + 0x40);
+    s64 mx = tbl(sat, t + 0x44, 29), my = tbl(sat, t + 0x48, 29);
+    s64 xs = xst + dxst * V - px, ys = yst + dyst * V - py, zs = zst - pz;
+
+    P->xsp = FMUL(a, xs) + FMUL(b, ys) + FMUL(c, zs);
+    P->ysp = FMUL(d, xs) + FMUL(e, ys) + FMUL(f, zs);
+    P->xp = FMUL(a, px - cx) + FMUL(b, py - cy) + FMUL(c, pz - cz) + cx + mx;
+    P->yp = FMUL(d, px - cx) + FMUL(e, py - cy) + FMUL(f, pz - cz) + cy + my;
+    P->dx = FMUL(a, dx) + FMUL(b, dy);
+    P->dy = FMUL(d, dx) + FMUL(e, dy);
+    P->kx = (s64)(s32)(be_read(&sat->vdp2_vram[(t + 0x4C) & VRAM_MASK], 4) << 8) >> 8;
+    P->ky = (s64)(s32)(be_read(&sat->vdp2_vram[(t + 0x50) & VRAM_MASK], 4) << 8) >> 8;
+
+    unsigned kt = reg[R_KTCTL] >> (8 * n);
+    P->kte = kt & 1;
+    P->kword = (kt >> 1) & 1;
+    P->kmode = (kt >> 2) & 3;
+    unsigned aos = (reg[R_KTAOF] >> (8 * n)) & 7;
+    P->kbase = P->kword ? aos * 0x20000u : (aos & 3) * 0x40000u;
+    P->ka = (s64)(be_read(&sat->vdp2_vram[(t + 0x54) & VRAM_MASK & ~3u], 4) & ~0x3Fu)
+          + tbl(sat, t + 0x58, 25) * V;
+    P->dkax = tbl(sat, t + 0x5C, 25);
+    P->per_dot = P->dkax != 0;
+}
+
+/* Reads the coefficient at address ka and puts it in place. Returns false
+ * when its top bit is set. */
+static bool coefficient(saturn_t *sat, rparam_t *P, s64 ka, s64 *kx, s64 *ky, s64 *xp)
+{
+    u32 i = (u32)(ka >> 16), v;
+    s64 k;
+    if (sat->vdp2.reg[R_RAMCTL] & 0x8000) { /* in the upper half of colour RAM */
+        u32 a = 0x800 + ((i & 0x3FF) << (P->kword ? 1 : 2));
+        v = P->kword ? be_read(&sat->vdp2_cram[a & 0xFFE], 2) : be_read(&sat->vdp2_cram[a & 0xFFC], 4);
+    } else {
+        v = P->kword ? be_read(&sat->vdp2_vram[(P->kbase + i * 2) & VRAM_MASK], 2)
+                     : be_read(&sat->vdp2_vram[(P->kbase + i * 4) & VRAM_MASK], 4);
+    }
+    if (P->kword) {
+        if (v & 0x8000)
+            return false;
+        k = (s64)(s16)(u16)(v << 1) >> 1;          /* sign at bit 14 */
+        k = P->kmode == 3 ? k << 14 : k << 6;      /* 2 or 10 fraction bits */
+    } else {
+        if (v & 0x80000000u)
+            return false;
+        k = (s64)(s32)(v << 8) >> 8;                /* sign at bit 23 */
+        if (P->kmode == 3)
+            k <<= 8;                                /* 8 fraction bits */
+    }
+    switch (P->kmode) {
+    case 0:  *kx = *ky = k; break;
+    case 1:  *kx = k; break;
+    case 2:  *ky = k; break;
+    default: *xp = k; break;
+    }
+    return true;
+}
+
+/* Dot x of the line through one parameter; false when nothing shows. */
+static bool rot_param_pixel(saturn_t *sat, rparam_t *P, s64 h, u32 *rgb, bool *coef_msb)
+{
+    s64 kx = P->kx, ky = P->ky, xp = P->xp;
+    if (P->kte && !coefficient(sat, P, P->ka + P->dkax * h, &kx, &ky, &xp)) {
+        *coef_msb = true;
+        return false;
+    }
+    s64 X = FMUL(kx, P->xsp + P->dx * h) + xp;
+    s64 Y = FMUL(ky, P->ysp + P->dy * h) + P->yp;
+    s32 x = (s32)(X >> 16), y = (s32)(Y >> 16);
+    layer_t *L = &P->L;
+    s32 w = L->bitmap ? 1 << L->bm_ws : 1 << L->map_ws, ht = L->bitmap ? 1 << L->bm_hs : 1 << L->map_hs;
+
+    switch (L->over) {
+    case 0:
+        break;
+    case 1:
+        if (x < 0 || y < 0 || x >= w || y >= ht) {
+            if (L->bitmap)
+                return false;
+            cell_t c;
+            decode_pn(L, L->ovpnr, 1, (u32)x & 511, (u32)y & 511, &c);
+            return fetch_dot(sat, L, c.base, c.row + (((u32)x & 7) ^ c.flip), c.pal, rgb);
+        }
+        break;
+    case 2:
+        if (x < 0 || y < 0 || x >= w || y >= ht)
+            return false;
+        break;
+    default:
+        if (x < 0 || y < 0 || x >= 512 || y >= 512)
+            return false;
+        break;
+    }
+    return layer_pixel(sat, L, (u32)x, (u32)y, &P->cell, rgb);
+}
+
+static bool rot_pixel(saturn_t *sat, rot_t *R, int x, const u8 *inside, u32 *rgb)
+{
+    s64 h = x >> R->hshift;
+    bool msb = false;
+    switch (R->mode) {
+    case 0:
+        return rot_param_pixel(sat, &R->p[0], h, rgb, &msb);
+    case 1:
+        return rot_param_pixel(sat, &R->p[1], h, rgb, &msb);
+    case 2:
+        /* the top bit of A's coefficient hands the dot to B */
+        if (rot_param_pixel(sat, &R->p[0], h, rgb, &msb))
+            return true;
+        return msb && rot_param_pixel(sat, &R->p[1], h, rgb, &msb);
+    default:
+        return rot_param_pixel(sat, &R->p[R->windowed && inside[x] ? 1 : 0], h, rgb, &msb);
+    }
+}
+
+/* RBG0 for a line: the settings of both parameters. Returns false when the
+ * screen is not shown. */
+static bool setup_rbg0(saturn_t *sat, int line, int width, rot_t *R, layer_t *L)
+{
+    const u16 *reg = sat->vdp2.reg;
+    u16 chb = reg[R_CHCTLB];
+
+    memset(L, 0, sizeof *L);
+    L->on = (reg[R_BGON] >> 4) & 1;
+    L->opaque = (reg[R_BGON] >> 12) & 1;
+    L->prio = reg[R_PRIR] & 7;
+    if (!L->on || !L->prio) {
+        L->on = false;
+        return false;
+    }
+    L->cell_shift = (chb & 0x100) ? 4 : 3;
+    L->bitmap = (chb >> 9) & 1;
+    L->depth = (chb >> 12) & 7;
+    if (L->depth > 4)
+        L->depth = 4;
+    L->bm_ws = 9;
+    L->bm_hs = (chb & 0x400) ? 9 : 8;
+    L->bm_pal = (reg[R_BMPNB] & 7u) << 4;
+    L->pncn = reg[R_PNCR];
+    L->pn_words = (L->pncn & 0x8000) ? 1 : 2;
+    L->page_bytes = (L->cell_shift == 3 ? 0x1000u : 0x400u) * (u32)L->pn_words * 2;
+    L->cram_off = (reg[R_CRAOFB] & 7u) << 8;
+    color_offset(reg, 4, L->ofs);
+
+    R->mode = reg[R_RPMD] & 3;
+    R->hshift = width > 352 ? 1 : 0;
+    for (int n = 0; n < 2; n++)
+        if (R->mode != (n ? 0 : 1))
+            setup_rparam(sat, n, line, &R->p[n], L);
+    return true;
 }
 
 /* Windows. Each screen has a control byte: for each of the two rectangular
@@ -451,6 +708,12 @@ void vdp2_render_line(saturn_t *sat, int line)
     layer_t layers[4];
     for (int n = 0; n < 4; n++)
         setup_layer(sat, n, &layers[n]);
+    static __thread rot_t rot;     /* large: kept off the stack */
+    layer_t rbg;
+    bool rbg_on = setup_rbg0(sat, line, width, &rot, &rbg);
+    u8 rp_inside[VDP2_MAX_W];
+    if (rbg_on && rot.mode == 3)
+        rot.windowed = window_line(reg, reg[R_WCTLA + 3] & 0xFF, row, width, rp_inside);
 
     u32 srgb[VDP2_MAX_W];
     u8  sprio[VDP2_MAX_W], scc[VDP2_MAX_W];
@@ -475,14 +738,15 @@ void vdp2_render_line(saturn_t *sat, int line)
     u8  state[VDP2_MAX_W];
     u32 top[VDP2_MAX_W];            /* colour of a waiting dot */
     u8  tratio[VDP2_MAX_W], twho[VDP2_MAX_W];
-    const int *ofs_of[5] = { layers[0].ofs, layers[1].ofs, layers[2].ofs, layers[3].ofs, sofs };
-    bool has_ofs[5];
+    const int *ofs_of[6] = { layers[0].ofs, layers[1].ofs, layers[2].ofs, layers[3].ofs, sofs, rbg.ofs };
+    bool has_ofs[6];
     int left = width;               /* dots not settled yet */
 
     memset(state, OPEN, (size_t)width);
     for (int n = 0; n < 4; n++)
         has_ofs[n] = layers[n].ofs[0] || layers[n].ofs[1] || layers[n].ofs[2];
     has_ofs[4] = s_has_ofs;
+    has_ofs[5] = rbg_on && (rbg.ofs[0] || rbg.ofs[1] || rbg.ofs[2]);
 
 /* A screen shows colour c at dot x; cc and ratio are its colour calculation. */
 #define SHOW(x, c, who, cc, ratio) do { \
@@ -505,6 +769,19 @@ void vdp2_render_line(saturn_t *sat, int line)
             if (sprio[x] != prio || state[x] == DONE)
                 continue;
             SHOW(x, srgb[x], 4, cc_on && scc[x], scc[x] & 31);
+        }
+        if (rbg_on && rbg.prio == prio && left > 0) {
+            bool lcc = cc_on && ((reg[R_CCCTL] >> 4) & 1) && !((reg[R_SFCCMD] >> 8) & 3);
+            unsigned lratio = reg[R_CCRR] & 31;
+            bool windowed = window_line(reg, reg[R_WCTLA + 2] & 0xFF, row, width, hide);
+            for (int x = 0; x < width; x++) {
+                u32 rgb;
+                if (state[x] == DONE || (windowed && hide[x]))
+                    continue;
+                if (!rot_pixel(sat, &rot, x, rp_inside, &rgb))
+                    continue;
+                SHOW(x, rgb, 5, lcc, lratio);
+            }
         }
         for (int n = 0; n < 4 && left > 0; n++) {
             const layer_t *L = &layers[n];

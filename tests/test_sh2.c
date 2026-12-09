@@ -1002,6 +1002,97 @@ static void test_vdp1(void)
 }
 
 /* Line scroll, vertical cell scroll and rectangular windows on NBG0. */
+static void vram32(saturn_t *sat, u32 addr, u32 v)
+{
+    saturn_write(sat, 0x05E00000 + addr, v >> 16, 2);
+    saturn_write(sat, 0x05E00000 + addr + 2, v & 0xFFFF, 2);
+}
+
+/* RBG0: a bitmap seen through rotation parameters, a coefficient table,
+ * and the switch to parameter B by the coefficient's top bit. */
+static void test_vdp2_rotation(void)
+{
+    saturn_t *sat = idle_machine();
+    if (!sat) { fails++; puts("FAIL: saturn_create"); return; }
+    const u32 *fb = sat->vdp2.fb;
+    const u32 red = 0xF80000, green = 0x00F800, blue = 0x0000F8;
+
+    saturn_write(sat, 0x05F80000, 0x8000, 2);     /* display on, 320 dots */
+    saturn_write(sat, 0x05F800AE, 0x1000, 2);     /* back screen at 0x2000 */
+    saturn_write(sat, 0x05E02000, 0x7C00, 2);     /* blue */
+    saturn_write(sat, 0x05F80020, 0x0010, 2);     /* BGON: RBG0 */
+    saturn_write(sat, 0x05F800FC, 0x0001, 2);     /* PRIR */
+    saturn_write(sat, 0x05F8002A, 0x1200, 2);     /* CHCTLB: bitmap 512x256, 256 colours */
+    saturn_write(sat, 0x05F8003E, 0x0011, 2);     /* MPOFR: bitmap at 0x20000 for A and B */
+    saturn_write(sat, 0x05F00002, 0x001F, 2);     /* colour 1: red */
+    saturn_write(sat, 0x05F00004, 0x03E0, 2);     /* colour 2: green */
+    saturn_write(sat, 0x05E20000 + 3 * 512 + 12, 0x01, 1);  /* dot (12,3) red */
+    saturn_write(sat, 0x05E20000 + 1 * 512 + 12, 0x02, 1);  /* dot (12,1) green */
+    saturn_write(sat, 0x05E20000 + 2 * 512 + 12, 0x01, 1);  /* dot (12,2) red */
+
+    /* parameter A at 0x40000: plain mapping moved 10 dots, X = H + 10, Y = V */
+    saturn_write(sat, 0x05F800BC, 0x0002, 2);     /* RPTAU */
+    saturn_write(sat, 0x05F800BE, 0x0000, 2);     /* RPTAL */
+    vram32(sat, 0x40010, 0x00010000);             /* dYst = 1 */
+    vram32(sat, 0x40014, 0x00010000);             /* dX = 1 */
+    vram32(sat, 0x4001C, 0x00010000);             /* A = 1 */
+    vram32(sat, 0x4002C, 0x00010000);             /* E = 1 */
+    vram32(sat, 0x40044, 0x000A0000);             /* Mx = 10 */
+    vram32(sat, 0x4004C, 0x00010000);             /* kx = 1 */
+    vram32(sat, 0x40050, 0x00010000);             /* ky = 1 */
+    /* parameter B, 0x80 further on: X = H, Y = V */
+    vram32(sat, 0x40090, 0x00010000);
+    vram32(sat, 0x40094, 0x00010000);
+    vram32(sat, 0x4009C, 0x00010000);
+    vram32(sat, 0x400AC, 0x00010000);
+    vram32(sat, 0x400CC, 0x00010000);
+    vram32(sat, 0x400D0, 0x00010000);
+
+    vdp2_render_line(sat, 3);
+    CHECK_EQ(fb[3 * VDP2_MAX_W + 2], red);
+    CHECK_EQ(fb[3 * VDP2_MAX_W + 3], blue);
+    vdp2_render_line(sat, 1);
+    CHECK_EQ(fb[1 * VDP2_MAX_W + 2], green);
+
+    /* coefficients for A, two words, kx and ky, at 0x40000 + KA * 4, one
+     * entry per line from 0x100 on: line 2 transparent, line 3 at 0.5 */
+    saturn_write(sat, 0x05F800B4, 0x0001, 2);     /* KTCTL */
+    saturn_write(sat, 0x05F800B6, 0x0001, 2);     /* KTAOF: 0x40000 */
+    vram32(sat, 0x40054, 0x01000000);             /* KAst = 0x100 */
+    vram32(sat, 0x40058, 0x00010000);             /* dKAst = 1 */
+    vram32(sat, 0x40408, 0x80000000);
+    vram32(sat, 0x4040C, 0x00008000);
+    vdp2_render_line(sat, 2);
+    CHECK_EQ(fb[2 * VDP2_MAX_W + 2], blue);
+    CHECK_EQ(fb[2 * VDP2_MAX_W + 12], blue);
+    vdp2_render_line(sat, 3);                     /* X = H / 2 + 10, Y = 1 */
+    CHECK_EQ(fb[3 * VDP2_MAX_W + 4], green);
+    CHECK_EQ(fb[3 * VDP2_MAX_W + 2], blue);
+
+    /* mode 2: where A's coefficient has its top bit set, B shows */
+    saturn_write(sat, 0x05F800B0, 0x0002, 2);     /* RPMD */
+    vdp2_render_line(sat, 2);
+    CHECK_EQ(fb[2 * VDP2_MAX_W + 12], red);
+    CHECK_EQ(fb[2 * VDP2_MAX_W + 2], blue);
+    vdp2_render_line(sat, 3);                     /* still A on line 3 */
+    CHECK_EQ(fb[3 * VDP2_MAX_W + 4], green);
+
+    /* screen over 2: transparent outside the bitmap */
+    saturn_write(sat, 0x05F800B0, 0x0000, 2);
+    saturn_write(sat, 0x05F800B4, 0x0000, 2);
+    vram32(sat, 0x40044, (u32)(-12 << 16));       /* Mx = -12: X = H - 12 */
+    saturn_write(sat, 0x05F80020, 0x1010, 2);     /* and dot 0 drawn */
+    vdp2_render_line(sat, 3);
+    CHECK_EQ(fb[3 * VDP2_MAX_W + 24], red);
+    CHECK_EQ(fb[3 * VDP2_MAX_W + 5], 0);          /* X = -7 wraps: colour 0 */
+    saturn_write(sat, 0x05F8003A, 0x0800, 2);     /* PLSZ: RAOVR = 2 */
+    vdp2_render_line(sat, 3);
+    CHECK_EQ(fb[3 * VDP2_MAX_W + 5], blue);
+    CHECK_EQ(fb[3 * VDP2_MAX_W + 24], red);
+
+    saturn_destroy(sat);
+}
+
 static void test_vdp2_scroll_window(void)
 {
     saturn_t *sat = idle_machine();
@@ -1770,6 +1861,7 @@ int main(void)
     test_smpc();
     test_scu_and_timing();
     test_vdp2_render();
+    test_vdp2_rotation();
     test_vdp2_scroll_window();
     test_vdp1();
     test_vdp1_coordinates();
