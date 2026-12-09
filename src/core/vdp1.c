@@ -261,8 +261,10 @@ static void execute(saturn_t *sat, u32 addr, u16 ctrl)
     cmd_t c;
     int p[8];
 
+    /* coordinates are 13 bit signed numbers; programs leave anything in
+     * the three bits above, and the hardware does not look at them */
     for (int i = 0; i < 8; i++)
-        p[i] = (s16)vr16(sat, addr + 0x0C + (u32)i * 2);
+        p[i] = ((int)(vr16(sat, addr + 0x0C + (u32)i * 2) & 0x1FFF) ^ 0x1000) - 0x1000;
 
     switch (ctrl & 0xF) {
     case 8: case 11: /* user clipping */

@@ -1264,6 +1264,39 @@ static void test_flac(void)
 
 /* VDP1 in high resolution: a 1024 x 256 frame buffer with one byte per
  * pixel, read by the VDP2 without doubling. */
+/* Vertex coordinates are 13 bit signed: what programs leave in the three
+ * bits above does not count. */
+static void test_vdp1_coordinates(void)
+{
+    saturn_t *sat = idle_machine();
+    if (!sat) { fails++; puts("FAIL: saturn_create"); return; }
+
+    static const s16 clip[8] = { 0, 0, 0, 0, 319, 223, 0, 0 };
+    /* a 4 x 4 red polygon at 100, 100, with junk above bit 12 */
+    static const s16 quad[8] = { (s16)0x6064, (s16)0xE064, (s16)0x2067, (s16)0x4064,
+                                 (s16)0xA067, (s16)0x8067, (s16)0x6064, (s16)0x2067 };
+    /* an outline from 40,50 to 47,52, junk above bit 12 again */
+    static const s16 box[8]  = { (s16)0x8028, (s16)0x7FF2 + 0x40, 47, (s16)0xE032,
+                                 (s16)0x202F, (s16)0xE034, 40, (s16)0x6034 };
+
+    vdp1_cmd(sat, 0, 0x0009, 0, 0, 0, 0, clip);
+    vdp1_cmd(sat, 1, 0x0004, 0x00C0, 0x801F, 0, 0, quad);
+    vdp1_cmd(sat, 2, 0x0005, 0x00C0, 0x83E0, 0, 0, box);       /* polyline */
+    saturn_write(sat, 0x05C00000 + 3 * 0x20, 0x8000, 2);
+    saturn_write(sat, 0x05D00004, 1, 2);       /* PTMR: draw now */
+
+    CHECK_EQ(vdp1_px(sat, 100, 100), 0x801F);
+    CHECK_EQ(vdp1_px(sat, 103, 103), 0x801F);
+    CHECK_EQ(vdp1_px(sat, 104, 104), 0);
+    CHECK_EQ(vdp1_px(sat, 100, 0), 0);         /* no column down from the top */
+    CHECK_EQ(vdp1_px(sat, 100, 223), 0);       /* nor up from the bottom */
+    CHECK_EQ(vdp1_px(sat, 40, 50), 0x83E0);    /* the corners of the outline: 40,50 */
+    CHECK_EQ(vdp1_px(sat, 47, 52), 0x83E0);    /* and 47,52 */
+    CHECK_EQ(vdp1_px(sat, 40, 10), 0);
+
+    saturn_destroy(sat);
+}
+
 static void test_vdp1_hires(void)
 {
     saturn_t *sat = idle_machine();
@@ -1721,6 +1754,7 @@ int main(void)
     test_vdp2_render();
     test_vdp2_scroll_window();
     test_vdp1();
+    test_vdp1_coordinates();
     test_vdp1_manual();
     test_vdp1_hires();
     test_vdp2_interlace();
