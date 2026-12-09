@@ -1892,6 +1892,23 @@ static void test_vdp1_budget(void)
     CHECK_EQ(sat->vdp1.edsr & 2, 2);
     CHECK_EQ(sat->vdp1.list_count, 3);                        /* clip, polygon, jump */
 
+    /* a change at the frame boundary hands back a list already drawn:
+     * the blanking interrupt that follows finds the end flag set */
+    saturn_write(sat, 0x05D00002, 0, 2);                      /* FBCR: automatic */
+    saturn_write(sat, 0x05D00004, 2, 2);                      /* PTMR: at the change */
+    vdp1_frame_start(sat);
+    CHECK_EQ(sat->vdp1.busy, 0);
+    CHECK_EQ(sat->vdp1.edsr & 2, 2);
+
+    /* a change asked for right after the blanking takes its time */
+    sat->vdp2.line = 0;
+    sat->vdp2.vblank = sat->vdp2.hblank = false;
+    saturn_write(sat, 0x05D00002, 3, 2);                      /* FBCR: change now */
+    CHECK_EQ(sat->vdp1.busy, 1);
+    CHECK_EQ(sat->vdp1.edsr & 2, 0);
+    draw_done(sat);
+    CHECK_EQ(sat->vdp1.edsr & 2, 2);
+
     saturn_destroy(sat);
 }
 
