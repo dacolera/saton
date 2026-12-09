@@ -39,7 +39,7 @@ enum {
     R_RPMD = 0xB0 / 2, R_KTCTL = 0xB4 / 2, R_KTAOF = 0xB6 / 2, R_OVPNRA = 0xB8 / 2,
     R_RPTAU = 0xBC / 2, R_PRIR = 0xFC / 2, R_CCRR = 0x10C / 2,
     R_LCTAU = 0xA8 / 2, R_LNCLEN = 0xE8 / 2, R_LWTA0U = 0xD8 / 2,
-    R_MZCTL = 0x22 / 2, R_SFSEL = 0x24 / 2, R_SFCODE = 0x26 / 2, R_SDCTL = 0xE2 / 2, R_SFPRMD = 0xEA / 2
+    R_MZCTL = 0x22 / 2, R_RPRCTL = 0xB2 / 2, R_SFSEL = 0x24 / 2, R_SFCODE = 0x26 / 2, R_SDCTL = 0xE2 / 2, R_SFPRMD = 0xEA / 2
 };
 
 /* What a fetched dot carries besides its colour: its colour RAM index
@@ -395,6 +395,37 @@ static s64 tbl16(saturn_t *sat, u32 addr) /* 14 bit signed integer */
 
 #define FMUL(a, b) (((a) * (b)) >> 16)
 
+/* Address of the table of rotation parameter n. */
+static u32 rp_table(saturn_t *sat, int n)
+{
+    const u16 *reg = sat->vdp2.reg;
+    u32 t = ((((u32)reg[R_RPTAU] & 7) << 16) | (reg[R_RPTAU + 1] & 0xFFFE)) * 2;
+    t = (t & ~0xFFu) + (t & 0x7Cu);   /* bit 6 of the word address is ignored */
+    return t + (u32)n * 0x80;
+}
+
+/* Xst, Yst and KAst are read from the table on the first line, and again
+ * on a line where RPRCTL asks for it (the bit then clears); the rest of
+ * the table is read on every line. Their deltas count from the line they
+ * were read on. */
+static void rp_latch(saturn_t *sat, int line)
+{
+    vdp2_t *v2 = &sat->vdp2;
+    for (int n = 0; n < 2; n++) {
+        unsigned re = line == 0 ? 7 : (v2->reg[R_RPRCTL] >> (8 * n)) & 7;
+        if (!re)
+            continue;
+        u32 t = rp_table(sat, n);
+        if (re & 1) { v2->rp_st[n][0] = tbl(sat, t + 0x00, 28); v2->rp_v0[n][0] = line; }
+        if (re & 2) { v2->rp_st[n][1] = tbl(sat, t + 0x04, 28); v2->rp_v0[n][1] = line; }
+        if (re & 4) {
+            v2->rp_st[n][2] = (s64)(be_read(&sat->vdp2_vram[(t + 0x54) & VRAM_MASK & ~3u], 4) & ~0x3Fu);
+            v2->rp_v0[n][2] = line;
+        }
+    }
+    v2->reg[R_RPRCTL] &= (u16)~0x0707u;
+}
+
 static void setup_rparam(saturn_t *sat, int n, int line, rparam_t *P, const layer_t *base)
 {
     const u16 *reg = sat->vdp2.reg;
@@ -419,11 +450,10 @@ static void setup_rparam(saturn_t *sat, int n, int line, rparam_t *P, const laye
         L->bm_base = mapoff * 0x20000u;
     P->cell.key = ~0u;
 
-    u32 t = ((((u32)reg[R_RPTAU] & 7) << 16) | (reg[R_RPTAU + 1] & 0xFFFE)) * 2;
-    t = (t & ~0xFFu) + (t & 0x7Cu);   /* bit 6 of the word address is ignored */
-    t += (u32)n * 0x80;
+    u32 t = rp_table(sat, n);
     s64 V = line;
-    s64 xst = tbl(sat, t + 0x00, 28), yst = tbl(sat, t + 0x04, 28), zst = tbl(sat, t + 0x08, 28);
+    vdp2_t *v2 = &sat->vdp2;
+    s64 xst = v2->rp_st[n][0], yst = v2->rp_st[n][1], zst = tbl(sat, t + 0x08, 28);
     s64 dxst = tbl(sat, t + 0x0C, 18), dyst = tbl(sat, t + 0x10, 18);
     s64 dx = tbl(sat, t + 0x14, 18), dy = tbl(sat, t + 0x18, 18);
     s64 a = tbl(sat, t + 0x1C, 19), b = tbl(sat, t + 0x20, 19), c = tbl(sat, t + 0x24, 19);
@@ -431,7 +461,8 @@ static void setup_rparam(saturn_t *sat, int n, int line, rparam_t *P, const laye
     s64 px = tbl16(sat, t + 0x34), py = tbl16(sat, t + 0x36), pz = tbl16(sat, t + 0x38);
     s64 cx = tbl16(sat, t + 0x3C), cy = tbl16(sat, t + 0x3E), cz = tbl16(sat, t + 0x40);
     s64 mx = tbl(sat, t + 0x44, 29), my = tbl(sat, t + 0x48, 29);
-    s64 xs = xst + dxst * V - px, ys = yst + dyst * V - py, zs = zst - pz;
+    s64 xs = xst + dxst * (V - v2->rp_v0[n][0]) - px, ys = yst + dyst * (V - v2->rp_v0[n][1]) - py;
+    s64 zs = zst - pz;
 
     P->xsp = FMUL(a, xs) + FMUL(b, ys) + FMUL(c, zs);
     P->ysp = FMUL(d, xs) + FMUL(e, ys) + FMUL(f, zs);
@@ -448,8 +479,7 @@ static void setup_rparam(saturn_t *sat, int n, int line, rparam_t *P, const laye
     P->kmode = (kt >> 2) & 3;
     unsigned aos = (reg[R_KTAOF] >> (8 * n)) & 7;
     P->kbase = P->kword ? aos * 0x20000u : (aos & 3) * 0x40000u;
-    P->ka = (s64)(be_read(&sat->vdp2_vram[(t + 0x54) & VRAM_MASK & ~3u], 4) & ~0x3Fu)
-          + tbl(sat, t + 0x58, 25) * V;
+    P->ka = v2->rp_st[n][2] + tbl(sat, t + 0x58, 25) * (V - v2->rp_v0[n][2]);
     P->dkax = tbl(sat, t + 0x5C, 25);
     P->per_dot = P->dkax != 0;
 }
@@ -864,6 +894,7 @@ void vdp2_render_line(saturn_t *sat, int line)
 
     if (line < 0 || row >= VDP2_MAX_H)
         return;
+    rp_latch(sat, line);
     out = &v->fb[row * VDP2_MAX_W];
     v->fb_w = width;
 

@@ -67,6 +67,10 @@ typedef struct vdp2 {
     int  line, line_cycles, cycles_per_line;
     bool hblank, vblank, odd, pal;
     u64  frame;
+    /* Xst, Yst and KAst of rotation parameters A and B as last read from
+     * the table, and the line each was read on */
+    s64  rp_st[2][3];
+    int  rp_v0[2][3];
 
     bool render;                       /* draw lines into fb (costs time) */
     struct vdp2_worker *worker;        /* thread that draws the lines, if any */

@@ -1048,11 +1048,24 @@ static void test_vdp2_rotation(void)
     vram32(sat, 0x400CC, 0x00010000);
     vram32(sat, 0x400D0, 0x00010000);
 
+    vdp2_render_line(sat, 0);
     vdp2_render_line(sat, 3);
     CHECK_EQ(fb[3 * VDP2_MAX_W + 2], red);
     CHECK_EQ(fb[3 * VDP2_MAX_W + 3], blue);
     vdp2_render_line(sat, 1);
     CHECK_EQ(fb[1 * VDP2_MAX_W + 2], green);
+
+    /* Xst is read on the first line only, unless RPRCTL asks again */
+    vram32(sat, 0x40000, 0x00020000);             /* Xst = 2 */
+    vdp2_render_line(sat, 3);
+    CHECK_EQ(fb[3 * VDP2_MAX_W + 2], red);
+    saturn_write(sat, 0x05F800B2, 0x0001, 2);     /* RPRCTL: read Xst of A */
+    vdp2_render_line(sat, 3);
+    CHECK_EQ(fb[3 * VDP2_MAX_W + 0], red);
+    vdp2_render_line(sat, 3);                     /* the bit cleared, the value stays */
+    CHECK_EQ(fb[3 * VDP2_MAX_W + 0], red);
+    vram32(sat, 0x40000, 0);
+    vdp2_render_line(sat, 0);
 
     /* coefficients for A, two words, kx and ky, at 0x40000 + KA * 4, one
      * entry per line from 0x100 on: line 2 transparent, line 3 at 0.5 */
@@ -1062,6 +1075,7 @@ static void test_vdp2_rotation(void)
     vram32(sat, 0x40058, 0x00010000);             /* dKAst = 1 */
     vram32(sat, 0x40408, 0x80000000);
     vram32(sat, 0x4040C, 0x00008000);
+    vdp2_render_line(sat, 0);                     /* a new frame reads KAst */
     vdp2_render_line(sat, 2);
     CHECK_EQ(fb[2 * VDP2_MAX_W + 2], blue);
     CHECK_EQ(fb[2 * VDP2_MAX_W + 12], blue);
