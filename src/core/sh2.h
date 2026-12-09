@@ -39,6 +39,7 @@ typedef struct sh2 {
     bool nmi_pending;
     u8   irl_level;   /* external interrupt request, 0 = none */
     u8   irl_vector;
+    u8   in_capture;  /* interrupts deep inside the FRT input capture interrupt, 0 = not in it */
     u64  cycles;
 
     sh2_bus_t bus;

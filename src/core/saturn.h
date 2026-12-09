@@ -246,6 +246,7 @@ void saturn_reset(saturn_t *sat);
  * and the slowest. The default lets the master get this many cycles
  * ahead first; it is still the same run every time. */
 #define SAT_CPU_SLICE 64
+#define SAT_CAPTURE_SLICE 8 /* while the master answers an FRT input capture */
 
 /* Save states: the whole machine in a file, to go back to later with the
  * same disc, in a build whose saturn_t has not changed. Called between frames, never in the

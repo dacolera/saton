@@ -590,6 +590,48 @@ static void test_onchip(void)
     CHECK_EQ(sh2_mem_read(&cpu, 0xFFFFFE18, 2), 0x1234);
     CHECK_EQ(sh2_mem_read(&cpu, 0xFFFFFE11, 1) & 0x80, 0x80);
 
+    /* the CPU counts how deep it is inside the input capture interrupt,
+     * an interrupt taken inside it included, until the RTE that leaves it */
+    begin();
+    vector(0x64, 0x1500);
+    vector(0x50, 0x1600);
+    for (int i = 0; i < 8; i++)
+        emit(NOP);
+    org = 0x1500; emit(NOP); emit(NOP); emit(0x002B); emit(NOP); /* RTE */
+    org = 0x1600; emit(0x002B); emit(NOP);
+    cpu.sr = 0;
+    sh2_mem_write(&cpu, 0xFFFFFE60, 0x0300, 2);  /* IPRB: FRT level 3 */
+    sh2_mem_write(&cpu, 0xFFFFFE66, 0x6400, 2);  /* VCRC: input capture vector 0x64 */
+    sh2_mem_write(&cpu, 0xFFFFFE10, 0x81, 1);    /* TIER: ICIE */
+    step(1);
+    CHECK_EQ(cpu.in_capture, 0);
+    sh2_frt_input_capture(&cpu);
+    step(1);
+    CHECK_EQ(cpu.pc, 0x1500);
+    CHECK_EQ(cpu.in_capture, 1);
+    sh2_mem_write(&cpu, 0xFFFFFE11, 0, 1);       /* the flag is cleared */
+    sh2_mem_write(&cpu, 0xFFFFFEE2, 0x5000, 2);  /* IPRA: DIVU level 5 */
+    sh2_mem_write(&cpu, 0xFFFFFF0C, 0x50, 4);    /* VCRDIV */
+    sh2_mem_write(&cpu, 0xFFFFFF08, 2, 4);       /* OVFIE */
+    sh2_mem_write(&cpu, 0xFFFFFF04, 5, 4);       /* 5 / 0 */
+    step(1);
+    CHECK_EQ(cpu.pc, 0x1600);
+    CHECK_EQ(cpu.in_capture, 2);
+    sh2_mem_write(&cpu, 0xFFFFFF08, 0, 4);       /* overflow cleared */
+    step(1);                                     /* RTE and its slot */
+    CHECK_EQ(cpu.pc & 0xFF00, 0x1500);
+    CHECK_EQ(cpu.in_capture, 1);
+    for (int i = 0; i < 8 && cpu.pc >= 0x1500 && cpu.pc < 0x1508; i++)
+        step(1);
+    CHECK_EQ(cpu.in_capture, 0);
+    CHECK_EQ(cpu.pc & 0xFF00, CODE);
+    /* another interrupt is not counted */
+    sh2_mem_write(&cpu, 0xFFFFFF08, 2, 4);
+    sh2_mem_write(&cpu, 0xFFFFFF04, 5, 4);
+    step(1);
+    CHECK_EQ(cpu.pc, 0x1600);
+    CHECK_EQ(cpu.in_capture, 0);
+
     /* cache data array works as RAM */
     sh2_mem_write(&cpu, 0xC0000010, 0xCAFEBABE, 4);
     CHECK_EQ(sh2_mem_read(&cpu, 0xC0000010, 4), 0xCAFEBABE);

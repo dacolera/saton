@@ -331,6 +331,14 @@ static inline int turn_of_master(saturn_t *sat, bool whole)
      * whole turns of a wait loop that fit before the devices are next due
      * go by at once, and so do the slave's inside the time it is owed. */
     int cyc, add, turn = sh2_idle_cycles(&sat->master);
+    /* The slave runs behind the master, so it sees what the master wrote
+     * up to a slice early. While the master answers the FRT input capture
+     * interrupt, the way the CPUs signal each other, the two keep close:
+     * Gungriffon's master hands the slave a command in it and only then
+     * clears the capture flag, and a slave a slice behind could finish
+     * the command and signal again before that, a signal then lost. */
+    int slice = sat->master.in_capture && sat->cpu_slice > SAT_CAPTURE_SLICE
+              ? SAT_CAPTURE_SLICE : sat->cpu_slice;
     int room = sat->deadline - sat->pending - 1;
 
     unsigned turns = turn && room >= turn ? (unsigned)(room / turn) : 0;
@@ -344,8 +352,8 @@ static inline int turn_of_master(saturn_t *sat, bool whole)
     } else if (whole) {
         int budget = sat->deadline - sat->pending;
 
-        if (sat->slave_on && sat->cpu_slice - sat->slave_debt < budget)
-            budget = (int)(sat->cpu_slice - sat->slave_debt);
+        if (sat->slave_on && slice - sat->slave_debt < budget)
+            budget = (int)(slice - sat->slave_debt);
         sat->run_base = sat->master.cycles;
         sat->master_running = true;
         cyc = sh2_run(&sat->master, budget);
@@ -358,7 +366,7 @@ static inline int turn_of_master(saturn_t *sat, bool whole)
     if (sat->slave_on) {
         sat->slave_debt += cyc;
         /* once the master is a slice ahead the slave runs all it is owed */
-        if (sat->slave_debt >= sat->cpu_slice)
+        if (sat->slave_debt >= slice)
         while (sat->slave_debt > 0) {
             turn = sh2_idle_cycles(&sat->slave);
             unsigned n = turn ? (unsigned)((sat->slave_debt + turn - 1) / turn) : 0;
