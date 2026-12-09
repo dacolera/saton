@@ -588,6 +588,8 @@ bool hal_input_poll(hal_video_t *w, u16 *pad)
         w->in_len -= used;
     }
     *pad = w->pad & gamepads_poll(w->pads);
+    if (gamepads_quit(w->pads))
+        w->quit = true;
     return !w->quit;
 }
 

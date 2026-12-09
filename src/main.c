@@ -335,6 +335,10 @@ int main(int argc, char **argv)
         if (sat->vdp2.frame == shown)
             continue;
         shown = sat->vdp2.frame; /* one frame went by */
+        if (hal_quit_requested()) {
+            fprintf(stderr, "asked to stop, quitting at frame %llu\n", (unsigned long long)shown);
+            break;
+        }
         if (wav_file) {
             for (int k = 0; k < sat->scsp.audio_len * 2; k++) {
                 s16 v = sat->scsp.audio[k];

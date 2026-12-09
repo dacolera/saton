@@ -9,6 +9,7 @@
 #include <pthread.h>
 #include <sched.h>
 #include <semaphore.h>
+#include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -188,9 +189,33 @@ void hal_exec_free(hal_exec_t *m)
     free(m);
 }
 
+static volatile sig_atomic_t quit_signal;
+
+static void on_quit_signal(int sig)
+{
+    (void)sig;
+    quit_signal = 1;
+}
+
 bool hal_platform_init(void)
 {
+    /* SIGTERM, SIGINT and SIGHUP end the run in order, so the backup RAM
+     * is written; the handler is reset after the first one, so a second
+     * signal still stops a program that does not respond */
+    struct sigaction sa;
+    memset(&sa, 0, sizeof sa);
+    sa.sa_handler = on_quit_signal;
+    sa.sa_flags = (int)SA_RESETHAND;
+    sigemptyset(&sa.sa_mask);
+    sigaction(SIGTERM, &sa, NULL);
+    sigaction(SIGINT, &sa, NULL);
+    sigaction(SIGHUP, &sa, NULL);
     return true;
+}
+
+bool hal_quit_requested(void)
+{
+    return quit_signal != 0;
 }
 
 void hal_platform_exit(void)

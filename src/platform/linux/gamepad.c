@@ -8,6 +8,7 @@
  *   left and right triggers            L, R
  *   Start                              Start
  *   d-pad or left stick                directions
+ *   Select and Start held for a second  quit (the Saturn has no Select)
  */
 #define _DEFAULT_SOURCE
 
@@ -51,6 +52,8 @@ struct gamepads {
     int nfound;
     int known[MAX_PADS * 2];     /* numbers open or waiting, under the lock */
     int nknown;
+    double combo_since;          /* Select and Start held since then, 0 = not */
+    bool quit;
 };
 
 static bool key(const pad_state_t *s, int code)
@@ -347,5 +350,22 @@ u16 gamepads_poll(gamepads_t *g)
         }
         pad &= pad_state_bits(&d->s);
     }
+    bool combo = false;
+    for (int i = 0; i < g->count; i++)
+        combo |= key(&g->dev[i].s, BTN_SELECT) && key(&g->dev[i].s, BTN_START);
+    if (!combo) {
+        g->combo_since = 0;
+    } else {
+        double t = now_s();
+        if (!g->combo_since)
+            g->combo_since = t;
+        else if (t - g->combo_since >= 1.0)
+            g->quit = true;
+    }
     return pad;
+}
+
+bool gamepads_quit(const gamepads_t *g)
+{
+    return g && g->quit;
 }

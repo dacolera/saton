@@ -120,6 +120,11 @@ disposição segue a do Saturn, com A B C embaixo e X Y Z em cima:
 | Gatilhos esquerdo e direito | L, R |
 | Start (Options) | Start |
 | Direcional ou analógico esquerdo | Direcional |
+| Select + Start seguros por 1 segundo | Sai do jogo (como o Esc) |
+
+Um pedido do sistema para encerrar (SIGTERM, SIGINT ou SIGHUP, como o
+"Sair do jogo" do menu do Steam) também fecha o emulador em ordem, gravando
+a memória de backup; um segundo sinal encerra na hora.
 
 `--fullscreen` faz o mesmo ocupando a tela inteira; a imagem mantém a proporção
 4:3. `--autoplay` aperta botões sozinho (A e C alternados, Start de tempos em

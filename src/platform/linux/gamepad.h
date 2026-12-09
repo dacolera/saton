@@ -13,6 +13,9 @@ void gamepads_close(gamepads_t *g);
 /* Reads what happened since the last call, picks up controllers plugged
  * in or out, and returns pad 1 in the Saturn layout, active low. */
 u16 gamepads_poll(gamepads_t *g);
+/* True once Select and Start have been held together for a second on one
+ * controller: the way to quit without a keyboard. */
+bool gamepads_quit(const gamepads_t *g);
 
 /* The state of one controller, apart from the device, for the tests. */
 #define PAD_ABS 6   /* X, Y, Z, RZ, HAT0X, HAT0Y */

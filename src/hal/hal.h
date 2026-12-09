@@ -73,6 +73,10 @@ void hal_sem_destroy(hal_sem_t *s);
  * prepare its directories does it here. Returns false when it cannot run. */
 bool hal_platform_init(void);
 void hal_platform_exit(void);
+/* True once the system asked the program to stop (the session closing,
+ * "exit game" in the Steam menu): the front end then quits as if Esc had
+ * been pressed, and keeps what has to be kept. */
+bool hal_quit_requested(void);
 
 /* Where what lasts between runs is kept (the backup RAM): fills out with
  * the full path of file name there, making the directory if needed.
