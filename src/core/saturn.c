@@ -239,6 +239,7 @@ saturn_t *saturn_create(void)
 void saturn_destroy(saturn_t *sat)
 {
     if (sat) {
+        sh2_jit_destroy(sat->master.jit);
         vdp2_thread_stop(sat);
         disc_close(sat->cd.disc);
     }
@@ -327,6 +328,13 @@ static inline int turn_of_master(saturn_t *sat, bool whole)
     if (sat->pending >= sat->deadline)
         saturn_sync(sat);
     return cyc;
+}
+
+bool saturn_jit_start(saturn_t *sat)
+{
+    if (!sat->master.jit)
+        sat->master.jit = sat->slave.jit = sh2_jit_create();
+    return sat->master.jit != NULL;
 }
 
 int saturn_step(saturn_t *sat)

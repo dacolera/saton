@@ -38,6 +38,7 @@ static void usage(void)
         "  --trace-after N  start tracing only after N instructions\n"
         "  --verbose    log accesses to unmapped addresses\n"
         "  --no-threads draw the picture on the same thread as everything else\n"
+        "  --no-jit     interpret the main CPUs instead of translating their code\n"
         "  --cpu-slice N  cycles the main CPU runs before the second one catches up\n"
         "               (default 64; 0 = after every instruction, exact and slower)\n",
         stderr);
@@ -153,6 +154,7 @@ int main(int argc, char **argv)
     u64 steps = 1000000, frames = 0, trace_after = 0;
     unsigned region = 0;
     int cpu_slice = -1;
+    bool jit = true;
     bool trace = false, verbose = false, threads = true, use_window = false, fullscreen = false;
     int stall_exit = 0;
     bool autoplay = false;
@@ -187,6 +189,7 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "--trace-after") && i + 1 < argc) { trace = true; trace_after = strtoull(argv[++i], NULL, 0); }
         else if (!strcmp(argv[i], "--verbose")) verbose = true;
         else if (!strcmp(argv[i], "--no-threads")) threads = false;
+        else if (!strcmp(argv[i], "--no-jit")) jit = false;
         else if (!strcmp(argv[i], "--cpu-slice") && i + 1 < argc) cpu_slice = atoi(argv[++i]);
         else { usage(); return 1; }
     }
@@ -197,6 +200,8 @@ int main(int argc, char **argv)
     sat->verbose = verbose;
     sat->vdp2.render = ppm != NULL || use_window || autoplay || stall_exit;
     sat->smpc.region = (u8)(region & 0xF);
+    if (jit && !trace)
+        saturn_jit_start(sat); /* where it cannot be had, everything is interpreted */
     if (cpu_slice >= 0)
         sat->cpu_slice = cpu_slice;
     if (sat->vdp2.render && threads)

@@ -1,5 +1,6 @@
 /* Linux: files, log, clock and threads for the HAL, straight from the C library. */
 #define _POSIX_C_SOURCE 200809L
+#define _DEFAULT_SOURCE
 #define _FILE_OFFSET_BITS 64
 
 #include "hal.h"
@@ -11,6 +12,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/mman.h>
 #include <sys/types.h>
 #include <time.h>
 
@@ -152,6 +154,35 @@ void hal_sem_destroy(hal_sem_t *s)
         return;
     sem_destroy(&s->s);
     free(s);
+}
+
+struct hal_exec {
+    void  *base;
+    size_t size;
+};
+
+hal_exec_t *hal_exec_alloc(size_t size, void **write, void **exec)
+{
+    hal_exec_t *m = calloc(1, sizeof *m);
+
+    if (!m)
+        return NULL;
+    m->base = mmap(NULL, size, PROT_READ | PROT_WRITE | PROT_EXEC, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+    if (m->base == MAP_FAILED) {
+        free(m);
+        return NULL;
+    }
+    m->size = size;
+    *write = *exec = m->base;
+    return m;
+}
+
+void hal_exec_free(hal_exec_t *m)
+{
+    if (!m)
+        return;
+    munmap(m->base, m->size);
+    free(m);
 }
 
 bool hal_platform_init(void)
