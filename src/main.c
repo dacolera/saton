@@ -40,6 +40,7 @@ static void usage(void)
         "  --pad F:HEX  from video frame F on, pad 1 reads HEX (active low, FFFF = idle);\n"
         "               may be given several times, in frame order\n"
         "  --ppm FILE   save the last complete frame as a PPM image\n"
+        "  --state FILE start from a save state (made in control mode with save)\n"
         "  --wav FILE   record the sound output (44.1 kHz, 16 bit, stereo)\n"
         "  --region N   SMPC area code: 1 Japan, 4 North America, 12 Europe...\n"
         "  --trace      print every executed instruction\n"
@@ -51,7 +52,8 @@ static void usage(void)
         "               (default 64; 0 = after every instruction, exact and slower)\n"
         "  --control DIR  control mode: wait for commands at DIR/saton.sock (see --send);\n"
         "               step N, hold BUTTONS, press BUTTONS [N], shot [FILE], peek ADDR LEN,\n"
-        "               poke ADDR VALUE [SIZE], speed real|max, status, quit\n",
+        "               poke ADDR VALUE [SIZE], save [FILE], load [FILE], speed real|max,\n"
+        "               status, quit\n",
         stderr);
 }
 
@@ -197,7 +199,7 @@ int main(int argc, char **argv)
     struct { u64 frame; u16 pad; } script[64];
     int nscript = 0, script_pos = 0;
 
-    const char *control_dir = NULL;
+    const char *control_dir = NULL, *state_path = NULL;
 
     for (int i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "--send") && i + 1 < argc)
@@ -213,6 +215,7 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "--steps") && i + 1 < argc) steps = strtoull(argv[++i], NULL, 0);
         else if (!strcmp(argv[i], "--frames") && i + 1 < argc) frames = strtoull(argv[++i], NULL, 0);
         else if (!strcmp(argv[i], "--ppm") && i + 1 < argc) ppm = argv[++i];
+        else if (!strcmp(argv[i], "--state") && i + 1 < argc) state_path = argv[++i];
         else if (!strcmp(argv[i], "--wav") && i + 1 < argc) wav = argv[++i];
         else if (!strcmp(argv[i], "--pad") && i + 1 < argc && nscript < 64) {
             char *sep = NULL;
@@ -306,6 +309,15 @@ int main(int argc, char **argv)
             sat->master.r[15] = 0x06002000;
             sat->master.vbr = 0x06000000;
         }
+    }
+
+    if (state_path) {
+        char err[256] = "";
+        if (!saturn_state_load(sat, state_path, err, sizeof err)) {
+            fprintf(stderr, "%s\n", err);
+            return 1;
+        }
+        fprintf(stderr, "state %s loaded, frame %llu\n", state_path, (unsigned long long)sat->vdp2.frame);
     }
 
     hal_video_t *win = NULL;
@@ -455,7 +467,11 @@ int main(int argc, char **argv)
             }
             if (control_quit(ctl))
                 break;
-            sat->smpc.pad1 &= control_pad(ctl);
+            /* a state loaded meanwhile brought its own frame count back */
+            shown = sat->vdp2.frame;
+            if (stall_since > shown)
+                stall_since = shown;
+            sat->smpc.pad1 = (u16)(keys & script_pad & control_pad(ctl));
         }
         if (win && (!ctl || control_realtime(ctl))) {
             /* 263 lines at 15734.26 Hz: 59.83 frames per second */

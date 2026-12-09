@@ -337,6 +337,122 @@ static inline int turn_of_master(saturn_t *sat, bool whole)
     return cyc;
 }
 
+/* ---- save states --------------------------------------------------------
+ * The file is a header and then saturn_t as it lies in memory. A build
+ * where the structure changed size refuses it; one where only the code
+ * changed takes it, which is the point: fix, rebuild, load the state the
+ * problem showed up in. It also belongs to the disc it was made with. */
+
+#define STATE_MAGIC   "SATONSTA"
+#define STATE_VERSION 1
+
+typedef struct {
+    char magic[8];
+    u32  version;
+    u32  size;          /* sizeof(saturn_t) */
+    u32  disc;          /* mark of the disc: its first data sector */
+    u64  frame;
+} state_header_t;
+
+static u32 fnv(const void *p, size_t n, u32 h)
+{
+    const u8 *b = p;
+    while (n--)
+        h = (h ^ *b++) * 16777619u;
+    return h;
+}
+
+static u32 disc_mark(saturn_t *sat)
+{
+    static u8 sec[2352];
+    if (!sat->cd.disc || !disc_read_sector(sat->cd.disc, 150, sec))
+        return 0;
+    return fnv(sec, sizeof sec, 2166136261u);
+}
+
+bool saturn_state_save(saturn_t *sat, const char *path, char *err, size_t errcap)
+{
+    vdp2_flush(sat);
+    size_t len = sizeof(state_header_t) + sizeof(saturn_t);
+    u8 *buf = malloc(len);
+    if (!buf) {
+        snprintf(err, errcap, "out of memory");
+        return false;
+    }
+    state_header_t h;
+    memset(&h, 0, sizeof h);
+    memcpy(h.magic, STATE_MAGIC, 8);
+    h.version = STATE_VERSION;
+    h.size = (u32)sizeof(saturn_t);
+    h.disc = disc_mark(sat);
+    h.frame = sat->vdp2.frame;
+    memcpy(buf, &h, sizeof h);
+    memcpy(buf + sizeof h, sat, sizeof *sat);
+    bool ok = hal_file_save(path, buf, len);
+    free(buf);
+    if (!ok)
+        snprintf(err, errcap, "cannot write %s", path);
+    return ok;
+}
+
+bool saturn_state_load(saturn_t *sat, const char *path, char *err, size_t errcap)
+{
+    hal_file_t *f = hal_file_open(path, err, errcap);
+    if (!f)
+        return false;
+    state_header_t h;
+    saturn_t *in = NULL;
+    bool ok = false;
+    if (hal_file_size(f) != (int64_t)(sizeof h + sizeof(saturn_t))
+        || !hal_file_read(f, 0, &h, sizeof h) || memcmp(h.magic, STATE_MAGIC, 8)
+        || h.version != STATE_VERSION || h.size != sizeof(saturn_t)) {
+        snprintf(err, errcap, "%s: not a save state of this version", path);
+    } else if (h.disc != disc_mark(sat)) {
+        snprintf(err, errcap, "%s: made with another disc", path);
+    } else if (!(in = malloc(sizeof *in))) {
+        snprintf(err, errcap, "out of memory");
+    } else if (!hal_file_read(f, sizeof h, in, sizeof *in)) {
+        snprintf(err, errcap, "%s: cannot read", path);
+    } else {
+        ok = true;
+    }
+    hal_file_close(f);
+    if (!ok) {
+        free(in);
+        return false;
+    }
+
+    vdp2_flush(sat);
+    /* what belongs to this run: pointers into it and its settings */
+    sh2_bus_t mbus = sat->master.bus, sbus = sat->slave.bus;
+    m68k_bus_t snd = sat->sound_cpu.bus;
+    sh2_jit_t *jit = sat->master.jit;
+    struct vdp2_worker *worker = sat->vdp2.worker;
+    disc_t *disc = sat->cd.disc;
+    bool render = sat->vdp2.render, verbose = sat->verbose;
+    int slice = sat->cpu_slice;
+
+    memcpy(in->bios, sat->bios, sizeof in->bios);
+    memcpy(sat, in, sizeof *sat);
+    free(in);
+
+    sat->master.bus = mbus;
+    sat->slave.bus = sbus;
+    sat->sound_cpu.bus = snd;
+    sat->master.jit = sat->slave.jit = jit;
+    sat->master.jit_link = sat->slave.jit_link = 0;
+    sat->master.jit_from = sat->slave.jit_from = 0;
+    sat->vdp2.worker = worker;
+    sat->vdp2.queued = 0;
+    sat->cd.disc = disc;
+    sat->vdp2.render = render;
+    sat->verbose = verbose;
+    sat->cpu_slice = slice;
+    if (jit)
+        sh2_jit_flush(jit); /* translated from what memory held before */
+    return true;
+}
+
 bool saturn_jit_start(saturn_t *sat)
 {
     if (!sat->master.jit)

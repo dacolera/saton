@@ -153,6 +153,8 @@ saton --send /tmp/sat "speed max" "step 600" "press start" "step 120" "shot"
 | `shot [ARQUIVO]` | o último quadro em PNG (`DIR/screen.png`) |
 | `peek ENDEREÇO N` | N bytes da memória, em hexadecimal |
 | `poke ENDEREÇO VALOR [TAMANHO]` | escreve na memória (1, 2 ou 4 bytes) |
+| `save [ARQUIVO]` | grava a máquina inteira (`DIR/state`) |
+| `load [ARQUIVO]` | volta a um estado gravado |
 | `speed real` ou `speed max` | ritmo do console ou o mais rápido possível |
 | `status` | nada; a resposta sempre traz o estado |
 | `quit` | encerra o emulador |
@@ -162,10 +164,18 @@ interrupções e de instruções ilegais, o estado do CD, quantos quadros a imag
 está parada e o que os comandos imprimiram. Um vigia confere cada quadro:
 instrução ilegal em qualquer CPU, a CPU principal executando fora da memória
 ou passando 10 segundos sem atender interrupção interrompem o pedido na hora,
-gravam `DIR/anomaly.png` e voltam com `"anomaly"` preenchido (e `--send`
+gravam `DIR/anomaly.png` e `DIR/anomaly.state` e voltam com `"anomaly"` preenchido (e `--send`
 sai com código 2). Com janela, o ritmo padrão é o do console, para quem
 estiver assistindo; sem janela, ou com `speed max`, os quadros correm o mais
 rápido possível e o som fica mudo.
+
+Um estado gravado vale para o mesmo disco e para builds em que a estrutura
+da máquina não mudou de tamanho; mudanças só no código são aceitas, o que
+permite corrigir um problema, recompilar e voltar ao ponto em que ele
+apareceu com `--state ARQUIVO`. Rodar de novo a partir de um estado, com os
+mesmos comandos, dá exatamente o mesmo resultado. O estado inclui a memória
+de backup: carregar um estado antigo também volta os saves do jogo daquele
+momento.
 
 ## Estrutura
 

@@ -210,7 +210,7 @@ static void advance(control_t *c, saturn_t *sat)
             continue;
         for (char *p = cmd; *p; p++)
             if (*p >= 'A' && *p <= 'Z') *p = (char)(*p + 32);
-        for (char *p = a1; *p && strcmp(cmd, "shot"); p++)
+        for (char *p = a1; *p && (!strcmp(cmd, "hold") || !strcmp(cmd, "press") || !strcmp(cmd, "speed")); p++)
             if (*p >= 'A' && *p <= 'Z') *p = (char)(*p + 32);
 
         if (!strcmp(cmd, "step")) {
@@ -246,6 +246,26 @@ static void advance(control_t *c, saturn_t *sat)
             unsigned size = k >= 4 ? (unsigned)atoi(a3) : 1;
             if (size != 1 && size != 2 && size != 4) size = 1;
             saturn_write(sat, (u32)strtoul(a1, NULL, 16), (u32)strtoul(a2, NULL, 16), size);
+        } else if (!strcmp(cmd, "save") || !strcmp(cmd, "load")) {
+            char path[1024], err[256] = "";
+            file_path(c, k >= 2 ? a1 : "state", path, sizeof path);
+            bool save = cmd[0] == 's';
+            if (save ? saturn_state_save(sat, path, err, sizeof err)
+                     : saturn_state_load(sat, path, err, sizeof err)) {
+                out_add(c, "%s %s", save ? "saved" : "loaded", path);
+                if (!save) {
+                    c->still_since = sat->vdp2.frame;
+                    c->irq_count = sat->master.interrupts;
+                    c->irq_frame = sat->vdp2.frame;
+                    c->illegal_seen[0] = sat->master.illegal;
+                    c->illegal_seen[1] = sat->slave.illegal;
+                    c->illegal_seen[2] = sat->sound_cpu.illegal;
+                    c->start_frame = sat->vdp2.frame;
+                }
+            } else {
+                out_add(c, "%s: %s", cmd, err);
+                c->next = NULL;
+            }
         } else if (!strcmp(cmd, "speed") && k >= 2) {
             c->realtime = strcmp(a1, "max") != 0;
         } else if (!strcmp(cmd, "status")) {
@@ -340,6 +360,10 @@ void control_frame(control_t *c, saturn_t *sat)
         return;
     if (!had && c->anomaly[0]) {
         shot(c, sat, "anomaly.png");
+        char path[1024], err[256];
+        file_path(c, "anomaly.state", path, sizeof path);
+        if (saturn_state_save(sat, path, err, sizeof err))
+            out_add(c, "saved %s", path);
         send_reply(c, sat);
         return;
     }

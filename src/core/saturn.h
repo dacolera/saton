@@ -233,6 +233,13 @@ void saturn_reset(saturn_t *sat);
  * ahead first; it is still the same run every time. */
 #define SAT_CPU_SLICE 64
 
+/* Save states: the whole machine in a file, to go back to later with the
+ * same disc, in a build whose saturn_t has not changed. Called between frames, never in the
+ * middle of a turn. The BIOS and the settings of this run (cpu_slice,
+ * render, verbose) stay as they are; the backup RAM goes back too. */
+bool saturn_state_save(saturn_t *sat, const char *path, char *err, size_t errcap);
+bool saturn_state_load(saturn_t *sat, const char *path, char *err, size_t errcap);
+
 int  saturn_step(saturn_t *sat);
 /* The same for a whole turn of the master: every instruction it may run
  * before the slave or the devices are due. Returns cycles. */
