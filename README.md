@@ -187,8 +187,12 @@ controle, sem janela: cada jogo roda alguns minutos de console com Start e A
 apertados de tempos em tempos, com uma imagem a cada 30 segundos.
 
 ```
-tools/sweep.sh --bios BIOS --out SAIDA [--minutes 3] [--jobs N] [--match TEXTO] PASTA
+tools/sweep.sh --bios BIOS --out SAIDA [--minutes 3] [--jobs N] [--match TEXTO]
+               [--list ARQUIVO] PASTA
 ```
+
+`--list` roda só os discos listados na primeira coluna do arquivo, no mesmo
+formato do `summary.tsv`.
 
 `SAIDA/summary.tsv` traz uma linha por disco com o resultado (`ok`,
 `anomaly`, `hang` quando nenhum quadro termina por um minuto, `crash`,
@@ -196,6 +200,24 @@ tools/sweep.sh --bios BIOS --out SAIDA [--minutes 3] [--jobs N] [--match TEXTO] 
 tem sua pasta em `SAIDA/games` com as imagens, a última resposta e, nas
 anomalias, o estado gravado. Com o ImageMagick instalado saem também folhas
 de contato (`sheet-NNN.png`) com a última imagem de cada jogo.
+
+### Linha de base contra regressões
+
+`tests/baseline.tsv` guarda o resultado de cada disco da biblioteca na
+última varredura completa aceita, com o commit de onde ela saiu.
+`tools/regress.sh` roda de novo só os discos que estavam `ok` e acusa os que
+deixaram de estar; cada um passa uma segunda vez antes de contar como
+regressão, para separar mudança real de resultado instável. Sai com
+código 1 quando há regressão.
+
+```
+tools/regress.sh --bios BIOS [--jobs N] [--all] [--update] PASTA
+```
+
+`--all` roda a biblioteca inteira e mostra também o que melhorou;
+`--all --update` grava o resultado como nova linha de base, depois de uma
+mudança conferida e aceita. Sem `tests/baseline.tsv`, `--all --update` cria
+a primeira.
 
 Sem `--region`, o código de área vem do próprio disco: América do Norte
 quando o disco aceita, senão Japão, senão a primeira região que ele lista.
