@@ -87,6 +87,7 @@ typedef struct vdp1 {
     int  sys_x, sys_y;                 /* system clipping, lower right */
     int  user_x0, user_y0, user_x1, user_y1;
     u64  commands;         /* drawn so far, for statistics */
+    u64  spent;            /* pixels walked in the list being drawn */
 } vdp1_t;
 
 #define CD_BLOCKS     200

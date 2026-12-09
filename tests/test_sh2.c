@@ -1355,6 +1355,33 @@ static void test_flac(void)
 
 /* VDP1 in high resolution: a 1024 x 256 frame buffer with one byte per
  * pixel, read by the VDP2 without doubling. */
+/* A list that never ends is cut once its time is up: what was drawn
+ * stays, and neither the end flag nor the end interrupt comes. */
+static void test_vdp1_budget(void)
+{
+    saturn_t *sat = idle_machine();
+    if (!sat) { fails++; puts("FAIL: saturn_create"); return; }
+
+    static const s16 clip[8] = { 0, 0, 0, 0, 319, 223, 0, 0 };
+    static const s16 full[8] = { 0, 0, 319, 0, 319, 223, 0, 223 };
+    vdp1_cmd(sat, 0, 0x0009, 0, 0, 0, 0, clip);
+    vdp1_cmd(sat, 1, 0x1004, 0x00C0, 0x801F, 0, 0, full);  /* polygon, then jump */
+    saturn_write(sat, 0x05C00000 + 0x20 + 2, 0x20 / 8, 2);  /* ...to itself */
+    sat->vdp1.edsr = 0;
+    saturn_write(sat, 0x05D00004, 1, 2);       /* PTMR: draw now */
+    CHECK_EQ(vdp1_px(sat, 160, 100), 0x801F);
+    CHECK_EQ(sat->vdp1.edsr & 2, 0);
+    CHECK_EQ(sat->vdp1.spent < 2000000, 1);
+
+    /* the same polygon once, then the end: finished */
+    saturn_write(sat, 0x05C00000 + 0x20, 0x0004, 2);
+    saturn_write(sat, 0x05C00000 + 2 * 0x20, 0x8000, 2);
+    saturn_write(sat, 0x05D00004, 1, 2);
+    CHECK_EQ(sat->vdp1.edsr & 2, 2);
+
+    saturn_destroy(sat);
+}
+
 /* Vertex coordinates are 13 bit signed: what programs leave in the three
  * bits above does not count. */
 static void test_vdp1_coordinates(void)
@@ -1865,6 +1892,7 @@ int main(void)
     test_vdp2_scroll_window();
     test_vdp1();
     test_vdp1_coordinates();
+    test_vdp1_budget();
     test_vdp1_manual();
     test_vdp1_hires();
     test_vdp2_interlace();

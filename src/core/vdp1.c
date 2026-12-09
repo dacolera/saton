@@ -83,6 +83,7 @@ static inline int clamp5(int v)
 static void plot(const cmd_t *c, int x, int y, u16 pix, int gu, int gv)
 {
     vdp1_t *v = &c->sat->vdp1;
+    v->spent++;
 
     /* high resolution: 1024 x 256 with one byte for each pixel */
     bool hires = (v->reg[R_TVMR] & 7) == 1;
@@ -345,18 +346,35 @@ static void execute(saturn_t *sat, u32 addr, u16 ctrl)
     }
 }
 
+/* The VDP1 draws about one pixel per clock, and what it has not drawn
+ * when the frame changes is never drawn: the next frame starts the list
+ * again from the top. Exact drawing times are not known, so the list is
+ * cut only after twice the clocks of a frame, counting each pixel walked
+ * (clipped ones too) as one clock and each command read as 16. The
+ * busiest lists of the games tried walk 320 thousand pixels, under a
+ * frame; the cut is for lists that would take dozens of frames on the
+ * console, which some games build on purpose and the console simply
+ * leaves unfinished. */
+#define DRAW_FRAMES 2
+#define COMMAND_CLOCKS 16
+
 static void draw_list(saturn_t *sat)
 {
     vdp1_t *v = &sat->vdp1;
     u32 addr = 0, ret = 0;
     bool in_call = false;
+    u64 budget = (u64)sat->vdp2.cycles_per_line * 263 * DRAW_FRAMES;
 
+    v->spent = 0;
     for (int count = 0; count < 4096; count++) {
         u16 ctrl = vr16(sat, addr);
         u32 next = addr + 0x20;
 
         if (ctrl & 0x8000)
             break;
+        v->spent += COMMAND_CLOCKS;
+        if (v->spent > budget)
+            return; /* out of time: no end flag, no end interrupt */
         if (!(ctrl & 0x4000))
             execute(sat, addr, ctrl);
         v->copr = (u16)(addr >> 3);
