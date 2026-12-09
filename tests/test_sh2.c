@@ -1307,6 +1307,7 @@ static void test_vdp1_manual(void)
     static const s16 clip[8] = { 0, 0, 0, 0, 319, 223, 0, 0 };
     static const s16 quad[8] = { 0, 0, 3, 0, 3, 3, 0, 3 };
 
+    sat->vdp2.line = 100; /* requests made in the middle of a frame wait for the next one */
     vdp1_cmd(sat, 0, 0x0009, 0, 0, 0, 0, clip);
     vdp1_cmd(sat, 1, 0x0004, 0x00C0, 0x801F, 0, 0, quad);
     saturn_write(sat, 0x05C00000 + 2 * 0x20, 0x8000, 2);
@@ -1367,6 +1368,23 @@ static void test_vdp1_manual(void)
     saturn_write(sat, 0x05D00000, 0, 2);
     CHECK_EQ(sat->vdp1.draw, shown);
     CHECK_EQ(FB_PX(sat, shown, 60, 60), 0);
+
+    /* VBE on through the vertical blanking, the change asked for right
+     * after VBlank-OUT: the change is made at once, so the frame erased
+     * in the blanking is drawn on and the other one is shown */
+    shown = sat->vdp1.draw ^ 1;
+    be_write(&sat->vdp1.fb[shown][(70 * 512 + 70) * 2], 0x4321, 2);
+    saturn_write(sat, 0x05D00000, 8, 2);       /* VBE, from VBlank-IN */
+    vdp1_frame_start(sat);                     /* the blanking ends: erases */
+    CHECK_EQ(FB_PX(sat, shown, 70, 70), 0);
+    sat->vdp2.line = 0;
+    sat->vdp2.hblank = false;
+    saturn_write(sat, 0x05D00000, 0, 2);
+    saturn_write(sat, 0x05D00002, 3, 2);       /* change, on the first line */
+    CHECK_EQ(sat->vdp1.draw, shown);           /* drawing on the erased one */
+    CHECK_EQ(FB_PX(sat, sat->vdp1.draw ^ 1, 70, 70), 0);
+    vdp1_frame_start(sat);                     /* and no second change */
+    CHECK_EQ(sat->vdp1.draw, shown);
 
     saturn_destroy(sat);
 }
