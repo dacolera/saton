@@ -4,6 +4,7 @@
 #include "hal.h"
 #include "sound.h"
 #include "control.h"
+#include "gamedb.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -210,6 +211,7 @@ int main(int argc, char **argv)
     u64 steps = 1000000, frames = 0, trace_after = 0;
     unsigned region = 0;
     int cart = SAT_CART_RAM4M;
+    bool cart_given = false;
     int cpu_slice = -1;
     bool jit = true;
     bool trace = false, verbose = false, threads = true, use_window = false, fullscreen = false;
@@ -247,6 +249,7 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "--region") && i + 1 < argc) region = (unsigned)strtoul(argv[++i], NULL, 0);
         else if (!strcmp(argv[i], "--cart") && i + 1 < argc) {
             const char *t = argv[++i];
+            cart_given = true;
             if (!strcmp(t, "ram4m"))      cart = SAT_CART_RAM4M;
             else if (!strcmp(t, "ram1m")) cart = SAT_CART_RAM1M;
             else if (!strcmp(t, "none"))  cart = SAT_CART_NONE;
@@ -275,7 +278,6 @@ int main(int argc, char **argv)
     sat->verbose = verbose;
     sat->vdp2.render = ppm != NULL || use_window || autoplay || stall_exit || control_dir;
     sat->smpc.region = (u8)(region & 0xF);
-    saturn_set_cart(sat, cart);
     if (jit && !trace)
         saturn_jit_start(sat); /* where it cannot be had, everything is interpreted */
     if (cpu_slice >= 0)
@@ -283,6 +285,8 @@ int main(int argc, char **argv)
     if (sat->vdp2.render && threads)
         vdp2_thread_start(sat);
 
+    game_id_t game = { "", "" };
+    const game_profile_t *profile = NULL;
     if (disc) {
         char err[256] = "";
         sat->cd.disc = disc_open(disc, err, sizeof err);
@@ -292,7 +296,17 @@ int main(int argc, char **argv)
         }
         if (!region)
             sat->smpc.region = disc_region(sat->cd.disc);
+        if (game_id_read(sat->cd.disc, &game)) {
+            profile = game_profile_find(&game);
+            /* the cartridge a game came with, unless one was asked for */
+            if (profile && profile->cart >= 0 && !cart_given)
+                cart = profile->cart;
+            if (profile && profile->needs)
+                fprintf(stderr, "%s %s needs %s, which the emulator does not have\n",
+                        game.product, game.version, profile->needs);
+        }
     }
+    saturn_set_cart(sat, cart);
     if (bios && !saturn_load_bios(sat, bios)) {
         fprintf(stderr, "cannot load BIOS %s (need a 512K image)\n", bios);
         return 1;
@@ -383,6 +397,14 @@ int main(int argc, char **argv)
         }
         if (!frames)
             steps = UINT64_MAX;
+        if (game.product[0]) {
+            char id[24];
+            snprintf(id, sizeof id, "%s %s", game.product, game.version);
+            for (char *p = id; *p; p++)
+                if (*p < 32 || *p > 126 || *p == '"' || *p == '\\')
+                    *p = '?'; /* it goes into JSON as it is */
+            control_set_game(ctl, id, profile ? profile->needs : NULL);
+        }
         fprintf(stderr, "control mode: waiting for commands at %s/saton.sock\n", control_dir);
     }
     u64 shown = 0, stall_since = 0;

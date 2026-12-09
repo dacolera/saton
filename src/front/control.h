@@ -37,5 +37,8 @@ void control_poll(control_t *c, saturn_t *sat, int timeout_ms);
 u16  control_pad(const control_t *c); /* buttons held, active low */
 bool control_realtime(const control_t *c);
 bool control_quit(const control_t *c);
+/* The disc's identity and what it needs that the emulator lacks (NULL:
+ * nothing), for the answers. */
+void control_set_game(control_t *c, const char *id, const char *needs);
 
 #endif

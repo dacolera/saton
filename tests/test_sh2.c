@@ -2,6 +2,7 @@
 #include "saturn.h"
 #include "codecs.h"
 #include "hal.h"
+#include "gamedb.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -748,6 +749,20 @@ static void spin(saturn_t *sat, int cycles)
 {
     while (cycles > 0)
         cycles -= saturn_step(sat);
+}
+
+static void test_game_profiles(void)
+{
+    game_id_t id = { "T-13308G", "V1.001" };
+    const game_profile_t *p = game_profile_find(&id);
+    CHECK_EQ(p != NULL, true);
+    CHECK_EQ(p && p->needs != NULL, true);         /* any version */
+    strcpy(id.version, "V9.999");
+    CHECK_EQ(game_profile_find(&id) == p, true);
+    strcpy(id.product, "T-13308");                 /* the whole number only */
+    CHECK_EQ(game_profile_find(&id) == NULL, true);
+    strcpy(id.product, "");
+    CHECK_EQ(game_profile_find(&id) == NULL, true);
 }
 
 static void test_cart(void)
@@ -2463,6 +2478,7 @@ int main(void)
     test_save_state();
     test_smpc();
     test_cart();
+    test_game_profiles();
     test_scu_and_timing();
     test_vdp2_render();
     test_vdp2_rotation();

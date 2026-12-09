@@ -196,7 +196,8 @@ formato do `summary.tsv`.
 
 `SAIDA/summary.tsv` traz uma linha por disco com o resultado (`ok`,
 `anomaly`, `hang` quando nenhum quadro termina por um minuto, `crash`,
-`black` ou `frozen`), o quadro alcançado e o detalhe da anomalia; cada jogo
+`black`, `frozen` ou `needs`, quando o jogo exige hardware que o emulador
+não tem, como o cartucho de ROM que veio com ele), o quadro alcançado e o detalhe da anomalia; cada jogo
 tem sua pasta em `SAIDA/games` com as imagens, a última resposta e, nas
 anomalias, o estado gravado. Com o ImageMagick instalado saem também folhas
 de contato (`sheet-NNN.png`) com a última imagem de cada jogo.
@@ -224,6 +225,11 @@ quando o disco aceita, senão Japão, senão a primeira região que ele lista.
 
 O slot de cartucho vem com o cartucho de RAM expandida de 4 MB, que muitos
 jogos de luta da Capcom e da SNK exigem; `--cart none` deixa o slot vazio.
+
+O núcleo tem perfis internos por jogo (`src/core/gamedb.c`), identificados
+pelo número de produto e pela versão no cabeçalho do disco: o cartucho que
+o jogo pede e o hardware que ele exige e o emulador não tem. Não são
+configurações de quem joga; `--cart` continua valendo acima do perfil.
 
 ## Estrutura
 
