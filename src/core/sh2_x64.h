@@ -69,7 +69,7 @@ struct sh2_jit {
      * write by themselves, found through the same 512K pages as the
      * memory (mirrors share them). */
     u32        *genpage[256];
-    u32         gens[8][128];
+    u32         gens[16][128];  /* work RAM 4, cartridge RAM up to 8 */
     u32         gen_fixed;           /* for memory that is never written */
     /* Pieces of host code every block uses, made once at the start of
      * the code memory: the slow ways of reading and writing by size, the
@@ -92,8 +92,11 @@ static void jit_setup(sh2_jit_t *j, const sh2_t *s)
         for (k = 0; k < i && s->bus.wpage[k] != s->bus.wpage[i]; k++)
             ;
         if (k < i)        j->genpage[i] = j->genpage[k];
-        else if (n < 8)   j->genpage[i] = j->gens[n++];
-        else              j->no_links = true; /* more than was planned for: every block is compared */
+        else if (n < 16)  j->genpage[i] = j->gens[n++];
+        else { /* more than was planned for: share the last counters, compare every block */
+            j->genpage[i] = j->gens[15];
+            j->no_links = true;
+        }
     }
 }
 

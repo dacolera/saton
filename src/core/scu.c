@@ -94,6 +94,40 @@ static void dma_copy(saturn_t *sat, u32 *src_p, u32 *dst_p, u32 count, u32 read_
     *dst_p = dst;
 }
 
+/* The copy itself is done at once, but the end interrupt comes a little
+ * later. Programs start a transfer and only then mark it busy, counting on
+ * the interrupt to clear the mark; an end that arrives before the next
+ * instruction leaves the mark set for good. The delay is short and fixed:
+ * one that grows with the size of the transfer leaves other programs
+ * waiting on an end that comes too late for them. */
+#define DMA_END_CYCLES 32
+
+static void dma_finish(saturn_t *sat, int level)
+{
+    sat->scu.dma_end[level] = DMA_END_CYCLES;
+}
+
+void scu_tick(saturn_t *sat, int cycles)
+{
+    for (int level = 0; level < 3; level++) {
+        s32 *t = &sat->scu.dma_end[level];
+        if (*t > 0 && (*t -= cycles) <= 0) {
+            *t = 0;
+            scu_raise(sat, SCU_INT_DMA0_END - level);
+        }
+    }
+}
+
+/* Master cycles until the next end interrupt, or INT_MAX. */
+int scu_next_event(const saturn_t *sat)
+{
+    int next = 0x7FFFFFFF;
+    for (int level = 0; level < 3; level++)
+        if (sat->scu.dma_end[level] > 0 && sat->scu.dma_end[level] < next)
+            next = sat->scu.dma_end[level];
+    return next;
+}
+
 /* A table that never ends would hang the machine; no program needs this many. */
 #define DMA_INDIRECT_MAX 1024
 
@@ -135,7 +169,7 @@ static void dma_run(saturn_t *sat, int level)
         if (r[5] & 0x00000100) r[1] = dst;   /* write address update */
     }
     r[4] &= ~1u;
-    scu_raise(sat, SCU_INT_DMA0_END - level);
+    dma_finish(sat, level);
 }
 
 void scu_dma_trigger(saturn_t *sat, int factor)

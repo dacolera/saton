@@ -35,7 +35,7 @@ nenhum é jogável ainda: falta boa parte do vídeo.
 | Saída de som | Linux, protocolo nativo do PulseAudio falado direto pelo socket (sem libpulse), junto com a janela |
 | Áudio de CD | As faixas de áudio tocam em velocidade simples pela entrada externa do SCSP, com repetição |
 | Memória de backup | Os 64 KB do endereço 0180000 ficam num arquivo entre uma execução e outra: com `--window`, em `~/.local/share/saton/backup.bin` (ou `$XDG_DATA_HOME/saton`); com `--backup ARQUIVO`, onde for indicado; `--no-backup` desliga. O arquivo é gravado um segundo depois de o jogo terminar de salvar, e ao sair, sempre por inteiro (um arquivo novo que só toma o lugar do antigo quando está completo). Sem janela e sem `--backup` a memória começa sem nenhum jogo salvo, para as imagens geradas não dependerem deles. Uma memória vazia (arquivo novo ou nenhum) começa formatada, como num console que já passou pela configuração inicial; sem isso muitos jogos só pedem para ir ao gerenciador de memória |
-| Cartucho | Ainda não |
+| Cartucho | Cartucho de RAM expandida de 4 MB (padrão) ou de 1 MB, escolhido com `--cart ram4m`, `ram1m` ou `none`. O de 4 MB também atende os jogos feitos para o de 1 MB. Cartuchos de ROM (como o do King of Fighters '95) e de dados ainda não |
 
 Simplificações conhecidas: contagem de ciclos aproximada, sem emulação de cache,
 sem exceção de erro de endereço, WDT/SCI internos ausentes, DMA do DSP só no caso comum. No VDP2 falta seguir as restrições de banco de VRAM
@@ -162,12 +162,15 @@ saton --send /tmp/sat "speed max" "step 600" "press start" "step 120" "shot"
 A resposta é um objeto JSON com o quadro, os PCs das CPUs, contagens de
 interrupções e de instruções ilegais, o estado do CD, quantos quadros a imagem
 está parada e o que os comandos imprimiram. Um vigia confere cada quadro:
-instrução ilegal em qualquer CPU, a CPU principal executando fora da memória
+instrução ilegal num dos SH-2, a CPU principal executando fora da memória
 ou passando 10 segundos sem atender interrupção interrompem o pedido na hora,
 gravam `DIR/anomaly.png` e `DIR/anomaly.state` e voltam com `"anomaly"` preenchido (e `--send`
 sai com código 2). Com janela, o ritmo padrão é o do console, para quem
 estiver assistindo; sem janela, ou com `speed max`, os quadros correm o mais
-rápido possível e o som fica mudo.
+rápido possível e o som fica mudo. Uma instrução ilegal no 68000 de som
+só entra como nota em `"out"`: os jogos reiniciam essa CPU num programa
+provisório enquanto carregam o de verdade, e ela pode passar por dados até
+o reinício seguinte.
 
 Um estado gravado vale para o mesmo disco e para builds em que a estrutura
 da máquina não mudou de tamanho; mudanças só no código são aceitas, o que
@@ -196,6 +199,9 @@ de contato (`sheet-NNN.png`) com a última imagem de cada jogo.
 
 Sem `--region`, o código de área vem do próprio disco: América do Norte
 quando o disco aceita, senão Japão, senão a primeira região que ele lista.
+
+O slot de cartucho vem com o cartucho de RAM expandida de 4 MB, que muitos
+jogos de luta da Capcom e da SNK exigem; `--cart none` deixa o slot vazio.
 
 ## Estrutura
 

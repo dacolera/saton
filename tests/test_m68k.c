@@ -210,6 +210,7 @@ static void test_exceptions(void)
     CHECK_EQ(MEM16(0x7FFA), 0x2700); CHECK_EQ(MEM32(0x7FFC), 0x402);
     step(2); CHECK_EQ(cpu.pc, 0x402); CHECK_EQ(cpu.d[6], 0x11); CHECK_EQ(cpu.a[7], 0x8000);
     step(1); CHECK_EQ(cpu.pc, 0x620); CHECK_EQ(MEM32(0x7FFC), 0x402);
+    CHECK_EQ(cpu.illegal, 1); CHECK_EQ(cpu.illegal_pc, 0x402); CHECK_EQ(cpu.illegal_op, 0x4AFC);
     step(3); CHECK_EQ(cpu.pc, 0x404); CHECK_EQ(cpu.d[7], 0x44);
     step(2); CHECK_EQ(cpu.pc, 0x640); CHECK_EQ(MEM32(0x7FFC), 0x408);
     step(2); CHECK_EQ(cpu.pc, 0x408); CHECK_EQ(cpu.d[5], 0x55);

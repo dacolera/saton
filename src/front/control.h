@@ -21,8 +21,8 @@
  *
  * The answer is a JSON object with the state of the machine, what the
  * commands printed, and the anomaly that stopped the request, if any.
- * A watchdog looks at every frame: an illegal instruction, the main CPU
- * running outside memory or taking no interrupt for 10 seconds stop the
+ * A watchdog looks at every frame: an illegal instruction on an SH-2, the
+ * main CPU running outside memory or taking no interrupt for 10 seconds stop the
  * request at once and leave DIR/anomaly.png and DIR/anomaly.state. */
 typedef struct control control_t;
 

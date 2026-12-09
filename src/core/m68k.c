@@ -223,7 +223,18 @@ static bool ea_is_control(int mode, int reg)
 
 /* ---- instruction groups ----------------------------------------------------- */
 
-#define ILLEGAL() do { c->illegal++; exception(c, 4, c->op_pc); return; } while (0)
+/* An instruction the 68000 does not have: illegal instruction, or the
+ * line A and line F traps. None of them is expected from a sound driver;
+ * they are counted for whoever watches. */
+static void illegal(m68k_t *c, u32 op, int vector)
+{
+    c->illegal++;
+    c->illegal_pc = c->op_pc;
+    c->illegal_op = (u16)op;
+    exception(c, vector, c->op_pc);
+}
+
+#define ILLEGAL() do { illegal(c, op, 4); return; } while (0)
 #define PRIVILEGED() do { if (!(c->sr & M68K_S)) { exception(c, 8, c->op_pc); return; } } while (0)
 
 static const int size_tab[4] = { 1, 2, 4, 0 };
@@ -891,18 +902,18 @@ static void execute(m68k_t *c, u32 op)
     case 0x5: line5(c, op); break;
     case 0x6: line6(c, op); break;
     case 0x7:
-        if (op & 0x0100) { exception(c, 4, c->op_pc); break; }
+        if (op & 0x0100) { illegal(c, op, 4); break; }
         c->d[(op >> 9) & 7] = (u32)(s32)(s8)op; /* MOVEQ */
         set_logic(c, c->d[(op >> 9) & 7], 4);
         break;
     case 0x8: line_logic(c, op, false); break;
     case 0x9: line_arith(c, op, false); break;
-    case 0xA: exception(c, 10, c->op_pc); break;
+    case 0xA: illegal(c, op, 10); break;
     case 0xB: lineB(c, op); break;
     case 0xC: line_logic(c, op, true); break;
     case 0xD: line_arith(c, op, true); break;
     case 0xE: lineE(c, op); break;
-    default:  exception(c, 11, c->op_pc); break;
+    default:  illegal(c, op, 11); break;
     }
 }
 
