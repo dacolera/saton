@@ -75,6 +75,7 @@ void saturn_sync(saturn_t *sat)
         if (sat->scu.dsp.ex)
             scu_dsp_run(sat, c);
         cdblock_tick(sat, c);
+        vdp1_tick(sat, c);
         scsp_tick(sat, c);
         vdp2_tick(sat, c);
     }
