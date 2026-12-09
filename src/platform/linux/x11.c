@@ -739,7 +739,7 @@ void hal_video_present(hal_video_t *w, const u32 *fb, int stride, int width, int
     pthread_mutex_unlock(&w->lock);
 }
 
-void hal_video_wait_frame(hal_video_t *w, long frame_ns)
+int64_t hal_video_wait_frame(hal_video_t *w, long frame_ns)
 {
     struct timespec now;
 
@@ -753,10 +753,11 @@ void hal_video_wait_frame(hal_video_t *w, long frame_ns)
                      (now.tv_nsec - w->next_frame.tv_nsec);
     if (late > 4 * (long long)frame_ns) {
         w->next_frame = now; /* far behind: give up on catching up */
-        return;
+        return late;
     }
     if (late >= 0)
-        return;              /* a little behind: make it up on the next frames */
+        return late;         /* a little behind: make it up on the next frames */
     while (clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &w->next_frame, NULL) == EINTR)
         ;
+    return 0;
 }

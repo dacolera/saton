@@ -3,7 +3,7 @@ CC       ?= gcc
 # came with it (2013 onwards). For the Steam Deck: make ARCH=-march=znver2
 ARCH     ?= -mavx2 -mbmi -mbmi2 -mlzcnt -mmovbe -mfma -mf16c -mpopcnt
 CFLAGS   ?= -O3 -flto -g $(ARCH)
-CFLAGS   += -std=c11 -Wall -Wextra -Wpedantic -Isrc/core -Isrc/hal -pthread
+CFLAGS   += -std=c11 -Wall -Wextra -Wpedantic -Isrc/core -Isrc/hal -Isrc/front -pthread
 PLATFORM ?= linux
 
 # The core: no operating system calls, only src/hal/hal.h.
@@ -15,7 +15,10 @@ CORE_OBJ := $(CORE:%.c=build/%.o)
 SYS_OBJ      := build/src/platform/$(PLATFORM)/sys.o
 PLATFORM_OBJ := $(SYS_OBJ) build/src/platform/$(PLATFORM)/x11.o build/src/platform/$(PLATFORM)/pulse.o
 
-HEADERS := $(wildcard src/core/*.h src/hal/*.h)
+# What every front end shares; no operating system calls either.
+FRONT_OBJ := build/src/front/sound.o
+
+HEADERS := $(wildcard src/core/*.h src/hal/*.h src/front/*.h)
 
 all: build/saton
 
@@ -23,13 +26,16 @@ build/%.o: %.c $(HEADERS)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) -c $< -o $@
 
-build/saton: $(CORE_OBJ) $(PLATFORM_OBJ) build/src/main.o
+build/saton: $(CORE_OBJ) $(FRONT_OBJ) $(PLATFORM_OBJ) build/src/main.o
 	$(CC) $(CFLAGS) $^ -o $@
 
 build/test_sh2: $(CORE_OBJ) $(SYS_OBJ) build/tests/test_sh2.o
 	$(CC) $(CFLAGS) $^ -o $@
 
 build/test_m68k: $(CORE_OBJ) $(SYS_OBJ) build/tests/test_m68k.o
+	$(CC) $(CFLAGS) $^ -o $@
+
+build/test_sound: $(FRONT_OBJ) build/tests/test_sound.o
 	$(CC) $(CFLAGS) $^ -o $@
 
 # The core may only call the HAL and the parts of the C library that do
@@ -49,9 +55,10 @@ check-core:
 	if [ -n "$$bad" ]; then echo "core calls outside the HAL:"; echo "$$bad"; exit 1; fi; \
 	echo "core check: only the HAL and plain C library calls"
 
-test: build/test_sh2 build/test_m68k check-core
+test: build/test_sh2 build/test_m68k build/test_sound check-core
 	./build/test_sh2
 	./build/test_m68k
+	./build/test_sound
 
 clean:
 	rm -rf build

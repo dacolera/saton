@@ -73,7 +73,13 @@ CHD contra o CRC gravado no arquivo.
 
 Com `--window` o emulador abre uma janela, roda a 59,83 quadros por segundo e
 toca o som pelo servidor PulseAudio da sessão (`--volume 0` a `100`; sem servidor
-de som, segue mudo).
+de som, segue mudo). O som do console, a 44,1 kHz, é convertido para 48 kHz
+por um filtro sinc com janela de Kaiser, e a conversão é acelerada ou freada
+em no máximo 1% (inaudível) para manter o buffer do dispositivo no nível que
+ele pediu: os relógios do console, da tela e da placa de som nunca batem
+exatamente, e assim o som não falha nem se atrasa em relação à imagem. Ao
+sair, o emulador informa quantos quadros atrasaram, quantas vezes o som
+faltou, o nível do buffer e a correção aplicada.
 As linhas da imagem são desenhadas em uma thread própria, com resultado
 idêntico ao do desenho em linha; `--no-threads` desliga isso.
 
@@ -127,8 +133,9 @@ src/hal/hal.h           interface entre o núcleo, o front end e a plataforma
 src/platform/linux/sys.c    arquivos, relógio e log
 src/platform/linux/x11.c    janela e teclado pelo protocolo X11
 src/platform/linux/pulse.c  saída de som pelo protocolo do PulseAudio
+src/front/sound.c       conversão de taxa e controle do buffer de som, iguais em toda plataforma
 src/main.c              linha de comando
-tests/                  testes do núcleo
+tests/                  testes do núcleo e da saída de som
 ```
 
 ## Próximos passos

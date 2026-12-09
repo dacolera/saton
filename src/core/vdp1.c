@@ -154,16 +154,15 @@ static void draw_rect(const cmd_t *c, int x0, int y0, int dw, int dh, bool xflip
 
     if (dw <= 0 || dh <= 0)
         return;
-    for (int j = 0; j < dh; j++) {
+    /* only the rows and columns inside the system clipping */
+    int jlo = y0 < 0 ? -y0 : 0, jhi = v->sys_y - y0 < dh - 1 ? v->sys_y - y0 : dh - 1;
+    int ilo = x0 < 0 ? -x0 : 0, ihi = v->sys_x - x0 < dw - 1 ? v->sys_x - x0 : dw - 1;
+    for (int j = jlo; j <= jhi; j++) {
         int y = y0 + j;
-        if (y < 0 || y > v->sys_y)
-            continue;
         int tv = j * c->h / dh;
         if (yflip) tv = c->h - 1 - tv;
-        for (int i = 0; i < dw; i++) {
+        for (int i = ilo; i <= ihi; i++) {
             int x = x0 + i;
-            if (x < 0 || x > v->sys_x)
-                continue;
             int tu = i * c->w / dw;
             if (xflip) tu = c->w - 1 - tu;
             u16 pix;
@@ -173,16 +172,50 @@ static void draw_rect(const cmd_t *c, int x0, int y0, int dw, int dh, bool xflip
     }
 }
 
+/* Narrows [*lo, *hi] to the steps j of a line from v0 by d over n steps
+ * where the coordinate can be within [0, max], or one step after that.
+ * The rounded coordinate is never more than half a pixel from the exact
+ * one, so the exact one is held to [-1, max + 1]; two more steps on each
+ * side cover the division and the step after. */
+static void clip_steps(int v0, int d, int n, int max, int *lo, int *hi)
+{
+    if (d == 0) {
+        if (v0 < 0 || v0 > max)
+            *hi = -1; /* nowhere */
+        return;
+    }
+    /* v0 + d * j / n within [-1, max + 1] */
+    long long a = (long long)(-1 - v0) * n, b = (long long)(max + 1 - v0) * n;
+    long long jl, jh;
+    if (d > 0) { jl = a / d - 2;  jh = b / d + 2; }
+    else       { jl = b / d - 2;  jh = a / d + 2; }
+    if (jl > *lo) *lo = jl > n + 1 ? n + 1 : (int)jl;
+    if (jh < *hi) *hi = jh < -1 ? -1 : (int)jh;
+}
+
 /* One textured line from (x0, y0) to (x1, y1) using texture row tv. */
 static void draw_line(const cmd_t *c, int x0, int y0, int x1, int y1, int tv, int gv, bool xflip)
 {
+    const vdp1_t *v = &c->sat->vdp1;
     int dx = x1 - x0, dy = y1 - y0;
     int n = abs(dx) > abs(dy) ? abs(dx) : abs(dy);
-    int px = x0, py = y0;
+    int px = x0, py = y0, lo = 0, hi = n;
 
     if (n > 4096)
         return;
-    for (int j = 0; j <= n; j++) {
+    /* Only the part of the line that can be inside the system clipping
+     * is walked: plot drops everything else anyway. A step plots its own
+     * point and, on a diagonal, the point with the x of the step before,
+     * hence the one step of slack the narrowing leaves. */
+    clip_steps(x0, dx, n, v->sys_x, &lo, &hi);
+    clip_steps(y0, dy, n, v->sys_y, &lo, &hi);
+    if (lo > hi)
+        return;
+    if (lo > 0) { /* where the step before the first one walked was */
+        px = n ? x0 + (dx * (lo - 1) + (dx >= 0 ? n / 2 : -n / 2)) / n : x0;
+        py = n ? y0 + (dy * (lo - 1) + (dy >= 0 ? n / 2 : -n / 2)) / n : y0;
+    }
+    for (int j = lo; j <= hi; j++) {
         int x = n ? x0 + (dx * j + (dx >= 0 ? n / 2 : -n / 2)) / n : x0;
         int y = n ? y0 + (dy * j + (dy >= 0 ? n / 2 : -n / 2)) / n : y0;
         int tu = c->textured ? j * c->w / (n + 1) : 0;

@@ -2,6 +2,7 @@
 #include "saturn.h"
 #include "disc.h"
 #include "hal.h"
+#include "sound.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -258,12 +259,16 @@ int main(int argc, char **argv)
     u16 script_pad = 0xFFFF;
 
     hal_audio_t *audio = NULL;
+    static sound_out_t sound;
     if (win && volume > 0) {
         char err[256] = "";
-        audio = hal_audio_open("Saton", volume, err, sizeof err);
+        audio = hal_audio_open("Saton", volume, SOUND_LATENCY, err, sizeof err);
         if (!audio)
             fprintf(stderr, "no sound: %s\n", err); /* carry on silent */
     }
+    sound_out_init(&sound, audio);
+    u64 late_frames = 0;
+    s64 latest = 0;
 
     FILE *wav_file = NULL;
     u32 wav_frames = 0;
@@ -306,7 +311,7 @@ int main(int argc, char **argv)
             }
             wav_frames += (u32)sat->scsp.audio_len;
         }
-        hal_audio_write(audio, sat->scsp.audio, sat->scsp.audio_len);
+        sound_out_push(&sound, sat->scsp.audio, sat->scsp.audio_len);
         sat->scsp.audio_len = 0;
         while (script_pos < nscript && script[script_pos].frame <= shown)
             sat->smpc.pad1 = script_pad = script[script_pos++].pad;
@@ -340,12 +345,25 @@ int main(int argc, char **argv)
                 break;
             }
         }
-        if (win)
-            hal_video_wait_frame(win, 16715200L); /* 263 lines at 15734.26 Hz: 59.83 frames per second */
+        if (win) {
+            /* 263 lines at 15734.26 Hz: 59.83 frames per second */
+            s64 late = hal_video_wait_frame(win, 16715200L);
+            if (late > 1000000) /* more than a millisecond */
+                late_frames++;
+            if (late > latest)
+                latest = late;
+        }
     }
     hal_video_close(win);
+    if (win)
+        printf("pace: %llu of %llu frames late, the latest by %.1f ms\n", (unsigned long long)late_frames,
+               (unsigned long long)shown, (double)latest / 1e6);
     if (audio)
-        printf("sound output: %u underruns\n", hal_audio_underruns(audio));
+        printf("sound output: %u underruns; device held %.0f to %.0f ms (target %.0f); "
+               "speed %+.2f%% to %+.2f%%, %+.2f%% at the end\n", hal_audio_underruns(audio),
+               sound.level_min * 1000.0 / HAL_AUDIO_RATE, sound.level_max * 1000.0 / HAL_AUDIO_RATE,
+               sound.target * 1000.0 / HAL_AUDIO_RATE, (sound.speed_min - 1) * 100, (sound.speed_max - 1) * 100,
+               (sound.speed - 1) * 100);
     hal_audio_close(audio);
     if (wav_file) {
         wav_header(wav_file, wav_frames);
