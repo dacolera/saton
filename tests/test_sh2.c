@@ -1225,6 +1225,47 @@ static void test_vdp2_scroll_window(void)
     CHECK_EQ(fb[40], red);
     CHECK_EQ(fb[39], blue);
     CHECK_EQ(fb[0], red);
+    saturn_write(sat, 0x05F8009A, 0, 2);
+
+    /* line window: W0's left and right edges from a table at 0x7000 */
+    saturn_write(sat, 0x05F800D8, 0x8000, 2);     /* LWTA0U: on */
+    saturn_write(sat, 0x05F800DA, 0x3800, 2);     /* LWTA0L: 0x7000 / 2 */
+    saturn_write(sat, 0x05E07004, 8, 2);          /* line 1: 8..13, dots 4..6 */
+    saturn_write(sat, 0x05E07006, 13, 2);
+    saturn_write(sat, 0x05F800D0, 0x0003, 2);     /* W0, transparent outside */
+    vdp2_render_line(sat, 1);
+    CHECK_EQ(fb[VDP2_MAX_W + 5], red);
+    saturn_write(sat, 0x05E07004, 0, 2);          /* line 1: dots 0..3 */
+    saturn_write(sat, 0x05E07006, 7, 2);
+    vdp2_render_line(sat, 1);
+    CHECK_EQ(fb[VDP2_MAX_W + 5], blue);
+    saturn_write(sat, 0x05F800D8, 0, 2);
+    saturn_write(sat, 0x05F800D0, 0, 2);
+
+    /* sprite window: a type 2 sprite dot with only its top bit set marks
+     * dot 0 of line 0 */
+    saturn_write(sat, 0x05F800E0, 0x0012, 2);     /* SPCTL: window on, type 2 */
+    be_write(&sat->vdp1.fb[sat->vdp1.draw ^ 1][0], 0x8000, 2);
+    saturn_write(sat, 0x05F800D0, 0x0020, 2);     /* NBG0: transparent inside */
+    vdp2_render_line(sat, 0);
+    CHECK_EQ(fb[0], blue);
+    saturn_write(sat, 0x05F800D0, 0x0030, 2);     /* transparent outside */
+    vdp2_render_line(sat, 0);
+    CHECK_EQ(fb[0], red);
+    saturn_write(sat, 0x05F800E0, 0x0002, 2);     /* window off: no dot is inside */
+    vdp2_render_line(sat, 0);
+    CHECK_EQ(fb[0], blue);
+    saturn_write(sat, 0x05F800D0, 0, 2);
+
+    /* colour calculation window: NBG0 mixed with the back screen, except
+     * inside W0 (dots 0..4 of lines 0..10) */
+    saturn_write(sat, 0x05F800EC, 0x0001, 2);     /* CCCTL: NBG0 */
+    saturn_write(sat, 0x05F80108, 0x0010, 2);     /* half and half */
+    vdp2_render_line(sat, 0);
+    CHECK_EQ(fb[0] != red, 1);
+    saturn_write(sat, 0x05F800D6, 0x0200, 2);     /* WCTLD: W0 inside */
+    vdp2_render_line(sat, 0);
+    CHECK_EQ(fb[0], red);
 
     saturn_destroy(sat);
 }
