@@ -736,6 +736,38 @@ static void spin(saturn_t *sat, int cycles)
         cycles -= saturn_step(sat);
 }
 
+static void test_cart(void)
+{
+    saturn_t *sat = idle_machine();
+
+    /* empty slot: all ones */
+    CHECK_EQ(saturn_read(sat, 0x24FFFFFF, 1), 0xFF);
+    CHECK_EQ(saturn_read(sat, 0x22400000, 4), 0xFFFFFFFF);
+
+    /* 4M extended RAM cartridge */
+    saturn_set_cart(sat, SAT_CART_RAM4M);
+    CHECK_EQ(saturn_read(sat, 0x24FFFFFF, 1), 0x5C);
+    CHECK_EQ(saturn_read(sat, 0x24FFFFFE, 2), 0xFF5C);
+    CHECK_EQ(saturn_read(sat, 0x24FFFFFD, 1), 0xFF);
+    saturn_write(sat, 0x22400000, 0x11223344, 4);
+    saturn_write(sat, 0x227FFFFC, 0x55667788, 4);
+    CHECK_EQ(saturn_read(sat, 0x02400000, 4), 0x11223344);
+    CHECK_EQ(be_read(&sat->cart_ram[0x3FFFFC], 4), 0x55667788);
+    CHECK_EQ(sat->master.bus.rpage[0x4F] == sat->cart_ram + 0x380000, 1);
+    CHECK_EQ(sat->slave.bus.wpage[0x48] == sat->cart_ram, 1);
+
+    /* 1M: two 512K halves at 2400000 and 2600000, nothing in between */
+    saturn_set_cart(sat, SAT_CART_RAM1M);
+    CHECK_EQ(saturn_read(sat, 0x24FFFFFF, 1), 0x5A);
+    saturn_write(sat, 0x22600000, 0xCAFEF00D, 4);
+    CHECK_EQ(be_read(&sat->cart_ram[0x80000], 4), 0xCAFEF00D);
+    CHECK_EQ(saturn_read(sat, 0x22480000, 4), 0xFFFFFFFF);
+    CHECK_EQ(sat->master.bus.rpage[0x49] == NULL, 1);
+    CHECK_EQ(sat->master.bus.rpage[0x4C] == sat->cart_ram + 0x80000, 1);
+
+    saturn_destroy(sat);
+}
+
 static void test_smpc(void)
 {
     saturn_t *sat = idle_machine();
@@ -2332,6 +2364,7 @@ int main(void)
     test_saturn_bus();
     test_save_state();
     test_smpc();
+    test_cart();
     test_scu_and_timing();
     test_vdp2_render();
     test_vdp2_rotation();

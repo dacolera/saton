@@ -42,6 +42,8 @@ static void usage(void)
         "  --ppm FILE   save the last complete frame as a PPM image\n"
         "  --state FILE start from a save state (made in control mode with save)\n"
         "  --wav FILE   record the sound output (44.1 kHz, 16 bit, stereo)\n"
+        "  --cart TYPE  what is in the cartridge slot: ram4m (default), ram1m or none;\n"
+        "               the 4M extended RAM cartridge also serves the games made for the 1M one\n"
         "  --region N   SMPC area code: 1 Japan, 4 North America, 12 Europe...\n"
         "               (default: from the disc, North America when it allows it)\n"
         "  --trace      print every executed instruction\n"
@@ -207,6 +209,7 @@ int main(int argc, char **argv)
     const char *bios = NULL, *bin = NULL, *ppm = NULL, *disc = NULL, *wav = NULL;
     u64 steps = 1000000, frames = 0, trace_after = 0;
     unsigned region = 0;
+    int cart = SAT_CART_RAM4M;
     int cpu_slice = -1;
     bool jit = true;
     bool trace = false, verbose = false, threads = true, use_window = false, fullscreen = false;
@@ -242,6 +245,13 @@ int main(int argc, char **argv)
             script[nscript++].pad = (u16)(*sep == ':' ? strtoul(sep + 1, NULL, 16) : 0xFFFF);
         }
         else if (!strcmp(argv[i], "--region") && i + 1 < argc) region = (unsigned)strtoul(argv[++i], NULL, 0);
+        else if (!strcmp(argv[i], "--cart") && i + 1 < argc) {
+            const char *t = argv[++i];
+            if (!strcmp(t, "ram4m"))      cart = SAT_CART_RAM4M;
+            else if (!strcmp(t, "ram1m")) cart = SAT_CART_RAM1M;
+            else if (!strcmp(t, "none"))  cart = SAT_CART_NONE;
+            else { usage(); return 1; }
+        }
         else if (!strcmp(argv[i], "--trace"))   trace = true;
         else if (!strcmp(argv[i], "--window"))  use_window = true;
         else if (!strcmp(argv[i], "--fullscreen")) use_window = fullscreen = true;
@@ -265,6 +275,7 @@ int main(int argc, char **argv)
     sat->verbose = verbose;
     sat->vdp2.render = ppm != NULL || use_window || autoplay || stall_exit || control_dir;
     sat->smpc.region = (u8)(region & 0xF);
+    saturn_set_cart(sat, cart);
     if (jit && !trace)
         saturn_jit_start(sat); /* where it cannot be had, everything is interpreted */
     if (cpu_slice >= 0)
