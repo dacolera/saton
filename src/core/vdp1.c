@@ -371,7 +371,6 @@ static void execute(saturn_t *sat, u32 addr, u16 ctrl)
 #define DRAW_FRAMES 2
 #define AT_ONCE ((u64)1 << 40) /* the clocks given to a list drawn all at once */
 #define COMMAND_CLOCKS 16
-#define DRAW_COMMANDS 4096
 
 static void draw_start(saturn_t *sat)
 {
@@ -397,13 +396,19 @@ static void draw_run(saturn_t *sat)
         u16 ctrl = vr16(sat, addr);
         u32 next = addr + 0x20;
 
-        if ((ctrl & 0x8000) || v->list_count++ >= DRAW_COMMANDS) {
+        /* No count of commands ends a list: one that never ends gets no
+         * end flag and no end interrupt, as the time it is given runs out
+         * or the frame changes. Stellar Assault leaves a list that jumps
+         * to itself while it loads, so that no frame is changed until it
+         * has the next one ready, then points the jump at the rest. */
+        if (ctrl & 0x8000) {
             v->busy = false;
             v->edsr |= 2; /* CEF: drawing finished in this frame */
             scu_raise(sat, SCU_INT_SPRITE_END);
             scu_dma_trigger(sat, SCU_DMA_SPRITE_END);
             return;
         }
+        v->list_count++;
         v->spent += COMMAND_CLOCKS;
         if (v->clocks >= AT_ONCE && v->spent > budget) {
             if (v->reg[R_FBCR] & 2) { /* manual change: go on as time goes by */

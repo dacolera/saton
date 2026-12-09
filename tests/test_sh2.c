@@ -2092,6 +2092,35 @@ static void test_vdp1_manual_long(void)
     saturn_destroy(sat);
 }
 
+/* A list that jumps to itself has no end: no count of commands gives it
+ * one. Drawn at a change asked for by hand it goes round until the
+ * program points the jump elsewhere, then ends (Stellar Assault). */
+static void test_vdp1_endless(void)
+{
+    saturn_t *sat = idle_machine();
+    if (!sat) { fails++; puts("FAIL: saturn_create"); return; }
+
+    static const s16 clip[8] = { 0, 0, 0, 0, 319, 223, 0, 0 };
+    vdp1_cmd(sat, 0, 0x0009, 0, 0, 0, 0, clip);
+    saturn_write(sat, 0x05C00000 + 0x20, 0x5000, 2);          /* skipped, jump... */
+    saturn_write(sat, 0x05C00000 + 0x20 + 2, 0x20 / 8, 2);    /* ...to itself */
+    saturn_write(sat, 0x05C00000 + 2 * 0x20, 0x8000, 2);
+    saturn_write(sat, 0x05D00004, 2, 2);                      /* PTMR: at the change */
+    saturn_write(sat, 0x05D00002, 3, 2);                      /* FBCR: manual, change */
+    sat->vdp1.edsr = 0;
+    vdp1_frame_start(sat);
+    for (int i = 0; i < sat->vdp2.cycles_per_line * 263 * 4 / 1000; i++)
+        vdp1_tick(sat, 1000);
+    CHECK_EQ(sat->vdp1.busy, 1);
+    CHECK_EQ(sat->vdp1.edsr & 2, 0);
+    CHECK_EQ(sat->vdp1.list_count > 4096, 1);
+    saturn_write(sat, 0x05C00000 + 0x20 + 2, 0x40 / 8, 2);    /* on to the end */
+    vdp1_tick(sat, 1000);
+    CHECK_EQ(sat->vdp1.busy, 0);
+    CHECK_EQ(sat->vdp1.edsr & 2, 2);
+    saturn_destroy(sat);
+}
+
 static void test_vdp1_coordinates(void)
 {
     saturn_t *sat = idle_machine();
@@ -2700,6 +2729,7 @@ int main(void)
     test_vdp1_coordinates();
     test_vdp1_budget();
     test_vdp1_manual_long();
+    test_vdp1_endless();
     test_vdp1_manual();
     test_vdp1_hires();
     test_vdp2_interlace();
