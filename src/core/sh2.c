@@ -21,7 +21,7 @@ enum {
     IO_OCRH  = 0x14, IO_OCRL  = 0x15, IO_TCR  = 0x16, IO_TOCR = 0x17,
     IO_FICRH = 0x18, IO_FICRL = 0x19,
     IO_IPRB  = 0x60, IO_VCRC  = 0x66, IO_VCRD = 0x68,
-    IO_IPRA  = 0xE2,
+    IO_CCR   = 0x92, IO_IPRA = 0xE2,
     IO_DIVU  = 0x100, IO_DIVU_END = 0x140,
     IO_DMAC  = 0x180, IO_VCRDMA0 = 0x1A0, IO_DMAOR = 0x1B0, IO_DMAC_END = 0x1B4,
     IO_BCR1  = 0x1E0
@@ -97,6 +97,11 @@ static u8 onchip_read8(sh2_t *s, unsigned off)
 }
 
 static void frt_set_clock(sh2_t *s);
+static void cache_mode(sh2_t *s);
+static u32  bus_read(sh2_t *s, u32 addr, unsigned size);
+static void bus_write(sh2_t *s, u32 addr, u32 value, unsigned size);
+
+enum { CCR_CE = 0x01, CCR_ID = 0x02, CCR_OD = 0x04, CCR_TW = 0x08, CCR_CP = 0x10 };
 
 static void onchip_write8(sh2_t *s, unsigned off, u8 v)
 {
@@ -112,6 +117,14 @@ static void onchip_write8(sh2_t *s, unsigned off, u8 v)
     case IO_OCRH:  *ocr = (u16)((*ocr & 0x00FF) | (v << 8)); break;
     case IO_OCRL:  *ocr = (u16)((*ocr & 0xFF00) | v); break;
     case IO_FICRH: case IO_FICRL: break; /* read only */
+    case IO_CCR:
+        if (v & CCR_CP) { /* purge: every line invalid, LRU back to 0 */
+            memset(s->cache_tag, 0, sizeof s->cache_tag);
+            memset(s->cache_lru, 0, sizeof s->cache_lru);
+        }
+        s->io[off] = (u8)(v & ~CCR_CP); /* CP reads back as 0 */
+        cache_mode(s);
+        break;
     case IO_BCR1 + 2: /* bit 15 is the MASTER pin: 0 = master, 1 = slave */
         s->io[off] = (u8)((v & 0x7F) | (s->is_slave ? 0x80 : 0));
         break;
@@ -154,7 +167,7 @@ static void dmac_run(sh2_t *s)
         if (count == 0)
             count = 0x1000000;
         while (count--) {
-            sh2_mem_write(s, dst, sh2_mem_read(s, src, size), size);
+            bus_write(s, dst, bus_read(s, src, size), size);
             if (sm == 1) src += size; else if (sm == 2) src -= size;
             if (dm == 1) dst += size; else if (dm == 2) dst -= size;
         }
@@ -258,7 +271,153 @@ static inline void idle_op(sh2_t *s, u16 op)
     s->idle.nops++;
 }
 
+/* ------------------------------------------------------------------------
+ * Cache
+ * ---------------------------------------------------------------------- */
+
+/* The six LRU bits say, for each pair of ways (0-1, 0-2, 0-3, 1-2, 1-3,
+ * 2-3, from bit 5 down), which of the two was used last. Using a way
+ * clears and sets its own three of them. */
+static const u8 lru_clear[4] = { 0x38, 0x06, 0x01, 0x00 };
+static const u8 lru_set[4]   = { 0x00, 0x20, 0x14, 0x0B };
+
+static void cache_mode(sh2_t *s)
+{
+    s->cache_on = (s->io[IO_CCR] & CCR_CE) != 0;
+    s->cache_fast = s->cache_on && !(s->io[IO_CCR] & CCR_TW);
+    /* with the cache on, translated code leaves reads and writes of the
+     * cached area (the first 512M) to the helpers */
+    s->jit_fast = s->cache_on ? 0x400 : 0x800;
+}
+
+/* The way that holds addr, or -1. In two way mode ways 0 and 1 are RAM. */
+static inline int cache_find(const sh2_t *s, u32 addr)
+{
+    const u32 *t = s->cache_tag[(addr >> 4) & 63];
+    u32 tag = (addr & 0x1FFFFC00u) | 1;
+
+    if (t[3] == tag) return 3;
+    if (t[2] == tag) return 2;
+    if (s->io[IO_CCR] & CCR_TW) return -1;
+    if (t[1] == tag) return 1;
+    if (t[0] == tag) return 0;
+    return -1;
+}
+
+static inline unsigned cache_victim(const sh2_t *s, unsigned lru)
+{
+    if (s->io[IO_CCR] & CCR_TW) return (lru & 0x01) ? 2 : 3;
+    if ((lru & 0x38) == 0x38)   return 0;
+    if ((lru & 0x26) == 0x06)   return 1;
+    if ((lru & 0x15) == 0x01)   return 2;
+    return 3;
+}
+
+static inline u8 *cache_data(sh2_t *s, u32 addr, int way)
+{
+    return &s->cache_ram[((u32)way << 10) | (addr & 0x3F0)];
+}
+
+/* A read of plain memory at addr (page = its 512K) through the cache: the
+ * line it is in, filled first on a miss unless fill is false, in which
+ * case NULL means read the memory itself. */
+static inline u8 *cache_read_line(sh2_t *s, u32 addr, const u8 *page, bool fill)
+{
+    unsigned set = (addr >> 4) & 63;
+    int way = cache_find(s, addr);
+
+    if (way < 0) {
+        if (!fill)
+            return NULL;
+        way = (int)cache_victim(s, s->cache_lru[set]);
+        s->cache_tag[set][way] = (addr & 0x1FFFFC00u) | 1;
+        memcpy(cache_data(s, addr, way), page + (addr & 0x7FFF0), 16);
+    }
+    s->cache_lru[set] = (u8)((s->cache_lru[set] & ~lru_clear[way]) | lru_set[way]);
+    return cache_data(s, addr, way);
+}
+
+/* What the CPU would read at addr of the cached area right now, without
+ * using the cache for it: for looking, not for running. */
+static u32 cache_peek(sh2_t *s, u32 addr, unsigned size)
+{
+    int way = s->cache_on ? cache_find(s, addr) : -1;
+
+    if (way >= 0)
+        return be_read(cache_data(s, addr, way) + (addr & 15), size);
+    return be_read(s->bus.rpage[(addr >> 19) & 0xFF] + (addr & 0x7FFFF), size);
+}
+
+/* The instructions from pc for len bytes being fetched, line by line. */
+static void cache_fetch_run(sh2_t *s, u32 pc, u32 len)
+{
+    const u8 *page = s->bus.rpage[(pc >> 19) & 0xFF];
+    bool fill = !(s->io[IO_CCR] & CCR_ID);
+
+    if (!page)
+        return;
+    for (u32 a = pc & ~15u; a < pc + len; a += 16)
+        cache_read_line(s, a, page, fill);
+}
+
+/* Address array (0x60000000): entry from bits 9-4, way from CCR.W1-W0. */
+static u32 cache_array_read(const sh2_t *s, u32 addr)
+{
+    unsigned set = (addr >> 4) & 63, way = (s->io[IO_CCR] >> 6) & 3;
+    u32 t = s->cache_tag[set][way];
+
+    return (t & 0x1FFFFC00u) | ((u32)s->cache_lru[set] << 4) | ((t & 1) << 2);
+}
+
+static void cache_array_write(sh2_t *s, u32 addr, u32 v)
+{
+    unsigned set = (addr >> 4) & 63, way = (s->io[IO_CCR] >> 6) & 3;
+
+    s->cache_tag[set][way] = (v & 0x1FFFFC00u) | ((v >> 2) & 1);
+    s->cache_lru[set] = (u8)((v >> 4) & 0x3F);
+}
+
+/* Associative purge (0x40000000): the line holding addr, if any, is let go. */
+static void cache_purge_line(sh2_t *s, u32 addr)
+{
+    u32 *t = s->cache_tag[(addr >> 4) & 63], tag = (addr & 0x1FFFFC00u) | 1;
+
+    for (int w = 0; w < 4; w++)
+        if (t[w] == tag)
+            t[w] = 0;
+}
+
 #define FTCSR_ADDR 0xFFFFFE11u
+
+/* The bus as the DMAC sees it: the cached area is no different from the
+ * cache-through one, and the cache is neither looked at nor changed. */
+static u32 bus_read(sh2_t *s, u32 addr, unsigned size)
+{
+    addr &= ~(u32)(size - 1);
+    if (addr < 0x40000000u) {
+        const u8 *page = s->bus.rpage[(addr >> 19) & 0xFF];
+        if (page)
+            return be_read(page + (addr & 0x7FFFF), size);
+        return s->bus.read(s->bus.ctx, addr & 0x07FFFFFF, size);
+    }
+    return sh2_mem_read(s, addr, size);
+}
+
+static void bus_write(sh2_t *s, u32 addr, u32 value, unsigned size)
+{
+    addr &= ~(u32)(size - 1);
+    if (addr < 0x40000000u) {
+        u8 *page = s->bus.wpage[(addr >> 19) & 0xFF];
+        if (page) {
+            if (s->jit)
+                sh2_jit_touch(s->jit, addr);
+            be_write(page + (addr & 0x7FFFF), value, size);
+        } else
+            s->bus.write(s->bus.ctx, addr & 0x07FFFFFF, value, size);
+        return;
+    }
+    sh2_mem_write(s, addr, value, size);
+}
 
 u32 sh2_mem_read(sh2_t *s, u32 addr, unsigned size)
 {
@@ -266,15 +425,29 @@ u32 sh2_mem_read(sh2_t *s, u32 addr, unsigned size)
     switch (addr >> 29) {
     case 0: case 1: { /* cached and cache-through views of the same bus */
         const u8 *page = s->bus.rpage[(addr >> 19) & 0xFF];
+        u32 v;
         if (page) {
-            u32 v = be_read(page + (addr & 0x7FFFF), size);
+            const u8 *line = NULL;
+            if (s->cache_on && addr < 0x20000000u)
+                line = cache_read_line(s, addr, page, !(s->io[IO_CCR] & CCR_OD));
+            v = line ? be_read(line + (addr & 15), size) : be_read(page + (addr & 0x7FFFF), size);
             if (s->idle.tracking)
                 idle_note(s, addr, size, v);
             return v;
         }
         s->idle.tracking = false; /* a device: reading it may not be repeatable */
+        if (s->cache_on && addr < 0x20000000u) {
+            /* devices are not filled into the cache, but a line put there
+             * through the address array is still found */
+            int way = cache_find(s, addr);
+            if (way >= 0)
+                return be_read(cache_data(s, addr, way) + (addr & 15), size);
+        }
         return s->bus.read(s->bus.ctx, addr & 0x07FFFFFF, size);
     }
+    case 3:
+        s->idle.tracking = false;
+        return size == 4 ? cache_array_read(s, addr) : 0;
     case 6:
         s->idle.tracking = false;
         return be_read(&s->cache_ram[addr & 0xFFF], size);
@@ -288,6 +461,7 @@ u32 sh2_mem_read(sh2_t *s, u32 addr, unsigned size)
             return onchip_read(s, addr & 0x1FF, size);
         return 0;
     default:
+        s->idle.tracking = false;
         return 0;
     }
 }
@@ -299,6 +473,16 @@ void sh2_mem_write(sh2_t *s, u32 addr, u32 value, unsigned size)
     switch (addr >> 29) {
     case 0: case 1: {
         u8 *page = s->bus.wpage[(addr >> 19) & 0xFF];
+        if (s->cache_on && addr < 0x20000000u) {
+            /* write-through: a line that holds the address takes the
+             * write too, a miss leaves the cache as it was */
+            int way = cache_find(s, addr);
+            if (way >= 0) {
+                unsigned set = (addr >> 4) & 63;
+                be_write(cache_data(s, addr, way) + (addr & 15), value, size);
+                s->cache_lru[set] = (u8)((s->cache_lru[set] & ~lru_clear[way]) | lru_set[way]);
+            }
+        }
         if (page) {
             if (s->jit)
                 sh2_jit_touch(s->jit, addr);
@@ -307,6 +491,13 @@ void sh2_mem_write(sh2_t *s, u32 addr, u32 value, unsigned size)
             s->bus.write(s->bus.ctx, addr & 0x07FFFFFF, value, size);
         break;
     }
+    case 2:
+        cache_purge_line(s, addr);
+        break;
+    case 3:
+        if (size == 4)
+            cache_array_write(s, addr, value);
+        break;
     case 6:
         be_write(&s->cache_ram[addr & 0xFFF], value, size);
         break;
@@ -324,8 +515,14 @@ static inline u32 fetch16(sh2_t *s, u32 pc)
 {
     const u8 *page = pc < 0x40000000u ? s->bus.rpage[(pc >> 19) & 0xFF] : NULL;
 
-    if (page)
+    if (page) {
+        if (s->cache_on && pc < 0x20000000u) {
+            const u8 *line = cache_read_line(s, pc, page, !(s->io[IO_CCR] & CCR_ID));
+            if (line)
+                return be_read(line + (pc & 14), 2);
+        }
         return be_read(page + (pc & 0x7FFFE), 2);
+    }
     return sh2_mem_read(s, pc, 2);
 }
 
@@ -859,6 +1056,7 @@ void sh2_init(sh2_t *s, const sh2_bus_t *bus, bool is_slave)
     memset(s, 0, sizeof(*s));
     s->bus = *bus;
     s->is_slave = is_slave;
+    cache_mode(s);
 }
 
 void sh2_reset(sh2_t *s)
@@ -884,6 +1082,9 @@ void sh2_reset(sh2_t *s)
     s->io[IO_BCR1 + 2] = (u8)(0x03 | (s->is_slave ? 0x80 : 0));
     s->io[IO_BCR1 + 3] = 0xF0;
     frt_set_clock(s);
+    memset(s->cache_tag, 0, sizeof s->cache_tag);
+    memset(s->cache_lru, 0, sizeof s->cache_lru);
+    cache_mode(s); /* CCR = 0: off */
 
     s->pc = mr32(0);
     s->r[15] = mr32(4);
@@ -1026,7 +1227,8 @@ int sh2_idle_check(sh2_t *s)
         if (addr == FTCSR_ADDR)
             v = s->io[IO_FTCSR];
         else
-            v = be_read(s->bus.rpage[(addr >> 19) & 0xFF] + (addr & 0x7FFFF), s->idle.size[i]);
+            v = addr < 0x20000000u ? cache_peek(s, addr, s->idle.size[i])
+                                   : be_read(s->bus.rpage[(addr >> 19) & 0xFF] + (addr & 0x7FFFF), s->idle.size[i]);
         if (v != s->idle.value[i]) {
             s->idle.at_top = false;
             return 0;

@@ -75,6 +75,9 @@ struct sh2_jit {
      * the code memory: the slow ways of reading and writing by size, the
      * way out, and the jump to an address held in a register. */
     u8         *t_read[3], *t_write[3], *t_leave, *t_jump;
+    /* the same through the cache, which look a line up and go on to the
+     * slow ways for anything else, and the fetch of a block's lines */
+    u8         *t_cread[3], *t_cwrite[3], *t_fetch;
     bool        ready, no_links;
     u32         flushes;             /* times the code memory was emptied */
 };
@@ -203,6 +206,9 @@ static void jit_resume(sh2_t *s, bool leave)
 
 static u32 jit_read(sh2_t *s, u32 addr, u32 size)
 {
+    /* plain memory in the cached area: no device looks at the time */
+    if (addr < 0x20000000u && s->bus.rpage[(addr >> 19) & 0xFF])
+        return sh2_mem_read(s, addr, size);
     jit_commit(s);
     u32 v = sh2_mem_read(s, addr, size);
     jit_resume(s, false);
@@ -211,6 +217,10 @@ static u32 jit_read(sh2_t *s, u32 addr, u32 size)
 
 static void jit_write(sh2_t *s, u32 addr, u32 value, u32 size)
 {
+    if (addr < 0x20000000u && s->bus.wpage[(addr >> 19) & 0xFF]) {
+        sh2_mem_write(s, addr, value, size);
+        return;
+    }
     jit_commit(s);
     sh2_mem_write(s, addr, value, size);
     jit_resume(s, false);
@@ -381,7 +391,8 @@ static void mem_read(em_t *e, unsigned size)
 
     e8(e, 0x89); e8(e, 0xC1);                              /* mov ecx, eax */
     e8(e, 0xC1); e8(e, 0xE9); e8(e, 19);                   /* shr ecx, 19 */
-    e8(e, 0x81); e8(e, 0xF9); e32(e, 0x800);               /* cmp ecx, 0x800 */
+    e8(e, 0x81); e8(e, 0xF1); e32(e, 0x400);               /* xor ecx, 0x400: cache-through pages first */
+    e8(e, 0x3B); modrm(e, ECX, OFF(jit_fast));             /* cmp ecx, [jit_fast] */
     e8(e, 0x73); slow1 = e->p; e8(e, 0);                   /* jae slow */
     e8(e, 0x0F); e8(e, 0xB6); e8(e, 0xC9);                 /* movzx ecx, cl */
     e8(e, 0x48); e8(e, 0x8B); e8(e, 0x94); e8(e, 0xCB); e32(e, OFF(bus.rpage)); /* mov rdx, [rbx+rcx*8+rpage] */
@@ -399,7 +410,7 @@ static void mem_read(em_t *e, unsigned size)
     e8(e, 0xEB); done = e->p; e8(e, 0);                    /* jmp done */
     *slow1 = (u8)(e->p - (slow1 + 1));
     *slow2 = (u8)(e->p - (slow2 + 1));
-    call_rel(e, e->j->t_read[size >> 1]);
+    call_rel(e, e->j->t_cread[size >> 1]);
     *done = (u8)(e->p - (done + 1));
 }
 
@@ -410,7 +421,8 @@ static void mem_write(em_t *e, unsigned size)
 
     e8(e, 0x89); e8(e, 0xC1);
     e8(e, 0xC1); e8(e, 0xE9); e8(e, 19);
-    e8(e, 0x81); e8(e, 0xF9); e32(e, 0x800);
+    e8(e, 0x81); e8(e, 0xF1); e32(e, 0x400);
+    e8(e, 0x3B); modrm(e, ECX, OFF(jit_fast));
     e8(e, 0x73); slow1 = e->p; e8(e, 0);
     e8(e, 0x0F); e8(e, 0xB6); e8(e, 0xC9);
     e8(e, 0x48); e8(e, 0x8B); e8(e, 0x94); e8(e, 0xCB); e32(e, OFF(bus.wpage));
@@ -434,8 +446,178 @@ static void mem_write(em_t *e, unsigned size)
     e8(e, 0xEB); done = e->p; e8(e, 0);
     *slow1 = (u8)(e->p - (slow1 + 1));
     *slow2 = (u8)(e->p - (slow2 + 1));
-    call_rel(e, e->j->t_write[size >> 1]);
+    call_rel(e, e->j->t_cwrite[size >> 1]);
     *done = (u8)(e->p - (done + 1));
+}
+
+/* ---- the cache, for the thunks ------------------------------------------ */
+
+static void rel32_to(u8 *at, const u8 *to)
+{
+    u32 rel = (u32)(to - (at + 4));
+    memcpy(at, &rel, 4);
+}
+
+/* jcc rel32 to a place known already */
+static void jcc_to(em_t *e, u8 cc, const u8 *to)
+{
+    e8(e, 0x0F); e8(e, cc); e->p += 4; rel32_to(e->p - 4, to);
+}
+
+/* From eax = address: ecx = set, edx = tag with the valid bit, esi = set * 16. */
+static void cache_index(em_t *e)
+{
+    e8(e, 0x89); e8(e, 0xC1);                              /* mov ecx, eax */
+    e8(e, 0xC1); e8(e, 0xE9); e8(e, 4);                    /* shr ecx, 4 */
+    e8(e, 0x83); e8(e, 0xE1); e8(e, 63);                   /* and ecx, 63 */
+    e8(e, 0x89); e8(e, 0xC2);                              /* mov edx, eax */
+    e8(e, 0x81); e8(e, 0xE2); e32(e, 0x1FFFFC00);          /* and edx, 0x1FFFFC00 */
+    e8(e, 0x83); e8(e, 0xCA); e8(e, 1);                    /* or edx, 1 */
+    e8(e, 0x89); e8(e, 0xCE);                              /* mov esi, ecx */
+    e8(e, 0xC1); e8(e, 0xE6); e8(e, 4);                    /* shl esi, 4 */
+}
+
+/* Looks the line up in the four ways. On a hit the LRU bits are updated,
+ * edx = way * 1024 and the code goes to hit (patched in by the caller,
+ * one place per way, returned in hits); a miss falls through. */
+static void cache_lookup(em_t *e, u8 *hits[4])
+{
+    for (int w = 3; w >= 0; w--) {
+        u8 *next;
+        e8(e, 0x39); e8(e, 0x94); e8(e, 0x33); e32(e, OFF(cache_tag) + (u32)w * 4); /* cmp [rbx+rsi+tag+w*4], edx */
+        e8(e, 0x75); next = e->p; e8(e, 0);                                       /* jne next */
+        if (lru_clear[w]) {
+            e8(e, 0x80); e8(e, 0xA4); e8(e, 0x0B); e32(e, OFF(cache_lru)); e8(e, (u8)~lru_clear[w]); /* and byte [rbx+rcx+lru], ~clear */
+        }
+        if (lru_set[w]) {
+            e8(e, 0x80); e8(e, 0x8C); e8(e, 0x0B); e32(e, OFF(cache_lru)); e8(e, lru_set[w]);        /* or byte [rbx+rcx+lru], set */
+        }
+        e8(e, 0xBA); e32(e, (u32)w << 10);                                         /* mov edx, way * 1024 */
+        e8(e, 0xE9); hits[w] = e->p; e32(e, 0);                                    /* jmp hit */
+        *next = (u8)(e->p - (next + 1));
+    }
+}
+
+/* esi = where in the data array, from eax = address and edx = way * 1024 */
+static void cache_where(em_t *e, unsigned size)
+{
+    e8(e, 0x89); e8(e, 0xC6);                              /* mov esi, eax */
+    e8(e, 0x81); e8(e, 0xE6); e32(e, 0x3FFu & ~(size - 1)); /* and esi, offset in the way */
+    e8(e, 0x01); e8(e, 0xD6);                              /* add esi, edx */
+}
+
+static void cache_thunks(sh2_jit_t *j, em_t *e)
+{
+    for (unsigned k = 0; k < 3; k++) {
+        unsigned size = 1u << k;
+        u8 *hits[4], *slow;
+
+        /* read: eax = address, value back in eax; anything but a hit in
+         * the cached area with the cache in four way mode goes the slow way */
+        j->t_cread[k] = e->p;
+        e8(e, 0x3D); e32(e, 0x20000000);                   /* cmp eax, 0x20000000 */
+        jcc_to(e, 0x83, j->t_read[k]);                     /* jae slow read */
+        e8(e, 0x80); modrm(e, 7, OFF(cache_fast)); e8(e, 0); /* cmp byte [cache_fast], 0 */
+        jcc_to(e, 0x84, j->t_read[k]);                     /* je slow read */
+        cache_index(e);
+        cache_lookup(e, hits);
+        jmp_rel(e, j->t_read[k]);                          /* miss: the C code fills the line */
+        for (int w = 0; w < 4; w++) rel32_to(hits[w], e->p);
+        cache_where(e, size);
+        if (size == 1) {
+            e8(e, 0x0F); e8(e, 0xBE); e8(e, 0x84); e8(e, 0x33); e32(e, OFF(cache_ram));               /* movsx eax, byte [rbx+rsi+ram] */
+        } else if (size == 2) {
+            e8(e, 0x66); e8(e, 0x0F); e8(e, 0x38); e8(e, 0xF0); e8(e, 0x84); e8(e, 0x33); e32(e, OFF(cache_ram)); /* movbe ax */
+            e8(e, 0x98);                                                                               /* cwde */
+        } else {
+            e8(e, 0x0F); e8(e, 0x38); e8(e, 0xF0); e8(e, 0x84); e8(e, 0x33); e32(e, OFF(cache_ram));   /* movbe eax */
+        }
+        e8(e, 0xC3);
+
+        /* write: eax = address, edi = value. A hit takes the value into
+         * the line, and the write goes on to memory either way. */
+        j->t_cwrite[k] = e->p;
+        e8(e, 0x3D); e32(e, 0x20000000);
+        jcc_to(e, 0x83, j->t_write[k]);
+        e8(e, 0x80); modrm(e, 7, OFF(cache_fast)); e8(e, 0);
+        jcc_to(e, 0x84, j->t_write[k]);
+        cache_index(e);
+        cache_lookup(e, hits);
+        e8(e, 0xE9); slow = e->p; e32(e, 0);               /* miss: to memory */
+        for (int w = 0; w < 4; w++) rel32_to(hits[w], e->p);
+        cache_where(e, size);
+        if (size == 1) {
+            e8(e, 0x40); e8(e, 0x88); e8(e, 0xBC); e8(e, 0x33); e32(e, OFF(cache_ram));               /* mov [rbx+rsi+ram], dil */
+        } else if (size == 2) {
+            e8(e, 0x66); e8(e, 0x0F); e8(e, 0x38); e8(e, 0xF1); e8(e, 0xBC); e8(e, 0x33); e32(e, OFF(cache_ram)); /* movbe [..], di */
+        } else {
+            e8(e, 0x0F); e8(e, 0x38); e8(e, 0xF1); e8(e, 0xBC); e8(e, 0x33); e32(e, OFF(cache_ram));   /* movbe [..], edi */
+        }
+        rel32_to(slow, e->p);
+        /* the memory itself, as the blocks write it in line */
+        e8(e, 0x89); e8(e, 0xC1);                                           /* mov ecx, eax */
+        e8(e, 0xC1); e8(e, 0xE9); e8(e, 19);                                /* shr ecx, 19 */
+        e8(e, 0x0F); e8(e, 0xB6); e8(e, 0xC9);                              /* movzx ecx, cl */
+        e8(e, 0x48); e8(e, 0x8B); e8(e, 0x94); e8(e, 0xCB); e32(e, OFF(bus.wpage)); /* mov rdx, [rbx+rcx*8+wpage] */
+        e8(e, 0x48); e8(e, 0x85); e8(e, 0xD2);                              /* test rdx, rdx */
+        jcc_to(e, 0x84, j->t_write[k]);                                     /* jz: a device, the slow way */
+        e8(e, 0x48); e8(e, 0xBE); e64(e, (u64)(uintptr_t)j->genpage);     /* mov rsi, genpage */
+        e8(e, 0x48); e8(e, 0x8B); e8(e, 0x34); e8(e, 0xCE);                 /* mov rsi, [rsi+rcx*8] */
+        e8(e, 0x89); e8(e, 0xC1);                                           /* mov ecx, eax */
+        e8(e, 0xC1); e8(e, 0xE9); e8(e, 12);                                /* shr ecx, 12 */
+        e8(e, 0x83); e8(e, 0xE1); e8(e, 0x7F);                              /* and ecx, 0x7F */
+        e8(e, 0xFF); e8(e, 0x04); e8(e, 0x8E);                              /* inc dword [rsi+rcx*4] */
+        e8(e, 0x25); e32(e, 0x7FFFFu & ~(size - 1));                        /* and eax, offset in the page */
+        if (size == 1) {
+            e8(e, 0x40); e8(e, 0x88); e8(e, 0x3C); e8(e, 0x02);                 /* mov [rdx+rax], dil */
+        } else if (size == 2) {
+            e8(e, 0x66); e8(e, 0x0F); e8(e, 0x38); e8(e, 0xF1); e8(e, 0x3C); e8(e, 0x02); /* movbe [rdx+rax], di */
+        } else {
+            e8(e, 0x0F); e8(e, 0x38); e8(e, 0xF1); e8(e, 0x3C); e8(e, 0x02);    /* movbe [rdx+rax], edi */
+        }
+        e8(e, 0xC3);
+    }
+
+    /* fetch: eax = address of the block, edx = its length; called only
+     * with the cache on. Each line is looked up; a miss, or two way mode,
+     * goes to the C code. Called, so the stack is 8 off. */
+    {
+        u8 *hits[4], *all_c, *top, *next;
+
+        j->t_fetch = e->p;
+        e8(e, 0x8D); e8(e, 0x3C); e8(e, 0x10);             /* lea edi, [rax+rdx]: the end */
+        e8(e, 0x83); e8(e, 0xE0); e8(e, 0xF0);             /* and eax, ~15 */
+        e8(e, 0x80); modrm(e, 7, OFF(cache_fast)); e8(e, 0);
+        e8(e, 0x0F); e8(e, 0x84); all_c = e->p; e32(e, 0); /* je all_c */
+        top = e->p;
+        cache_index(e);
+        cache_lookup(e, hits);
+        e8(e, 0x50);                                       /* push rax */
+        e8(e, 0x57);                                       /* push rdi */
+        e8(e, 0x48); e8(e, 0x83); e8(e, 0xEC); e8(e, 8);   /* sub rsp, 8 */
+        e8(e, 0x89); e8(e, 0xC6);                          /* mov esi, eax */
+        e8(e, 0x48); e8(e, 0x89); e8(e, 0xDF);             /* mov rdi, rbx */
+        e8(e, 0xBA); e32(e, 1);                            /* mov edx, 1 */
+        call(e, (uintptr_t)cache_fetch_run);
+        e8(e, 0x48); e8(e, 0x83); e8(e, 0xC4); e8(e, 8);   /* add rsp, 8 */
+        e8(e, 0x5F);                                       /* pop rdi */
+        e8(e, 0x58);                                       /* pop rax */
+        next = e->p;
+        for (int w = 0; w < 4; w++) rel32_to(hits[w], next);
+        e8(e, 0x83); e8(e, 0xC0); e8(e, 16);               /* add eax, 16 */
+        e8(e, 0x39); e8(e, 0xF8);                          /* cmp eax, edi */
+        jcc_to(e, 0x82, top);                              /* jb top */
+        e8(e, 0xC3);
+        rel32_to(all_c, e->p);
+        e8(e, 0x48); e8(e, 0x83); e8(e, 0xEC); e8(e, 8);   /* sub rsp, 8 */
+        e8(e, 0x89); e8(e, 0xC6);                          /* mov esi, eax */
+        e8(e, 0x89); e8(e, 0xFA);                          /* mov edx, edi */
+        e8(e, 0x29); e8(e, 0xC2);                          /* sub edx, eax */
+        e8(e, 0x48); e8(e, 0x89); e8(e, 0xDF);             /* mov rdi, rbx */
+        call(e, (uintptr_t)cache_fetch_run);
+        e8(e, 0x48); e8(e, 0x83); e8(e, 0xC4); e8(e, 8);   /* add rsp, 8 */
+        e8(e, 0xC3);
+    }
 }
 
 /* The pieces of host code shared by all blocks. */
@@ -476,6 +658,8 @@ static void jit_thunks(sh2_jit_t *j)
         e8(e, 0x48); e8(e, 0x83); e8(e, 0xC4); e8(e, 8);
         e8(e, 0xC3);
     }
+
+    cache_thunks(j, e);
 
     j->t_leave = e->p;
     leave(e);
@@ -882,7 +1066,7 @@ static bool jit_translate(sh2_jit_t *j, jit_block_t *b, u32 pc, const u8 *src, u
 {
     em_t em, *e = &em;
     u8 *copy = j->wbase + j->used, *start = copy + JIT_HEAD_BYTES;
-    u8 *body, *stale, *stale2;
+    u8 *body, *stale, *stale2, *fetch_len = NULL;
     u32 at = pc, len = 0;
     int done = 0;
     bool open = true; /* the block still runs on into the next instruction */
@@ -910,6 +1094,16 @@ static bool jit_translate(sh2_jit_t *j, jit_block_t *b, u32 pc, const u8 *src, u
     {
         u32 rel = (u32)(e->p - (body + 4));
         memcpy(body, &rel, 4);
+    }
+    if (pc < 0x20000000u) {
+        /* the lines of the block go through the cache, when it is on */
+        u8 *skip;
+        e8(e, 0x80); modrm(e, 7, OFF(cache_on)); e8(e, 0);  /* cmp byte [cache_on], 0 */
+        e8(e, 0x74); skip = e->p; e8(e, 0);                  /* je skip */
+        e8(e, 0xB8); e32(e, pc);                             /* mov eax, pc */
+        e8(e, 0xBA); fetch_len = e->p; e32(e, 0);            /* mov edx, length, filled in at the end */
+        call_rel(e, j->t_fetch);
+        *skip = (u8)(e->p - (skip + 1));
     }
 
     while (open && done < JIT_BLOCK_OPS && len + 2 <= room) {
@@ -1014,6 +1208,8 @@ static bool jit_translate(sh2_jit_t *j, jit_block_t *b, u32 pc, const u8 *src, u
         }
     }
 
+    if (fetch_len)
+        memcpy(fetch_len, &len, 4);
     b->pc = pc;
     b->len = len;
     b->code = (u32)(start - j->wbase);

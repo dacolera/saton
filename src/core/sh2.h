@@ -45,7 +45,17 @@ typedef struct sh2 {
     sh2_bus_t bus;
 
     /* On-chip state */
-    u8  cache_ram[0x1000]; /* cache data array, usable as RAM (0xC0000000) */
+    /* Cache: 64 sets of 4 ways of 16 bytes, write-through, filled on reads
+     * only. The other CPU and the DMA write memory behind its back, so it
+     * may keep giving what a line held when it was filled. */
+    u8  cache_ram[0x1000]; /* data array, way in bits 11-10, usable as RAM (0xC0000000) */
+    u32 cache_tag[64][4];  /* address bits 28-10 of the line, bit 0 = valid */
+    u8  cache_lru[64];     /* which way was used before which, as the chip keeps it */
+    bool cache_on;         /* CCR.CE */
+    bool cache_fast;       /* on and in four way mode: translated code looks lines up by itself */
+    u32 jit_fast;          /* translated code reads and writes memory in line below this many 512K
+                            * pages, counted from the cache-through area (0x20000000) on: 0x800
+                            * takes in the cached area too, 0x400 leaves it to the helpers */
     u8  io[0x200];         /* raw registers 0xFFFFFE00-0xFFFFFFFF */
     u32 dvsr, dvdnt, dvcr, vcrdiv, dvdnth, dvdntl; /* DIVU */
     u16 frc, ocra, ocrb, ficr;                     /* FRT */
