@@ -221,11 +221,19 @@ static void slot_run(saturn_t *sat, int n, s32 *left, s32 *right)
     /* next position */
     if (oct & 8) inc >>= 16 - oct; else inc <<= oct;
     if (!sl->reverse) {
-        sl->phase += inc;
+        sl->phase = (sl->phase + inc) & ((1ull << 34) - 1); /* a 16 bit sample counter */
         pos = (u32)(sl->phase >> 18);
         switch ((ctl >> 5) & 3) {
         case 0: if (pos >= lea) sl->on = false; break;
-        case 1: if (pos >= lea) sl->phase = lea > lsa ? sl->phase - ((u64)(lea - lsa) << 18) : (u64)lsa << 18; break;
+        case 1: /* back by the loop's length: with the end on the start
+                 * that is nothing, and the counter runs on through all
+                 * 65536 samples. Streamed sound plays a 128K ring of 16
+                 * bit samples with both at 0. */
+            if (pos >= lea) {
+                if (lea > lsa) sl->phase -= (u64)(lea - lsa) << 18;
+                else if (lea < lsa) sl->phase = (u64)lsa << 18;
+            }
+            break;
         case 2: if (pos >= lsa) { sl->reverse = true; sl->phase = (u64)lea << 18; } break;
         default: if (pos >= lea) { sl->reverse = true; sl->phase = (u64)lea << 18; } break;
         }

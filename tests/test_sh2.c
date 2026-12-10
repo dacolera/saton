@@ -2237,6 +2237,34 @@ static void test_vdp1_budget(void)
 /* The sound RAM is 512 KB and is not mirrored above: the space of the
  * second chip reads 0 and keeps nothing (BlackFire sends its sound driver
  * with a 1 MB transfer). */
+static void test_scsp_loop_whole(void)
+{
+    saturn_t *sat = idle_machine();
+    if (!sat) { fails++; puts("FAIL: saturn_create"); return; }
+
+    /* loop start and end both 0: the 16 bit counter runs through all
+     * 65536 samples and wraps, as streamed sound expects */
+    saturn_write(sat, 0x05B00002, 0x6000, 2);           /* SA */
+    saturn_write(sat, 0x05B00004, 0, 2);                /* LSA */
+    saturn_write(sat, 0x05B00006, 0, 2);                /* LEA */
+    saturn_write(sat, 0x05B00008, 0x001F, 2);           /* fastest attack */
+    saturn_write(sat, 0x05B00010, 0x0000, 2);           /* one sample per sample */
+    saturn_write(sat, 0x05B00000, 0x1820, 2);           /* KYONEX, KYONB, normal loop */
+    for (int i = 0; i < 2000 && (sat->scsp.slot[0].phase >> 18) < 3000; i++)
+        scsp_tick(sat, 1708);
+    CHECK_EQ(sat->scsp.slot[0].on, 1);
+    CHECK_EQ((sat->scsp.slot[0].phase >> 18) >= 3000, 1);
+    sat->scsp.slot[0].phase = (u64)0xFFFE << 18;
+    scsp_tick(sat, 1708 * 2);
+    CHECK_EQ((sat->scsp.slot[0].phase >> 18) < 0x100, 1); /* wrapped */
+
+    /* no loop: an end of 0 stops the slot at once */
+    saturn_write(sat, 0x05B00000, 0x1800, 2);
+    scsp_tick(sat, 1708);
+    CHECK_EQ(sat->scsp.slot[0].on, 0);
+    saturn_destroy(sat);
+}
+
 static void test_sound_hole(void)
 {
     saturn_t *sat = idle_machine();
@@ -3031,6 +3059,7 @@ int main(void)
     test_vdp1_budget();
     test_vdp1_manual_long();
     test_sound_hole();
+    test_scsp_loop_whole();
     test_vdp1_endless();
     test_vdp1_manual();
     test_vdp1_hires();
