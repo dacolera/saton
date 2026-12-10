@@ -180,6 +180,11 @@ static int jit_budget(const sh2_t *s)
         if (f < left)
             left = f < 0 ? 0 : f;
     }
+    if (s->wdt_div) { /* up to the watchdog's next wrap around */
+        s64 w = (s64)(0xFF - s->io[IO_WTCNT]) * s->wdt_div + ((s64)s->wdt_div - (s64)s->wdt_acc);
+        if (w < left)
+            left = w < 0 ? 0 : w;
+    }
     return (int)left;
 }
 
@@ -194,6 +199,7 @@ static void jit_commit(sh2_t *s)
         if (s->frt_acc >= s->frt_div)
             frt_count(s); /* plain counts, or the event the budget ended at */
     }
+    wdt_tick(s, used);
     s->jit_start = s->jit_left;
 }
 

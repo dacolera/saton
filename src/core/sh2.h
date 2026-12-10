@@ -69,6 +69,7 @@ typedef struct sh2 {
     u32 illegal_pc;
     u32 frt_div;               /* CPU cycles per count, 0 = not counting */
     u64 sci_tend_at;           /* cycle count at which the byte being sent is out, ~0 = never */
+    u32 wdt_acc, wdt_div;      /* watchdog timer: cycles toward the next count, cycles per count (0 = stopped) */
 
     /* Translated code, see sh2_x64.h. NULL = everything is interpreted. */
     sh2_jit_t *jit;

@@ -718,6 +718,35 @@ static void test_onchip(void)
     CHECK_EQ(cpu.pc, 0x1600);
     CHECK_EQ(cpu.in_capture, 0);
 
+    /* watchdog: word writes with a key only; interval mode raises its
+     * interrupt when WTCNT wraps around */
+    begin();
+    vector(0x70, 0x1500);
+    for (int i = 0; i < 64; i++)
+        emit(NOP);
+    org = 0x1500; emit(NOP); emit(NOP);
+    cpu.sr = 0xF0;
+    CHECK_EQ(sh2_mem_read(&cpu, 0xFFFFFE80, 1), 0x18);
+    CHECK_EQ(sh2_mem_read(&cpu, 0xFFFFFE83, 1), 0x1F);
+    sh2_mem_write(&cpu, 0xFFFFFE80, 0x20, 1);    /* a byte write does nothing */
+    CHECK_EQ(sh2_mem_read(&cpu, 0xFFFFFE80, 1), 0x18);
+    sh2_mem_write(&cpu, 0xFFFFFE80, 0xA520, 2);  /* TME, interval mode, clock / 2 */
+    sh2_mem_write(&cpu, 0xFFFFFE80, 0x5AF0, 2);  /* WTCNT */
+    CHECK_EQ(sh2_mem_read(&cpu, 0xFFFFFE80, 2), 0x38F0);
+    step(8);
+    CHECK_EQ(sh2_mem_read(&cpu, 0xFFFFFE81, 1), 0xF4);
+    step(24);
+    CHECK_EQ(sh2_mem_read(&cpu, 0xFFFFFE80, 1) & 0x80, 0x80); /* OVF */
+    sh2_mem_write(&cpu, 0xFFFFFEE2, 0x0040, 2);  /* IPRA: watchdog level 4 */
+    sh2_mem_write(&cpu, 0xFFFFFEE4, 0x7000, 2);  /* VCRWDT: vector 0x70 */
+    cpu.sr = 0;
+    step(1);
+    CHECK_EQ(cpu.pc, 0x1500);
+    sh2_mem_write(&cpu, 0xFFFFFE80, 0xA520, 2);  /* OVF cleared by writing 0 */
+    CHECK_EQ(sh2_mem_read(&cpu, 0xFFFFFE80, 1) & 0x80, 0);
+    sh2_mem_write(&cpu, 0xFFFFFE80, 0xA500, 2);  /* TME off: the count goes back to 0 */
+    CHECK_EQ(sh2_mem_read(&cpu, 0xFFFFFE81, 1), 0);
+
     /* cache data array works as RAM */
     sh2_mem_write(&cpu, 0xC0000010, 0xCAFEBABE, 4);
     CHECK_EQ(sh2_mem_read(&cpu, 0xC0000010, 4), 0xCAFEBABE);
