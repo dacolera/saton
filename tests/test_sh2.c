@@ -760,6 +760,10 @@ static void test_onchip(void)
     /* cache data array works as RAM */
     sh2_mem_write(&cpu, 0xC0000010, 0xCAFEBABE, 4);
     CHECK_EQ(sh2_mem_read(&cpu, 0xC0000010, 4), 0xCAFEBABE);
+    /* and is seen again at 0x80000000, only the low 12 bits counting */
+    CHECK_EQ(sh2_mem_read(&cpu, 0x902DF010, 4), 0xCAFEBABE);
+    sh2_mem_write(&cpu, 0x80000F83, 0x5A, 1);
+    CHECK_EQ(sh2_mem_read(&cpu, 0xC0000F83, 1), 0x5A);
 }
 
 static void test_dasm(void)

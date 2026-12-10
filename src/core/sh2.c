@@ -599,6 +599,7 @@ u32 sh2_mem_read(sh2_t *s, u32 addr, unsigned size)
     case 3:
         s->idle.tracking = false;
         return size == 4 ? cache_array_read(s, addr) : 0;
+    case 4: /* not in the manual's map: the data array shows up here too */
     case 6:
         s->idle.tracking = false;
         return be_read(&s->cache_ram[addr & 0xFFF], size);
@@ -650,6 +651,7 @@ void sh2_mem_write(sh2_t *s, u32 addr, u32 value, unsigned size)
         if (size == 4)
             cache_array_write(s, addr, value);
         break;
+    case 4:
     case 6:
         be_write(&s->cache_ram[addr & 0xFFF], value, size);
         break;
