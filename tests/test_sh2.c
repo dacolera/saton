@@ -2057,6 +2057,25 @@ static void test_vdp1_budget(void)
 
 /* Vertex coordinates are 13 bit signed: what programs leave in the three
  * bits above does not count. */
+/* The sound RAM is 512 KB and is not mirrored above: the space of the
+ * second chip reads 0 and keeps nothing (BlackFire sends its sound driver
+ * with a 1 MB transfer). */
+static void test_sound_hole(void)
+{
+    saturn_t *sat = idle_machine();
+    if (!sat) { fails++; puts("FAIL: saturn_create"); return; }
+
+    saturn_write(sat, 0x05A00404, 0x00000318, 4);
+    saturn_write(sat, 0x05A80404, 0x04180000, 4);
+    CHECK_EQ(saturn_read(sat, 0x05A00404, 4), 0x00000318);
+    CHECK_EQ(saturn_read(sat, 0x05A80404, 4), 0);
+    CHECK_EQ(saturn_read(sat, 0x25A7FFFE, 2), 0);
+    saturn_write(sat, 0x25A7FFFE, 0x1234, 2);
+    CHECK_EQ(saturn_read(sat, 0x25A7FFFE, 2), 0x1234);
+    CHECK_EQ(saturn_read(sat, 0x25AFFFFE, 2), 0);
+    saturn_destroy(sat);
+}
+
 /* A list longer than the budget, drawn at a change the program asked for:
  * nothing comes to stop it, so it goes on as time goes by and ends with
  * the end flag (Funky Fantasy waits for it). Changing frames by itself,
@@ -2729,6 +2748,7 @@ int main(void)
     test_vdp1_coordinates();
     test_vdp1_budget();
     test_vdp1_manual_long();
+    test_sound_hole();
     test_vdp1_endless();
     test_vdp1_manual();
     test_vdp1_hires();

@@ -528,8 +528,10 @@ static u32 sound_read(void *ctx, u32 addr, unsigned size)
 {
     saturn_t *sat = ctx;
 
+    if (addr < 0x80000) /* the space of a second chip above reads nothing */
+        return be_read(&sat->sound_ram[addr & ~(u32)(size - 1)], size);
     if (addr < 0x100000)
-        return be_read(&sat->sound_ram[addr & 0x7FFFF & ~(u32)(size - 1)], size);
+        return 0;
     if (addr < 0x101000)
         return scsp_read(sat, addr, size);
     return size == 1 ? 0xFF : 0xFFFF;
@@ -539,8 +541,8 @@ static void sound_write(void *ctx, u32 addr, u32 value, unsigned size)
 {
     saturn_t *sat = ctx;
 
-    if (addr < 0x100000)
-        be_write(&sat->sound_ram[addr & 0x7FFFF & ~(u32)(size - 1)], value, size);
+    if (addr < 0x80000)
+        be_write(&sat->sound_ram[addr & ~(u32)(size - 1)], value, size);
     else if (addr < 0x101000)
         scsp_write(sat, addr, value, size);
 }
