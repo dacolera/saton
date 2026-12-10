@@ -317,7 +317,8 @@ static inline void frt_tick(sh2_t *s, unsigned cycles)
  * timer mode (WT/IT clear) that asks for an interrupt, with the priority
  * in IPRA[7:4] and the vector in VCRWDT[14:8]; watchdog mode, which would
  * reset the chip, only sets RSTCSR.WOVF here. Clearing TME stops the count
- * and sets WTCNT back to 0. */
+ * and sets WTCNT back to 0; it also clears OVF, which the manual does not
+ * say but programs rely on. */
 enum { WTCSR_OVF = 0x80, WTCSR_WT = 0x40, WTCSR_TME = 0x20, RSTCSR_WOVF = 0x80 };
 
 static void wdt_set_clock(sh2_t *s)
@@ -367,7 +368,12 @@ static void wdt_write(sh2_t *s, unsigned off, u16 v)
     if (off == IO_WTCSR) {
         if (key == 0xA5) {
             u8 ovf = s->io[IO_WTCSR] & lo & WTCSR_OVF;
+            /* stopping the timer drops OVF too, and with it the interval
+             * interrupt: Actua Golf's handler only writes 0xA582 */
+            if (!(lo & WTCSR_TME))
+                ovf = 0;
             s->io[IO_WTCSR] = (u8)(ovf | (lo & 0x67) | 0x18);
+            s->irq_stale = true;
             wdt_set_clock(s);
         } else if (key == 0x5A) {
             s->io[IO_WTCNT] = lo;
