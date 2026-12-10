@@ -2907,6 +2907,35 @@ static void test_cdblock(void)
     cd_command(sat, 0x0600, 0, 0, 0);
     CHECK_EQ(sat->cd.part_count[1], 2);                    /* plain get keeps the sectors */
 
+    /* put sector data: the host writes two sectors into partition 3;
+     * they join it only when the transfer ends (Fighter's History
+     * Dynamite hands its sound driver over this way) */
+    int free_before = sat->cd.free_blocks;
+    saturn_write(sat, 0x05890008, 0, 2);
+    cd_command(sat, 0x6000, 0x0000, 0, 0);             /* put length 2048 */
+    cd_command(sat, 0x6400, 0, 0x0300, 0);             /* count 0: wait */
+    CHECK_EQ(saturn_read(sat, 0x05890018, 2) >> 8 & 0x80, 0x80);
+    cd_command(sat, 0x6400, 0, 0x0300, 2);
+    CHECK_EQ(saturn_read(sat, 0x05890008, 2) & 2, 2);      /* DRDY */
+    saturn_write(sat, 0x05818000, 0x12345678, 4);
+    saturn_write(sat, 0x05818000, 0x9ABC, 2);
+    CHECK_EQ(sat->cd.part_count[3], 0);
+    cd_command(sat, 0x0600, 0, 0, 0);
+    CHECK_EQ(saturn_read(sat, 0x0589001C, 2), 3);          /* words written */
+    CHECK_EQ(sat->cd.part_count[3], 2);
+    CHECK_EQ(sat->cd.free_blocks, free_before - 2);
+    CHECK_EQ(saturn_read(sat, 0x05890008, 2) & 0x80, 0x80); /* EHST */
+    cd_command(sat, 0x6003, 0xFF00, 0, 0);             /* get whole sectors */
+    cd_command(sat, 0x6100, 0, 0x0300, 1);             /* and back out: a 2048 */
+    for (int i = 0; i < 6; i++)                        /* byte put starts at 24 */
+        saturn_read(sat, 0x05818000, 4);
+    CHECK_EQ(saturn_read(sat, 0x05818000, 4), 0x12345678);
+    CHECK_EQ(saturn_read(sat, 0x05818000, 4), 0x9ABC0000);
+    cd_command(sat, 0x0600, 0, 0, 0);
+    cd_command(sat, 0x6000, 0, 0, 0);
+    cd_command(sat, 0x6400, 0, 0xFF00, 1);             /* no such partition */
+    CHECK_EQ(saturn_read(sat, 0x05890018, 2) >> 8, 0xFF);
+
     saturn_destroy(sat);
     remove(path);
 }
