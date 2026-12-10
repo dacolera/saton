@@ -90,6 +90,7 @@ static void execute(saturn_t *sat, int cmd)
         sh2_reset(&sat->slave);
         sat->slave_on = true;
         sat->slave_debt = 0;
+        sat->slave_fresh = true;
         break;
     case CMD_SSHOFF:   sat->slave_on = false; break;
     case CMD_SNDON:    s->sndres = false; scsp_cpu_reset(sat); break;

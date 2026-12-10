@@ -191,6 +191,19 @@ void saturn_write(saturn_t *sat, u32 addr, u32 value, unsigned size)
 
     /* MINIT / SINIT: each CPU pokes the other one's FRT input capture pin */
     if (addr >= 0x01000000 && addr < 0x02000000) {
+        /* The first signal to a slave just turned on hands it the work
+         * it starts with, and programs rely on the master losing the bus
+         * to it for a while then: the slave copies and clears memory in
+         * tight loops, and the master's next writes land after them. SGL
+         * programs put a table the slave fills right under the command
+         * queue and write the next command while it fills; written at
+         * once, the command is wiped and the program waits forever. The
+         * buses are not shared cycle by cycle here, so the master waits
+         * the time those loops take, once. */
+        if (addr < 0x01800000 && sat->slave_fresh) {
+            sat->slave_fresh = false;
+            sat->master_hold = SLAVE_START_HOLD;
+        }
         sh2_frt_input_capture(addr < 0x01800000 ? &sat->slave : &sat->master);
         return;
     }
@@ -379,6 +392,12 @@ static inline int turn_of_master(saturn_t *sat, bool whole)
     } else {
         cyc = sh2_step(&sat->master);
         add = cyc;
+    }
+    if (sat->master_hold) {
+        cyc += sat->master_hold;
+        add += sat->master_hold;
+        sat->master.cycles += (u64)sat->master_hold;
+        sat->master_hold = 0;
     }
     if (sat->slave_on) {
         sat->slave_debt += cyc;
