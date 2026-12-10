@@ -206,6 +206,8 @@ typedef struct saturn {
     sh2_t master, slave;
     bool  slave_on;
     s64   slave_debt;
+    bool  slave_running;   /* inside the slave's turn */
+    s32   slave_lead;      /* cycles the slave runs on after signalling the master */
     bool  slave_fresh;   /* reset by SSHON and not signalled since */
     int   master_hold;   /* cycles the master is to wait for the bus */
     bool  master_running;  /* inside the master's turn; run_base is the cycle count */
@@ -255,6 +257,7 @@ void saturn_reset(saturn_t *sat);
  * ahead first; it is still the same run every time. */
 #define SAT_CPU_SLICE 64
 #define SAT_CAPTURE_SLICE 8 /* while the master answers an FRT input capture */
+#define SAT_SIGNAL_LEAD 64 /* slave cycles before the master sees its signal, see turn_of_master */
 #define SLAVE_START_HOLD 2000 /* master cycles lost to a slave just started, see SINIT */
 
 /* Save states: the whole machine in a file, to go back to later with the

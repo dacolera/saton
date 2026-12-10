@@ -204,6 +204,8 @@ void saturn_write(saturn_t *sat, u32 addr, u32 value, unsigned size)
             sat->slave_fresh = false;
             sat->master_hold = SLAVE_START_HOLD;
         }
+        if (addr >= 0x01800000 && sat->slave_running)
+            sat->slave_lead = SAT_SIGNAL_LEAD;
         sh2_frt_input_capture(addr < 0x01800000 ? &sat->slave : &sat->master);
         return;
     }
@@ -402,6 +404,7 @@ static inline int turn_of_master(saturn_t *sat, bool whole)
     if (sat->slave_on) {
         sat->slave_debt += cyc;
         /* once the master is a slice ahead the slave runs all it is owed */
+        sat->slave_running = true;
         if (sat->slave_debt >= slice)
         while (sat->slave_debt > 0) {
             turn = sh2_idle_cycles(&sat->slave);
@@ -417,6 +420,18 @@ static inline int turn_of_master(saturn_t *sat, bool whole)
                 sat->slave_debt -= sh2_step(&sat->slave);
             }
         }
+        /* The master needs some time to see a signal from the slave and
+         * answer it, and the slave goes on meanwhile. Run in turns, the
+         * master would answer before the slave's next instruction: Race
+         * Drivin's slave signals that a job is done and then clears the
+         * job's slot, and the master's next job, written in between, was
+         * cleared with it. */
+        while (sat->slave_lead > 0) {
+            int n = whole ? sh2_run(&sat->slave, sat->slave_lead) : sh2_step(&sat->slave);
+            sat->slave_lead = n < sat->slave_lead ? sat->slave_lead - n : 0;
+            sat->slave_debt -= n;
+        }
+        sat->slave_running = false;
     }
     sat->pending += add;
     if (sat->pending >= sat->deadline)

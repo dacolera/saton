@@ -1083,6 +1083,16 @@ static void test_scu_and_timing(void)
     saturn_t *sat = idle_machine();
     if (!sat) { fails++; puts("FAIL: saturn_create"); return; }
 
+    /* a signal from the slave to the master lets the slave run on a little,
+     * one from the master does not */
+    sat->slave_running = true;
+    saturn_write(sat, 0x01800000, 0, 2);
+    CHECK_EQ(sat->slave_lead, SAT_SIGNAL_LEAD);
+    sat->slave_lead = 0;
+    sat->slave_running = false;
+    saturn_write(sat, 0x01800000, 0, 2);
+    CHECK_EQ(sat->slave_lead, 0);
+
     CHECK_EQ(saturn_read(sat, 0x05FE00A0, 4), 0xBFFF);
     CHECK_EQ(saturn_read(sat, 0x05FE00C8, 4), 4);
 
