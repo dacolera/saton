@@ -657,6 +657,44 @@ static void execute(saturn_t *sat)
         break;
     }
 
+    case 0x65: case 0x66: { /* copy / move sector data to another partition */
+        unsigned dst = c1 & 0xFF;
+        int first = 0, count = 0;
+        if (part >= CD_PARTITIONS || dst >= CD_PARTITIONS) {
+            report(cd, ST_REJECT);
+            break;
+        }
+        if (!sectors_there(cd, (int)part, c2, c4)) {
+            report(cd, (u8)(cd->status | ST_WAIT));
+            break;
+        }
+        sector_range(cd, (int)part, c2, c4, &first, &count);
+        if (cmd == 0x65 && cd->free_blocks < count) {
+            report(cd, ST_REJECT);
+            break;
+        }
+        for (int i = 0; i < count; i++) {
+            int b = cd->part[part][first + i];
+            if (cmd == 0x65) { /* a copy takes a block of its own */
+                int src = b;
+                b = 0;
+                while (cd->block_used[b]) b++;
+                cd->block_used[b] = true;
+                cd->block[b] = cd->block[src];
+                cd->free_blocks--;
+            }
+            cd->part[dst][cd->part_count[dst]++] = (u8)b;
+        }
+        if (cmd == 0x66) { /* the blocks themselves change partition */
+            int n = cd->part_count[part];
+            memmove(&cd->part[part][first], &cd->part[part][first + count], (size_t)(n - first - count));
+            cd->part_count[part] -= count;
+        }
+        report(cd, cd->status);
+        hirq |= HIRQ_ECPY;
+        break;
+    }
+
     case 0x67: /* get copy error */
         cd->cr[0] = (u16)(shown_status(cd) << 8);
         cd->cr[1] = cd->cr[2] = cd->cr[3] = 0;

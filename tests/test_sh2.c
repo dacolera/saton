@@ -2733,6 +2733,20 @@ static void test_cdblock(void)
     cd_command(sat, 0x6200, 2, 0x0000, 2);             /* deleting past the end */
     CHECK_EQ(saturn_read(sat, 0x05890018, 2), 0x8100);
     CHECK_EQ(sat->cd.part_count[0], 3);
+    /* copy one sector to partition 5, then move it back */
+    saturn_write(sat, 0x05890008, 0, 2);
+    cd_command(sat, 0x6505, 0, 0x0000, 1);
+    CHECK_EQ(saturn_read(sat, 0x05890008, 2) & 0x100, 0x100); /* ECPY */
+    CHECK_EQ(sat->cd.part_count[5], 1);
+    CHECK_EQ(sat->cd.part_count[0], 3);
+    CHECK_EQ(sat->cd.free_blocks, 196);
+    CHECK_EQ(sat->cd.block[sat->cd.part[5][0]].fad, sat->cd.block[sat->cd.part[0][0]].fad);
+    cd_command(sat, 0x6600, 0, 0x0500, 1);
+    CHECK_EQ(sat->cd.part_count[5], 0);
+    CHECK_EQ(sat->cd.part_count[0], 4);
+    CHECK_EQ(sat->cd.free_blocks, 196);
+    cd_command(sat, 0x6200, 3, 0x0000, 1);
+    CHECK_EQ(sat->cd.part_count[0], 3);
     cd_command(sat, 0x6300, 0, 0x0000, 1);             /* get then delete, one sector */
     CHECK_EQ(saturn_read(sat, 0x05818000, 4), 0x53454741); /* "SEGA" */
     CHECK_EQ(saturn_read(sat, 0x05818000, 4), 0x20534547); /* " SEG" */
