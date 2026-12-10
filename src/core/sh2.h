@@ -26,6 +26,13 @@ typedef struct sh2_bus {
      * case the access goes through read and write above. */
     const u8 *rpage[256];
     u8       *wpage[256];
+
+    /* The time an access takes, in CPU cycles: for the pages above by size
+     * (byte, word, longword) and for an instruction fetched from them past
+     * the cache, and for everything else from the function, if there is
+     * one. */
+    u8 rcost[3][256], wcost[3][256], fcost[256];
+    unsigned (*cost)(u32 addr, unsigned size, bool write);
 } sh2_bus_t;
 
 typedef struct sh2_jit sh2_jit_t;
@@ -41,6 +48,7 @@ typedef struct sh2 {
     u8   irl_vector;
     u8   in_capture;  /* interrupts deep inside the FRT input capture interrupt, 0 = not in it */
     u64  cycles;
+    u32  fill_stall;  /* cycles spent waiting on the bus, not yet counted */
 
     sh2_bus_t bus;
 
@@ -75,6 +83,7 @@ typedef struct sh2 {
     /* Translated code, see sh2_x64.h. NULL = everything is interpreted. */
     sh2_jit_t *jit;
     s32 jit_left, jit_start;   /* cycles a block may still spend, and how many it had when last counted */
+    s32 jit_fcost;             /* what fetching each instruction of the running block costs: 0 from the cache */
     u32 jit_tmp;               /* a value a block keeps across a call */
     u32 jit_link;              /* where in the code memory the jump is that a block was left by for
                                 * want of the next block, 0 = none */

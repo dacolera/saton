@@ -269,6 +269,56 @@ static void bus_irq_ack(void *ctx, sh2_t *cpu, unsigned level)
     scu_irq_ack(ctx, cpu);
 }
 
+/* ---- bus time ----------------------------------------------------------
+ *
+ * What an access of the SH-2 past its cache costs, in its own cycles. High
+ * work RAM is SDRAM on the 32 bit bus: a read waits about 7 cycles, a write
+ * goes into a buffer and lets the CPU go on after 2. Low work RAM and the
+ * BIOS ROM sit on 16 bits: each half of a longword is a read of 7 and 8
+ * cycles. The devices behind the SCU are slower still, the B bus ones the
+ * most: reading the VDP1 takes some 28 cycles, the VDP2 40 and the sound
+ * chip 48, while a write is queued and holds the CPU for the time the bus
+ * stays busy with it. */
+static unsigned device_cost(u32 a, unsigned size, bool write)
+{
+    unsigned halves = size == 4 ? 2 : 1;
+
+    if (a < 0x00100000u) return 8 * halves;                     /* BIOS ROM */
+    if (a < 0x00180000u) return 2;                              /* SMPC */
+    if (a < 0x00200000u) return 8 * halves;                     /* backup RAM */
+    if (a < 0x01000000u) return 7 * halves;
+    if (a < 0x02000000u) return 8;                              /* MINIT, SINIT */
+    if (a < 0x05000000u) return 10 * (write ? halves : 2);      /* cartridge, read 32 bits at a time */
+    if (a < 0x05800000u) return 8;
+    if (a < 0x05900000u) return write ? 8 * halves : 16;        /* CD block */
+    if (a < 0x05A00000u) return 8;
+    if (a < 0x05C00000u) return write ? (size == 4 ? 32 : 19) : 48; /* sound RAM and SCSP */
+    if (a < 0x05E00000u) return write ? (size == 4 ? 12 : 11) : 28; /* VDP1 */
+    if (a < 0x05FC0000u) return write ? (size == 4 ? 6 : 5) : 40;   /* VDP2 */
+    if (a >= 0x05FE0000u && a < 0x05FF0000u) return write ? 4 : 8;  /* SCU registers */
+    return 2;
+}
+
+static void page_costs(sh2_bus_t *bus, int first, int last, u8 r, u8 w, u8 fetch, bool narrow)
+{
+    for (int i = first; i <= last; i++) {
+        bus->rcost[0][i] = bus->rcost[1][i] = r;
+        bus->rcost[2][i] = narrow ? (u8)(2 * r) : r;
+        bus->wcost[0][i] = bus->wcost[1][i] = w;
+        bus->wcost[2][i] = narrow ? (u8)(2 * w) : w;
+        bus->fcost[i] = fetch;
+    }
+}
+
+static void bus_costs(sh2_bus_t *bus)
+{
+    page_costs(bus, 0x00, 0x01, 0, 0, 0, true);      /* BIOS ROM */
+    page_costs(bus, 0x04, 0x05, 0, 0, 0, true);      /* low work RAM: not yet, see cache_fill_cycles */
+    page_costs(bus, 0x48, 0x4F, 10, 10, 10, true);   /* cartridge RAM */
+    page_costs(bus, 0xC0, 0xFF, 7, 2, 4, false);     /* high work RAM: 7 for two instructions */
+    bus->cost = device_cost;
+}
+
 saturn_t *saturn_create(void)
 {
     saturn_t *sat = calloc(1, sizeof(*sat));
@@ -277,7 +327,7 @@ saturn_t *saturn_create(void)
 
     sat->cpu_slice = SAT_CPU_SLICE;
 
-    sh2_bus_t bus = { sat, bus_read, bus_write, bus_irq_ack, { 0 }, { 0 } };
+    sh2_bus_t bus = { .ctx = sat, .read = bus_read, .write = bus_write, .irq_ack = bus_irq_ack };
 
     /* plain memory the CPUs reach without going through the bus functions:
      * the BIOS (512K, read only), low work RAM and high work RAM with its
@@ -287,6 +337,7 @@ saturn_t *saturn_create(void)
         bus.rpage[4 + i] = bus.wpage[4 + i] = sat->wram_lo + i * 0x80000;
     for (int i = 0xC0; i < 0x100; i++)
         bus.rpage[i] = bus.wpage[i] = sat->wram_hi + (i & 1) * 0x80000;
+    bus_costs(&bus);
     sh2_init(&sat->master, &bus, false);
     sh2_init(&sat->slave, &bus, true);
     scsp_init(sat); /* a state may be loaded without a reset first */

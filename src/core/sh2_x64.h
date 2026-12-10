@@ -210,26 +210,46 @@ static void jit_resume(sh2_t *s, bool leave)
     s->jit_left = s->jit_start = leave || s->irq_stale || s->nmi_pending ? 0 : jit_budget(s);
 }
 
+/* The cycles the last reads spent filling cache lines, out of the block's. */
+static inline void jit_stall(sh2_t *s)
+{
+    s->jit_left -= (s32)s->fill_stall;
+    s->fill_stall = 0;
+}
+
 static u32 jit_read(sh2_t *s, u32 addr, u32 size)
 {
     /* plain memory in the cached area: no device looks at the time */
-    if (addr < 0x20000000u && s->bus.rpage[(addr >> 19) & 0xFF])
-        return sh2_mem_read(s, addr, size);
+    if (addr < 0x20000000u && s->bus.rpage[(addr >> 19) & 0xFF]) {
+        u32 v = sh2_mem_read(s, addr, size);
+        jit_stall(s);
+        return v;
+    }
     jit_commit(s);
     u32 v = sh2_mem_read(s, addr, size);
     jit_resume(s, false);
+    jit_stall(s);
     return v;
+}
+
+/* The lines of a block fetched at its start. */
+static void jit_fetch_run(sh2_t *s, u32 pc, u32 len)
+{
+    cache_fetch_run(s, pc, len);
+    jit_stall(s);
 }
 
 static void jit_write(sh2_t *s, u32 addr, u32 value, u32 size)
 {
     if (addr < 0x20000000u && s->bus.wpage[(addr >> 19) & 0xFF]) {
         sh2_mem_write(s, addr, value, size);
+        jit_stall(s);
         return;
     }
     jit_commit(s);
     sh2_mem_write(s, addr, value, size);
     jit_resume(s, false);
+    jit_stall(s);
 }
 
 /* One instruction done by the interpreter. pc2 is the address after it. */
@@ -250,7 +270,8 @@ static void jit_interp(sh2_t *s, u32 op, u32 pc2)
     if (gone)
         s->jit_from = pc2 - 2;
     jit_resume(s, gone || s->sleeping || (s->sr & 0xF0) != mask);
-    s->jit_left -= cyc;
+    s->jit_left -= cyc + s->jit_fcost;
+    jit_stall(s);
 }
 
 /* The arithmetic of MAC.L and MAC.W, once both operands were read. */
@@ -381,9 +402,12 @@ static void leave_if_spent(em_t *e, u32 next_pc, bool set_pc, int done)
     leave_if(e, 0x8E, next_pc, set_pc, done); /* jle */
 }
 
+/* The cycles of an instruction, and fetching it past the cache when the
+ * block runs from there. */
 static void spend(em_t *e, int cyc)
 {
     e8(e, 0x41); e8(e, 0x83); e8(e, 0xEF); e8(e, (unsigned)cyc); /* sub r15d, cyc */
+    e8(e, 0x44); e8(e, 0x2B); modrm(e, 7, OFF(jit_fcost));       /* sub r15d, [jit_fcost] */
 }
 
 static void call_rel(em_t *e, const u8 *to)
@@ -394,6 +418,14 @@ static void call_rel(em_t *e, const u8 *to)
 static void jmp_rel(em_t *e, const u8 *to)
 {
     e8(e, 0xE9); e32(e, (u32)(to - (e->p + 4)));
+}
+
+/* The bus time of an access past the cache, out of the budget: ecx holds
+ * the page, the cost comes from the CPU's table at off. Uses esi. */
+static void page_wait(em_t *e, u32 off)
+{
+    e8(e, 0x0F); e8(e, 0xB6); e8(e, 0xB4); e8(e, 0x0B); e32(e, off); /* movzx esi, byte [rbx+rcx+off] */
+    e8(e, 0x41); e8(e, 0x29); e8(e, 0xF7);                         /* sub r15d, esi */
 }
 
 /* eax = address; leaves the value in eax, sign extended. */
@@ -419,6 +451,7 @@ static void mem_read(em_t *e, unsigned size)
     } else {
         e8(e, 0x0F); e8(e, 0x38); e8(e, 0xF0); e8(e, 0x04); e8(e, 0x02);    /* movbe eax, [rdx+rax] */
     }
+    page_wait(e, OFF(bus.rcost[size >> 1]));
     e8(e, 0xEB); done = e->p; e8(e, 0);                    /* jmp done */
     *slow1 = (u8)(e->p - (slow1 + 1));
     *slow2 = (u8)(e->p - (slow2 + 1));
@@ -442,6 +475,7 @@ static void mem_write(em_t *e, unsigned size)
     e8(e, 0x48); e8(e, 0x8B); e8(e, 0x94); e8(e, 0xCB); e32(e, OFF(bus.wpage));
     e8(e, 0x48); e8(e, 0x85); e8(e, 0xD2);
     e8(e, 0x74); slow2 = e->p; e8(e, 0);
+    page_wait(e, OFF(bus.wcost[size >> 1]));
     /* one more write to this 4K page */
     e8(e, 0x48); e8(e, 0xBE); e64(e, (u64)(uintptr_t)e->j->genpage);     /* mov rsi, genpage */
     e8(e, 0x48); e8(e, 0x8B); e8(e, 0x34); e8(e, 0xCE);                 /* mov rsi, [rsi+rcx*8] */
@@ -575,6 +609,7 @@ static void cache_thunks(sh2_jit_t *j, em_t *e)
         e8(e, 0x48); e8(e, 0x8B); e8(e, 0x94); e8(e, 0xCB); e32(e, OFF(bus.wpage)); /* mov rdx, [rbx+rcx*8+wpage] */
         e8(e, 0x48); e8(e, 0x85); e8(e, 0xD2);                              /* test rdx, rdx */
         jcc_to(e, 0x84, j->t_write[k]);                                     /* jz: a device, the slow way */
+        page_wait(e, OFF(bus.wcost[k]));
         e8(e, 0x48); e8(e, 0xBE); e64(e, (u64)(uintptr_t)j->genpage);     /* mov rsi, genpage */
         e8(e, 0x48); e8(e, 0x8B); e8(e, 0x34); e8(e, 0xCE);                 /* mov rsi, [rsi+rcx*8] */
         e8(e, 0x89); e8(e, 0xC1);                                           /* mov ecx, eax */
@@ -612,7 +647,9 @@ static void cache_thunks(sh2_jit_t *j, em_t *e)
         e8(e, 0x89); e8(e, 0xC6);                          /* mov esi, eax */
         e8(e, 0x48); e8(e, 0x89); e8(e, 0xDF);             /* mov rdi, rbx */
         e8(e, 0xBA); e32(e, 1);                            /* mov edx, 1 */
-        call(e, (uintptr_t)cache_fetch_run);
+        st_left(e);
+        call(e, (uintptr_t)jit_fetch_run);
+        ld_left(e);
         e8(e, 0x48); e8(e, 0x83); e8(e, 0xC4); e8(e, 8);   /* add rsp, 8 */
         e8(e, 0x5F);                                       /* pop rdi */
         e8(e, 0x58);                                       /* pop rax */
@@ -628,7 +665,9 @@ static void cache_thunks(sh2_jit_t *j, em_t *e)
         e8(e, 0x89); e8(e, 0xFA);                          /* mov edx, edi */
         e8(e, 0x29); e8(e, 0xC2);                          /* sub edx, eax */
         e8(e, 0x48); e8(e, 0x89); e8(e, 0xDF);             /* mov rdi, rbx */
-        call(e, (uintptr_t)cache_fetch_run);
+        st_left(e);
+        call(e, (uintptr_t)jit_fetch_run);
+        ld_left(e);
         e8(e, 0x48); e8(e, 0x83); e8(e, 0xC4); e8(e, 8);   /* add rsp, 8 */
         e8(e, 0xC3);
     }
@@ -1109,15 +1148,24 @@ static bool jit_translate(sh2_jit_t *j, jit_block_t *b, u32 pc, const u8 *src, u
         u32 rel = (u32)(e->p - (body + 4));
         memcpy(body, &rel, 4);
     }
-    if (pc < 0x20000000u) {
-        /* the lines of the block go through the cache, when it is on */
-        u8 *skip;
-        e8(e, 0x80); modrm(e, 7, OFF(cache_on)); e8(e, 0);  /* cmp byte [cache_on], 0 */
-        e8(e, 0x74); skip = e->p; e8(e, 0);                  /* je skip */
-        e8(e, 0xB8); e32(e, pc);                             /* mov eax, pc */
-        e8(e, 0xBA); fetch_len = e->p; e32(e, 0);            /* mov edx, length, filled in at the end */
-        call_rel(e, j->t_fetch);
-        *skip = (u8)(e->p - (skip + 1));
+    {
+        /* the lines of the block go through the cache, when it is on;
+         * past it, each instruction waits for the bus */
+        u8 *skip = NULL, *over = NULL;
+        if (pc < 0x20000000u) {
+            e8(e, 0x80); modrm(e, 7, OFF(cache_on)); e8(e, 0);  /* cmp byte [cache_on], 0 */
+            e8(e, 0x74); skip = e->p; e8(e, 0);                  /* je skip */
+            e8(e, 0xB8); e32(e, pc);                             /* mov eax, pc */
+            e8(e, 0xBA); fetch_len = e->p; e32(e, 0);            /* mov edx, length, filled in at the end */
+            call_rel(e, j->t_fetch);
+            mov_mi(e, OFF(jit_fcost), 0);
+            e8(e, 0xEB); over = e->p; e8(e, 0);                  /* jmp over */
+            *skip = (u8)(e->p - (skip + 1));
+        }
+        e8(e, 0x0F); e8(e, 0xB6); e8(e, 0xB3); e32(e, OFF(bus.fcost) + ((pc >> 19) & 0xFF)); /* movzx esi, byte [rbx+fcost of the page] */
+        e8(e, 0x89); modrm(e, 6, OFF(jit_fcost));               /* mov [jit_fcost], esi: spent as each instruction runs */
+        if (over)
+            *over = (u8)(e->p - (over + 1));
     }
 
     while (open && done < JIT_BLOCK_OPS && len + 2 <= room) {

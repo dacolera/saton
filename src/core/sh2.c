@@ -139,6 +139,23 @@ static u64 sci_frame_end(const sh2_t *s)
 }
 enum { CCR_CE = 0x01, CCR_ID = 0x02, CCR_OD = 0x04, CCR_TW = 0x08, CCR_CP = 0x10 };
 
+/* A miss fills the whole line, four longwords read from the bus, and the
+ * CPU waits for them. A hit costs nothing over the instruction itself.
+ * Without this the cache changes what is read but not how long the work
+ * takes, and the two CPUs meet on shared data where the real ones do not. */
+static inline unsigned cache_fill_cycles(u32 addr)
+{
+    u32 a = addr & 0x07FFFFFFu;
+
+    /* The BIOS ROM and low work RAM sit on 16 bits, two reads per
+     * longword, some 56 cycles a line. Not charged yet: with it the
+     * VBlank-OUT handler Sangokushi Koumeiden runs from low work RAM
+     * reads the end flag after the frame change and the game stops on a
+     * black screen, so something else there still takes too long. */
+    if (a < 0x00300000u) return 0;
+    return 7;                        /* high work RAM: the first longword, the rest in a burst */
+}
+
 static void onchip_write8(sh2_t *s, unsigned off, u8 v)
 {
     bool ocrb = (s->io[IO_TOCR] & 0x10) != 0;
@@ -447,6 +464,19 @@ static void cache_mode(sh2_t *s)
     s->jit_fast = s->cache_on ? 0x400 : 0x800;
 }
 
+static inline unsigned size_index(unsigned size) { return size >> 1; } /* 1, 2, 4 -> 0, 1, 2 */
+
+/* What an access past the cache waits for the bus. */
+static inline void bus_wait(sh2_t *s, u32 addr, unsigned size, bool write)
+{
+    unsigned page = (addr >> 19) & 0xFF;
+
+    if (write ? s->bus.wpage[page] != NULL : s->bus.rpage[page] != NULL)
+        s->fill_stall += write ? s->bus.wcost[size_index(size)][page] : s->bus.rcost[size_index(size)][page];
+    else if (s->bus.cost)
+        s->fill_stall += s->bus.cost(addr & 0x07FFFFFFu, size, write);
+}
+
 /* The way that holds addr, or -1. In two way mode ways 0 and 1 are RAM. */
 static inline int cache_find(const sh2_t *s, u32 addr)
 {
@@ -489,6 +519,7 @@ static inline u8 *cache_read_line(sh2_t *s, u32 addr, const u8 *page, bool fill)
         way = (int)cache_victim(s, s->cache_lru[set]);
         s->cache_tag[set][way] = (addr & 0x1FFFFC00u) | 1;
         memcpy(cache_data(s, addr, way), page + (addr & 0x7FFF0), 16);
+        s->fill_stall += cache_fill_cycles(addr);
     }
     s->cache_lru[set] = (u8)((s->cache_lru[set] & ~lru_clear[way]) | lru_set[way]);
     return cache_data(s, addr, way);
@@ -587,6 +618,8 @@ u32 sh2_mem_read(sh2_t *s, u32 addr, unsigned size)
             const u8 *line = NULL;
             if (s->cache_on && addr < 0x20000000u)
                 line = cache_read_line(s, addr, page, !(s->io[IO_CCR] & CCR_OD));
+            if (!line)
+                bus_wait(s, addr, size, false);
             v = line ? be_read(line + (addr & 15), size) : be_read(page + (addr & 0x7FFFF), size);
             if (s->idle.tracking)
                 idle_note(s, addr, size, v);
@@ -600,6 +633,7 @@ u32 sh2_mem_read(sh2_t *s, u32 addr, unsigned size)
             if (way >= 0)
                 return be_read(cache_data(s, addr, way) + (addr & 15), size);
         }
+        bus_wait(s, addr, size, false);
         return s->bus.read(s->bus.ctx, addr & 0x07FFFFFF, size);
     }
     case 3:
@@ -642,6 +676,7 @@ void sh2_mem_write(sh2_t *s, u32 addr, u32 value, unsigned size)
                 s->cache_lru[set] = (u8)((s->cache_lru[set] & ~lru_clear[way]) | lru_set[way]);
             }
         }
+        bus_wait(s, addr, size, true); /* write-through: it goes to the bus either way */
         if (page) {
             if (s->jit)
                 sh2_jit_touch(s->jit, addr);
@@ -681,6 +716,7 @@ static inline u32 fetch16(sh2_t *s, u32 pc)
             if (line)
                 return be_read(line + (pc & 14), 2);
         }
+        s->fill_stall += s->bus.fcost[(pc >> 19) & 0xFF];
         return be_read(page + (pc & 0x7FFFE), 2);
     }
     return sh2_mem_read(s, pc, 2);
@@ -1488,6 +1524,8 @@ static inline int step(sh2_t *s)
             }
         }
     }
+    cyc += (int)s->fill_stall;
+    s->fill_stall = 0;
     frt_tick(s, (unsigned)cyc);
     wdt_tick(s, (unsigned)cyc);
     s->cycles += (u64)cyc;
