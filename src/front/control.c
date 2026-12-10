@@ -166,8 +166,9 @@ static void send_reply(control_t *c, saturn_t *sat)
         " \"master\": {\"pc\": \"%08X\", \"pr\": \"%08X\", \"sr\": \"%03X\", \"interrupts\": %llu, \"illegal\": %llu},\n"
         " \"slave\": {\"on\": %s, \"pc\": \"%08X\", \"illegal\": %llu},\n"
         " \"sound_cpu\": {\"state\": \"%s\", \"pc\": \"%06X\", \"illegal\": %llu},\n"
-        " \"cd\": {\"status\": \"%02X\", \"hirq\": \"%04X\", \"fad\": %u, \"commands\": %llu},\n"
-        " \"vdp1_commands\": %llu, \"unmapped\": %llu, \"held\": \"%04X\",\n"
+        " \"cd\": {\"status\": \"%02X\", \"hirq\": \"%04X\", \"fad\": %u, \"commands\": %llu, \"last_command\": \"%02X\"},\n"
+        " \"smpc\": {\"comreg\": \"%02X\"},\n"
+        " \"vdp1_commands\": %llu, \"unmapped\": %llu, \"unmapped_last\": \"%08X\", \"held\": \"%04X\",\n"
         " \"game\": %s,\n"
         " \"out\": [%s]}\n",
         (unsigned long long)sat->vdp2.frame, (unsigned long long)(sat->vdp2.frame - c->start_frame), anomaly,
@@ -179,7 +180,9 @@ static void send_reply(control_t *c, saturn_t *sat)
         sat->smpc.sndres ? "off" : sat->sound_cpu.stopped ? "stopped" : "running",
         (unsigned)sat->sound_cpu.pc, (unsigned long long)sat->sound_cpu.illegal,
         sat->cd.status, sat->cd.hirq, (unsigned)sat->cd.fad, (unsigned long long)sat->cd.commands,
+        sat->cd.last_command, sat->smpc.comreg,
         (unsigned long long)sat->vdp1.commands, (unsigned long long)sat->unmapped_count,
+        (unsigned)sat->unmapped_last,
         (unsigned)(c->held | c->pressed), c->game[0] ? c->game : "null", c->out);
     if (n < 0)
         n = 0;

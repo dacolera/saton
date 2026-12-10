@@ -160,6 +160,7 @@ typedef struct cdblock {
     s64  timer;            /* drive cycles to the next sector step */
     u32  clock_frac;       /* CPU cycles not yet turned into drive cycles */
     u64  commands, sectors_read;
+    u8   last_command;     /* code of the last command run, for diagnostics */
 } cdblock_t;
 
 #define SCSP_AUDIO_MAX 4096   /* stereo frames kept for the front end */
@@ -232,6 +233,7 @@ typedef struct saturn {
 
     bool verbose;
     u64  unmapped_count;
+    u32  unmapped_last;    /* address of the last unmapped access */
 } saturn_t;
 
 enum { SAT_CART_NONE, SAT_CART_RAM1M, SAT_CART_RAM4M };

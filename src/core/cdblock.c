@@ -320,6 +320,7 @@ static void execute(saturn_t *sat)
     u16 hirq = HIRQ_CMOK;
 
     cd->commands++;
+    cd->last_command = (u8)cmd;
     if (sat->verbose && cd->commands <= 400)
         hal_log("[cd] command %02X: %04X %04X %04X %04X (status %02X, FAD %u)",
                 cmd, c1, c2, c3, c4, cd->status, (unsigned)cd->fad);

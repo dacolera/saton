@@ -62,6 +62,7 @@ static u8 *region(saturn_t *sat, u32 addr, u32 *mask, bool *read_only)
 static void unmapped(saturn_t *sat, const char *what, u32 addr, unsigned size)
 {
     sat->unmapped_count++;
+    sat->unmapped_last = addr;
     if (sat->verbose && sat->unmapped_count <= 64)
         hal_log("[bus] unmapped %s%u at %08X (master pc=%08X)",
                 what, size * 8, (unsigned)addr, (unsigned)sat->master.pc);
