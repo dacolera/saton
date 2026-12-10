@@ -196,6 +196,8 @@ void smpc_write(saturn_t *sat, u32 addr, u8 value)
         }
     } else if (reg == 0x1F) {
         s->comreg = value;
+        if (value != CMD_INTBACK) /* asked every frame */
+            s->last_command = value;
         s->pending_cmd = value;
         s->timer = value == CMD_INTBACK ? DELAY_INTBACK : DELAY_DEFAULT;
     } else if (reg == 0x63) {

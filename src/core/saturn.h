@@ -25,6 +25,7 @@ enum {
 typedef struct smpc {
     u8   ireg[7], oreg[32];
     u8   comreg, sr, sf;
+    u8   last_command;     /* last command other than INTBACK, for diagnostics */
     u8   port[6];          /* PDR1, PDR2, DDR1, DDR2, IOSEL, EXLE */
     u8   smem[4];
     u8   region;
@@ -160,7 +161,7 @@ typedef struct cdblock {
     s64  timer;            /* drive cycles to the next sector step */
     u32  clock_frac;       /* CPU cycles not yet turned into drive cycles */
     u64  commands, sectors_read;
-    u8   last_command;     /* code of the last command run, for diagnostics */
+    u8   last_command;     /* last command other than Get Status, for diagnostics */
 } cdblock_t;
 
 #define SCSP_AUDIO_MAX 4096   /* stereo frames kept for the front end */
