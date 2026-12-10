@@ -848,7 +848,12 @@ static void sprite_line(saturn_t *sat, int line, int width, u32 *rgb, u8 *prio, 
         shade[x] = SHADE_NONE;
         if (spwin)
             spwin[x] = (u8)(win && (pix & 0x8000));
-        if (!pix)
+        /* With the sprite window on, the top bit of types 2 to 7 is the
+         * window's, even where RGB dots are allowed, and a dot that is only
+         * that bit has no colour: The Tower masks its name entry box with a
+         * polygon of 0x8000 that way, and the box must show through. Without
+         * the window such a dot in an RGB frame is black (Burning Rangers). */
+        if (!pix || (pix == 0x8000 && (reg[R_SPCTL] & 0x10) && type >= 2 && type <= 7))
             continue;
         if (msb_shadow && (pix & 0x8000)) {
             pix &= 0x7FFF;
