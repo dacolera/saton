@@ -9,8 +9,9 @@
 # tools/regress.sh). The signature is:
 #   anomaly         its kind, the CPU and the PC rounded down to 16 bytes
 #   black, frozen,  the master PC rounded down to 16 bytes, the drive
-#   hang            (reading or idle), the last CD command and the last
-#                   SMPC command
+#   hang            (reading or idle), the last CD command other than Get
+#                   Status and the last SMPC command other than INTBACK
+#                   (both are asked all the time)
 #   needs           what the disc needs
 # --coarse leaves the PC out, to group by kind and devices only.
 # --show N lists up to N discs of each group (5 by default).
@@ -38,8 +39,8 @@ for g in "$dir"/games/*/; do
     json=$(cat "$g/answer.json" 2>/dev/null)
     pc=$(grep -o '"master": {"pc": "[0-9A-F]*"' <<<"$json" | grep -o '[0-9A-F]\{8\}')
     status=$(grep -o '"cd": {"status": "[0-9A-F]*"' <<<"$json" | grep -o '[0-9A-F]\{2\}"' | tr -d '"')
-    lastcmd=$(grep -o '"last_command": "[0-9A-F]*"' <<<"$json" | cut -d'"' -f4)
-    comreg=$(grep -o '"comreg": "[0-9A-F]*"' <<<"$json" | cut -d'"' -f4)
+    lastcmd=$(grep -o '"cd": {[^}]*' <<<"$json" | grep -o '"last_command": "[0-9A-F]*"' | cut -d'"' -f4)
+    comreg=$(grep -o '"smpc": {[^}]*' <<<"$json" | grep -o '"last_command": "[0-9A-F]*"' | cut -d'"' -f4)
     case $result in
         anomaly)
             case $detail in

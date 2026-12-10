@@ -167,7 +167,7 @@ static void send_reply(control_t *c, saturn_t *sat)
         " \"slave\": {\"on\": %s, \"pc\": \"%08X\", \"illegal\": %llu},\n"
         " \"sound_cpu\": {\"state\": \"%s\", \"pc\": \"%06X\", \"illegal\": %llu},\n"
         " \"cd\": {\"status\": \"%02X\", \"hirq\": \"%04X\", \"fad\": %u, \"commands\": %llu, \"last_command\": \"%02X\"},\n"
-        " \"smpc\": {\"comreg\": \"%02X\"},\n"
+        " \"smpc\": {\"comreg\": \"%02X\", \"last_command\": \"%02X\"},\n"
         " \"vdp1_commands\": %llu, \"unmapped\": %llu, \"unmapped_last\": \"%08X\", \"held\": \"%04X\",\n"
         " \"game\": %s,\n"
         " \"out\": [%s]}\n",
@@ -180,7 +180,7 @@ static void send_reply(control_t *c, saturn_t *sat)
         sat->smpc.sndres ? "off" : sat->sound_cpu.stopped ? "stopped" : "running",
         (unsigned)sat->sound_cpu.pc, (unsigned long long)sat->sound_cpu.illegal,
         sat->cd.status, sat->cd.hirq, (unsigned)sat->cd.fad, (unsigned long long)sat->cd.commands,
-        sat->cd.last_command, sat->smpc.comreg,
+        sat->cd.last_command, sat->smpc.comreg, sat->smpc.last_command,
         (unsigned long long)sat->vdp1.commands, (unsigned long long)sat->unmapped_count,
         (unsigned)sat->unmapped_last,
         (unsigned)(c->held | c->pressed), c->game[0] ? c->game : "null", c->out);
