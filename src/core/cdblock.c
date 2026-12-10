@@ -61,6 +61,11 @@ static void update_position(cdblock_t *cd)
  * keeps answering busy: about three periodic reports of the drive at rest. */
 enum { BUSY_STEPS = 8 };
 
+/* Play moves the pickup first: the drive reports SEEK for a moment and
+ * only then plays. Zero Divide asks for an audio track and waits until it
+ * sees the drive seeking before going on. */
+enum { SEEK_STEPS = 3 };
+
 static unsigned shown_status(const cdblock_t *cd)
 {
     return cd->busy_steps ? ST_BUSY : cd->status;
@@ -442,6 +447,10 @@ static void execute(saturn_t *sat)
         cd->file_play = false;
         cd->buffer_full = false;
         cd->status = ST_PLAY;
+        if (start != 0xFFFFFF && !(c3 & 0x8000)) {
+            cd->status = ST_SEEK;
+            cd->seek_steps = SEEK_STEPS;
+        }
         update_position(cd);
         report(cd, cd->status);
         break;
@@ -845,7 +854,9 @@ void cdblock_tick(saturn_t *sat, int cycles)
     if (cd->busy_steps)
         cd->busy_steps--;
 
-    if (cd->status == ST_PLAY)
+    if (cd->status == ST_SEEK && cd->seek_steps && !--cd->seek_steps)
+        cd->status = ST_PLAY;
+    else if (cd->status == ST_PLAY)
         play_sector(sat);
     if (cd->hold_report)
         cd->hold_report = false;
