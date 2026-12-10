@@ -23,7 +23,8 @@ enum {
     IO_OCRH  = 0x14, IO_OCRL  = 0x15, IO_TCR  = 0x16, IO_TOCR = 0x17,
     IO_FICRH = 0x18, IO_FICRL = 0x19,
     IO_IPRB  = 0x60, IO_VCRC  = 0x66, IO_VCRD = 0x68,
-    IO_SBYCR = 0x91, IO_CCR  = 0x92, IO_IPRA = 0xE2,
+    IO_WTCSR = 0x80, IO_WTCNT = 0x81, IO_RSTCSR = 0x83,
+    IO_SBYCR = 0x91, IO_CCR  = 0x92, IO_IPRA = 0xE2, IO_VCRWDT = 0xE4,
     IO_DIVU  = 0x100, IO_DIVU_END = 0x140,
     IO_DMAC  = 0x180, IO_VCRDMA0 = 0x1A0, IO_DMAOR = 0x1B0, IO_DMAC_END = 0x1B4,
     IO_BCR1  = 0x1E0
@@ -108,6 +109,7 @@ static u8 onchip_read8(sh2_t *s, unsigned off)
 }
 
 static void frt_set_clock(sh2_t *s);
+static void wdt_write(sh2_t *s, unsigned off, u16 v);
 static void cache_mode(sh2_t *s);
 static u32  bus_read(sh2_t *s, u32 addr, unsigned size);
 static void bus_write(sh2_t *s, u32 addr, u32 value, unsigned size);
@@ -164,6 +166,8 @@ static void onchip_write8(sh2_t *s, unsigned off, u8 v)
     case IO_OCRH:  *ocr = (u16)((*ocr & 0x00FF) | (v << 8)); break;
     case IO_OCRL:  *ocr = (u16)((*ocr & 0xFF00) | v); break;
     case IO_FICRH: case IO_FICRL: break; /* read only */
+    case IO_WTCSR: case IO_WTCNT: case IO_WTCSR + 2: case IO_RSTCSR:
+        break; /* the watchdog takes word writes with a key only, see wdt_write */
     case IO_CCR:
         if (v & CCR_CP) { /* purge: every line invalid, LRU back to 0 */
             memset(s->cache_tag, 0, sizeof s->cache_tag);
@@ -249,6 +253,10 @@ static void onchip_write(sh2_t *s, unsigned off, u32 v, unsigned size)
         onchip_write8(s, off, (u8)v);
         return;
     }
+    if (size == 2 && (off == IO_WTCSR || off == IO_WTCSR + 2)) {
+        wdt_write(s, off, (u16)v);
+        return;
+    }
     for (unsigned i = 0; i < size; i++)
         onchip_write8(s, off + i, (u8)(v >> (8 * (size - 1 - i))));
     if (off >= IO_DMAC && off < IO_DMAC_END)
@@ -293,6 +301,82 @@ static inline void frt_tick(sh2_t *s, unsigned cycles)
     s->frt_acc += cycles;
     if (s->frt_acc >= s->frt_div)
         frt_count(s);
+}
+
+/* Watchdog timer. WTCNT counts up once every 2 to 8192 CPU cycles while
+ * WTCSR.TME is set; when it wraps around WTCSR.OVF is set. In interval
+ * timer mode (WT/IT clear) that asks for an interrupt, with the priority
+ * in IPRA[7:4] and the vector in VCRWDT[14:8]; watchdog mode, which would
+ * reset the chip, only sets RSTCSR.WOVF here. Clearing TME stops the count
+ * and sets WTCNT back to 0. */
+enum { WTCSR_OVF = 0x80, WTCSR_WT = 0x40, WTCSR_TME = 0x20, RSTCSR_WOVF = 0x80 };
+
+static void wdt_set_clock(sh2_t *s)
+{
+    static const u16 div[8] = { 2, 64, 128, 256, 512, 1024, 4096, 8192 };
+    u8 csr = s->io[IO_WTCSR];
+
+    s->wdt_div = (csr & WTCSR_TME) ? div[csr & 7] : 0;
+    if (!s->wdt_div) {
+        s->io[IO_WTCNT] = 0;
+        s->wdt_acc = 0;
+    }
+}
+
+static void wdt_count(sh2_t *s)
+{
+    while (s->wdt_acc >= s->wdt_div) {
+        s->wdt_acc -= s->wdt_div;
+        if (++s->io[IO_WTCNT] == 0) {
+            if (s->io[IO_WTCSR] & WTCSR_WT) {
+                s->io[IO_RSTCSR] |= RSTCSR_WOVF;
+            } else {
+                s->io[IO_WTCSR] |= WTCSR_OVF;
+                s->irq_stale = true;
+            }
+        }
+    }
+}
+
+static inline void wdt_tick(sh2_t *s, unsigned cycles)
+{
+    if (!s->wdt_div)
+        return;
+    s->wdt_acc += cycles;
+    if (s->wdt_acc >= s->wdt_div)
+        wdt_count(s);
+}
+
+/* WTCSR and WTCNT share the word at 0xFFFFFE80, told apart by the upper
+ * byte: 0xA5 writes WTCSR, 0x5A writes WTCNT. At 0xFFFFFE82, 0xA5 with 0
+ * clears RSTCSR.WOVF and 0x5A writes RSTE and RSTS. OVF and WOVF can only
+ * be cleared. */
+static void wdt_write(sh2_t *s, unsigned off, u16 v)
+{
+    u8 key = (u8)(v >> 8), lo = (u8)v;
+
+    if (off == IO_WTCSR) {
+        if (key == 0xA5) {
+            u8 ovf = s->io[IO_WTCSR] & lo & WTCSR_OVF;
+            s->io[IO_WTCSR] = (u8)(ovf | (lo & 0x67) | 0x18);
+            wdt_set_clock(s);
+        } else if (key == 0x5A) {
+            s->io[IO_WTCNT] = lo;
+        }
+    } else if (key == 0xA5) {
+        if (lo == 0)
+            s->io[IO_RSTCSR] &= (u8)~RSTCSR_WOVF;
+    } else if (key == 0x5A) {
+        s->io[IO_RSTCSR] = (u8)((s->io[IO_RSTCSR] & RSTCSR_WOVF) | (lo & 0x60) | 0x1F);
+    }
+}
+
+static void wdt_reset(sh2_t *s)
+{
+    s->io[IO_WTCSR] = 0x18;
+    s->io[IO_WTCNT] = 0;
+    s->io[IO_RSTCSR] = 0x1F;
+    wdt_set_clock(s);
 }
 
 void sh2_frt_input_capture(sh2_t *s)
@@ -635,6 +719,13 @@ static bool interrupt_request(const sh2_t *s, unsigned *plevel, unsigned *pvecto
             level = lv; external = false;
             vector = s->io[IO_VCRDMA0 + ch * 8 + 3] & 0x7F;
         }
+    }
+
+    /* watchdog in interval timer mode: priority in IPRA[7:4] */
+    lv = s->io[IO_IPRA + 1] >> 4;
+    if ((s->io[IO_WTCSR] & (WTCSR_OVF | WTCSR_WT)) == WTCSR_OVF && lv > level) {
+        level = lv; external = false;
+        vector = s->io[IO_VCRWDT] & 0x7F;
     }
 
     /* FRT: priority in IPRB[11:8] */
@@ -1180,6 +1271,7 @@ void sh2_reset(sh2_t *s)
     s->io[IO_BCR1 + 2] = (u8)(0x03 | (s->is_slave ? 0x80 : 0));
     s->io[IO_BCR1 + 3] = 0xF0;
     frt_reset(s);
+    wdt_reset(s);
     memset(s->cache_tag, 0, sizeof s->cache_tag);
     memset(s->cache_lru, 0, sizeof s->cache_lru);
     cache_mode(s); /* CCR = 0: off */
@@ -1351,6 +1443,7 @@ void sh2_idle_skip(sh2_t *s, unsigned turns)
         for (int i = 0; i < 15; i++)
             s->r[i] += s->idle.step[i] * turns;
     frt_tick(s, cyc);
+    wdt_tick(s, cyc);
     s->cycles += cyc;
 }
 
@@ -1378,6 +1471,7 @@ static inline int step(sh2_t *s)
         }
     }
     frt_tick(s, (unsigned)cyc);
+    wdt_tick(s, (unsigned)cyc);
     s->cycles += (u64)cyc;
     s->executed++;
     if (s->pc < before && before - s->pc <= 64)
