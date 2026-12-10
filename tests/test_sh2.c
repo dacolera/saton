@@ -2693,6 +2693,15 @@ static void test_cache(void)
     /* the first line of a purged set goes to way 3: tag, LRU 001011, valid */
     step(1); CHECK_EQ(cpu.r[13], 0x2000 | (0x0B << 4) | 4);
 
+    /* a word access to the register: the byte on both halves when read,
+     * the low byte taken when written, so the read, set CP, write back
+     * that programs do purges the cache */
+    be_write(&ram[0x2100], 0x88888888, 4);
+    CHECK_EQ(sh2_mem_read(&cpu, 0xFFFFFE92, 2), 0xC1C1);
+    sh2_mem_write(&cpu, 0xFFFFFE92, 0xC1C1 | 0x10, 2);
+    CHECK_EQ(sh2_mem_read(&cpu, 0xFFFFFE92, 1), 0xC1);
+    CHECK_EQ(sh2_mem_read(&cpu, 0x2100, 4), 0x88888888);
+
     /* off: memory as it is */
     sh2_mem_write(&cpu, 0xFFFFFE92, 0x00, 1);
     be_write(&ram[0x2100], 0x77777777, 4);
