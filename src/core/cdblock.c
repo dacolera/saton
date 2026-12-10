@@ -19,7 +19,7 @@ enum { HIRQ_CMOK = 0x0001, HIRQ_DRDY = 0x0002, HIRQ_CSCT = 0x0004, HIRQ_BFUL = 0
 enum { ST_BUSY = 0, ST_PAUSE, ST_STANDBY, ST_PLAY, ST_SEEK, ST_SCAN, ST_OPEN, ST_NODISC,
        ST_PERIODIC = 0x20, ST_WAIT = 0x80, ST_REJECT = 0xFF };
 
-enum { XFER_NONE = 0, XFER_INFO, XFER_SECTORS };
+enum { XFER_NONE = 0, XFER_INFO, XFER_SECTORS, XFER_PUT };
 
 /* One sector at double speed (150 per second), in master CPU cycles of
  * the 320 dot clock. The drive keeps its own time: with the faster clock
@@ -100,6 +100,53 @@ static void free_sectors(cdblock_t *cd, int part, int first, int count)
         cd->buffer_full = false;
         if (cd->status == ST_PAUSE && cd->fad < cd->play_end)
             cd->status = ST_PLAY;
+    }
+}
+
+/* Where the bytes of a sector handed over at a given size start. */
+static u32 size_base(int size, const u8 *data)
+{
+    switch (size) {
+    case 2048: return data[15] == 2 ? 24 : 16;
+    case 2336: return 16;
+    case 2340: return 12;
+    default:   return 0;
+    }
+}
+
+/* The end of a put: every sector asked for joins the partition, with
+ * whatever was not written left at zero. The CD drive and the filter
+ * stop feeding that number. */
+static void put_done(cdblock_t *cd)
+{
+    int part = cd->xfer_part;
+    for (int i = 0; i < cd->xfer_count; i++) {
+        cd_sector_t *s = &cd->block[cd->put_block[i]];
+        if (s->data[15] == 2) { /* mode 2: the subheader is in the data */
+            s->fn = s->data[16]; s->cn = s->data[17];
+            s->sm = s->data[18]; s->ci = s->data[19];
+        }
+        cd->part[part][cd->part_count[part]++] = cd->put_block[i];
+    }
+    if (cd->cd_conn == part)
+        cd->cd_conn = 0xFF;
+}
+
+/* A word the host writes during a put. */
+static void put_word(cdblock_t *cd, u16 v)
+{
+    for (int k = 0; k < 2; k++) {
+        if (cd->xfer_index >= cd->xfer_count)
+            return; /* past the end: dropped */
+        u8 *data = cd->block[cd->put_block[cd->xfer_index]].data;
+        /* 2048 byte puts go after a mode 2 form 1 header */
+        u32 base = cd->put_size == 2048 ? 24 : size_base(cd->put_size, data);
+        data[base + cd->xfer_offset] = (u8)(k ? v : v >> 8);
+        cd->xfer_bytes++;
+        if (++cd->xfer_offset >= (u32)cd->put_size) {
+            cd->xfer_offset = 0;
+            cd->xfer_index++;
+        }
     }
 }
 
@@ -393,6 +440,7 @@ static void execute(saturn_t *sat)
             cd->cd_conn = 0xFF;
             cd->last_buffer = 0xFF;
             cd->get_size = 2048;
+            cd->put_size = 2048;
             cd->xfer = XFER_NONE;
             cd->file_play = false;
             cd->repcnt = 0;
@@ -427,6 +475,10 @@ static void execute(saturn_t *sat)
         cd->cr[2] = cd->cr[3] = 0;
         if (cd->xfer == XFER_SECTORS && cd->xfer_delete)
             free_sectors(cd, cd->xfer_part, cd->xfer_first, cd->xfer_count);
+        if (cd->xfer == XFER_PUT) {
+            put_done(cd);
+            hirq |= HIRQ_EHST;
+        }
         cd->xfer = XFER_NONE;
         break;
 
@@ -618,10 +670,12 @@ static void execute(saturn_t *sat)
         hirq |= HIRQ_ESEL;
         break;
 
-    case 0x60: { /* set sector length */
+    case 0x60: { /* set sector length: get in CR1 low, put in CR2 high */
         static const int sizes[4] = { 2048, 2336, 2340, 2352 };
         if ((c1 & 0xFF) < 4)
             cd->get_size = sizes[c1 & 0xFF];
+        if ((c2 >> 8) < 4)
+            cd->put_size = sizes[c2 >> 8];
         report(cd, cd->status);
         hirq |= HIRQ_ESEL;
         break;
@@ -659,6 +713,38 @@ static void execute(saturn_t *sat)
         free_sectors(cd, (int)part, first, count);
         report(cd, cd->status);
         hirq |= HIRQ_EHST;
+        break;
+    }
+
+    case 0x64: { /* put sector data: the host writes sectors into the buffer */
+        unsigned dst = c3 >> 8;
+        int count = c4;
+        if (dst >= CD_PARTITIONS) {
+            report(cd, ST_REJECT);
+            break;
+        }
+        if (count == 0 || count > cd->free_blocks || cd->xfer != XFER_NONE) {
+            report(cd, (u8)(cd->status | ST_WAIT));
+            break;
+        }
+        /* the blocks are taken now, start out zeroed, and join the
+         * partition only when the transfer ends */
+        for (int i = 0; i < count; i++) {
+            int b = 0;
+            while (cd->block_used[b]) b++;
+            cd->block_used[b] = true;
+            memset(&cd->block[b], 0, sizeof cd->block[b]);
+            cd->put_block[i] = (u8)b;
+        }
+        cd->free_blocks -= count;
+        cd->xfer = XFER_PUT;
+        cd->xfer_part = (int)dst;
+        cd->xfer_count = count;
+        cd->xfer_index = 0;
+        cd->xfer_offset = 0;
+        cd->xfer_bytes = 0;
+        report(cd, cd->status);
+        hirq |= HIRQ_DRDY;
         break;
     }
 
@@ -845,6 +931,14 @@ void cdblock_write(saturn_t *sat, u32 addr, u32 value, unsigned size)
     cdblock_t *cd = &sat->cd;
     u32 a = addr & 0xFFFFF;
 
+    if ((a & 0x7FFFF) == 0x18000 && size >= 2) { /* data transfer, host to buffer */
+        if (cd->xfer == XFER_PUT) {
+            if (size == 4)
+                put_word(cd, (u16)(value >> 16));
+            put_word(cd, (u16)value);
+        }
+        return;
+    }
     if (a < 0x90000 || size == 1)
         return;
     if (size == 4)
@@ -924,6 +1018,7 @@ void cdblock_reset(saturn_t *sat)
     cd->cd_conn = 0xFF;
     cd->last_buffer = 0xFF;
     cd->get_size = 2048;
+    cd->put_size = 2048;
     cd->free_blocks = CD_BLOCKS;
     cd->timer = SECTOR_CYCLES;
     for (int i = 0; i < CD_PARTITIONS; i++)

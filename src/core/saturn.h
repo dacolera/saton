@@ -141,6 +141,8 @@ typedef struct cdblock {
     u8   busy_steps;       /* drive steps left reporting busy after a seek */
     u8   seek_steps;       /* drive steps left seeking before a play starts */
     int  get_size;                         /* bytes handed out per sector */
+    int  put_size;                         /* bytes taken per sector written in */
+    u8   put_block[CD_BLOCKS];             /* blocks a put fills, in order */
     u32  calc_size;
 
     cd_filter_t filter[CD_PARTITIONS];
