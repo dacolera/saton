@@ -640,7 +640,6 @@ static void execute(saturn_t *sat)
         cd->cr[0] = (u16)(shown_status(cd) << 8);
         cd->cr[1] = cd->cr[2] = 0;
         cd->cr[3] = part < CD_PARTITIONS ? (u16)cd->part_count[part] : 0;
-        hirq |= HIRQ_DRDY;
         break;
 
     case 0x52: { /* calculate actual size */
