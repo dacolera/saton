@@ -2203,7 +2203,10 @@ static void test_vdp1_budget(void)
 
     /* a change asked for right after the blanking is made at the first
      * horizontal blanking, and then takes its time; until then the end
-     * flag of the list before stays */
+     * flag of the list before stays (in a frame that did not change as
+     * it started) */
+    vdp1_line0_hblank(sat);
+    vdp1_frame_start(sat);
     sat->vdp2.line = 0;
     sat->vdp2.vblank = sat->vdp2.hblank = false;
     int before = sat->vdp1.draw;
@@ -2255,6 +2258,17 @@ static void test_vdp1_budget(void)
     CHECK_EQ(sat->vdp1.fb[shown ^ 1][0], 0x55);
     vdp1_frame_start(sat);
     CHECK_EQ(sat->vdp1.fb[shown ^ 1][0], 0x55);
+
+    /* asked in the blanking and asked again during line 0: one change */
+    vdp1_line0_hblank(sat);
+    saturn_write(sat, 0x05D00002, 3, 2);                      /* FBCR: change */
+    before = sat->vdp1.draw;
+    vdp1_frame_start(sat);
+    CHECK_EQ(sat->vdp1.draw, before ^ 1);
+    saturn_write(sat, 0x05D00002, 3, 2);                      /* again */
+    vdp1_line0_hblank(sat);
+    CHECK_EQ(sat->vdp1.draw, before ^ 1);
+    CHECK_EQ(sat->vdp1.manual_change, 0);
 
     saturn_destroy(sat);
 }

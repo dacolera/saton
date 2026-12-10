@@ -555,7 +555,8 @@ void vdp1_frame_start(saturn_t *sat)
     if (v->erase_pending || vblank_erase)
         erase(sat, v->draw ^ 1);
 
-    if (automatic || v->manual_change)
+    v->changed_at_start = automatic || v->manual_change;
+    if (v->changed_at_start)
         change_frame(sat, true);
     v->erase_pending = automatic || v->manual_erase;
     v->manual_change = v->manual_erase = false;
@@ -565,8 +566,15 @@ void vdp1_line0_hblank(saturn_t *sat)
 {
     vdp1_t *v = &sat->vdp1;
 
-    /* a change asked for since the frame started, so during line 0 */
-    if (v->manual_change) {
+    /* A change asked for since the frame started, so during line 0. The
+     * frame start and this blanking stand for one moment of the chip: a
+     * request made again before it, when the frame already changed as it
+     * started, is the same change. Nihon Daihyou Team asks in VBlank-IN
+     * and again in VBlank-OUT and then waits for both end flags; a second
+     * change copied a clear end flag into the previous one for good. */
+    if (v->manual_change && v->changed_at_start) {
+        v->manual_change = false;
+    } else if (v->manual_change) {
         vdp2_flush(sat);
         /* an erase asked for in the frame before belongs to the buffer
          * shown until now, as it would at the start of a frame: left for
@@ -578,6 +586,7 @@ void vdp1_line0_hblank(saturn_t *sat)
         change_frame(sat, false);
         v->manual_change = false;
     }
+    v->changed_at_start = false;
 }
 
 static u16 reg_read(saturn_t *sat, unsigned idx)
