@@ -26,7 +26,7 @@ NiGHTS into Dreams... (USA, Brazil)	SCSP FM and LFO, 3D pad
 Dragon Force (USA)	SCSP 32 slots, envelopes
 Daytona USA (USA)	CD audio, SCSP timers
 Shining Force III (USA)	SCSP DSP effects
-Lunar - Silver Star Story Complete (Japan)	CD streaming, movies
+Area 51 (USA)	CD streaming, movie backgrounds during play
 Snatcher (Japan)	CD sector reads, still scenes
 Virtua Cop 2 (USA)	SMPC gun, external latch
 Sega Touring Car Championship (USA)	SMPC racing wheel, streaming
