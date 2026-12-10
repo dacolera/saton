@@ -1156,6 +1156,14 @@ static void test_scu_and_timing(void)
     saturn_write(sat, 0x05FE0030, 0x101, 4);
     CHECK_EQ(be_read(&sat->vdp2_vram[0x180], 4), 0xA1A2A3A4);
 
+    /* a transfer that runs into the VDP1 registers leaves them alone */
+    saturn_write(sat, 0x05D00004, 2, 2);                   /* PTMR */
+    saturn_write(sat, 0x05FE0020, 0x06001000, 4);
+    saturn_write(sat, 0x05FE0024, 0x05D00000, 4);
+    saturn_write(sat, 0x05FE0028, 8, 4);
+    saturn_write(sat, 0x05FE0030, 0x101, 4);
+    CHECK_EQ(sat->vdp1.reg[2], 2);
+
     /* indirect DMA: a table of two blocks, the second one marked as last */
     saturn_write(sat, 0x06002000, 4, 4);                   /* size */
     saturn_write(sat, 0x06002004, 0x05E00200, 4);          /* destination */
