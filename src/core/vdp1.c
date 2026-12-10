@@ -545,6 +545,13 @@ void vdp1_line0_hblank(saturn_t *sat)
     /* a change asked for since the frame started, so during line 0 */
     if (v->manual_change) {
         vdp2_flush(sat);
+        /* an erase asked for in the frame before belongs to the buffer
+         * shown until now, as it would at the start of a frame: left for
+         * the next one it would wipe the buffer this change puts on screen */
+        if (v->erase_pending) {
+            erase(sat, v->draw ^ 1);
+            v->erase_pending = false;
+        }
         change_frame(sat, false);
         v->manual_change = false;
     }

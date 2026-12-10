@@ -2177,6 +2177,27 @@ static void test_vdp1_budget(void)
     CHECK_EQ(sat->vdp1.draw, before ^ 1);
     CHECK_EQ(sat->vdp1.edsr & 2, 2);
 
+    /* an erase asked for in one frame and a change in the next: the
+     * buffer shown until the change is the one erased, not the one the
+     * change puts on screen (Shin Megami Tensei Devil Summoner Akuma
+     * Zensho did this, and its pictures were wiped as they came up) */
+    saturn_write(sat, 0x05D00004, 0, 2);                      /* PTMR: idle */
+    saturn_write(sat, 0x05D00006, 0, 2);                      /* EWDR */
+    saturn_write(sat, 0x05D00008, 0, 2);                      /* EWLR: 0,0 */
+    saturn_write(sat, 0x05D0000A, 0x28DF, 2);                 /* EWRR: 160,223 */
+    memset(sat->vdp1.fb, 0x55, sizeof sat->vdp1.fb);
+    saturn_write(sat, 0x05D00002, 2, 2);                      /* FBCR: erase */
+    vdp1_frame_start(sat);
+    int shown = sat->vdp1.draw ^ 1;
+    CHECK_EQ(sat->vdp1.fb[shown][0], 0x55);
+    saturn_write(sat, 0x05D00002, 3, 2);                      /* FBCR: change */
+    vdp1_line0_hblank(sat);
+    CHECK_EQ(sat->vdp1.draw, shown);
+    CHECK_EQ(sat->vdp1.fb[shown][0], 0);
+    CHECK_EQ(sat->vdp1.fb[shown ^ 1][0], 0x55);
+    vdp1_frame_start(sat);
+    CHECK_EQ(sat->vdp1.fb[shown ^ 1][0], 0x55);
+
     saturn_destroy(sat);
 }
 
