@@ -312,7 +312,7 @@ static void page_costs(sh2_bus_t *bus, int first, int last, u8 r, u8 w, u8 fetch
 
 static void bus_costs(sh2_bus_t *bus)
 {
-    page_costs(bus, 0x00, 0x01, 8, 0, 8, true);      /* BIOS ROM */
+    page_costs(bus, 0x00, 0x01, 0, 0, 0, true);      /* BIOS ROM */
     page_costs(bus, 0x04, 0x05, 7, 7, 7, true);      /* low work RAM */
     page_costs(bus, 0x48, 0x4F, 10, 10, 10, true);   /* cartridge RAM */
     page_costs(bus, 0xC0, 0xFF, 7, 2, 4, false);     /* high work RAM: 7 for two instructions */
