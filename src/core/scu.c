@@ -83,7 +83,10 @@ static void dma_copy(saturn_t *sat, u32 *src_p, u32 *dst_p, u32 count, u32 read_
              * down to the word that holds it */
             u32 v = (src & 1) ? saturn_read(sat, src, 1) << 8 | saturn_read(sat, src + 1, 1)
                               : saturn_read(sat, src, 2);
-            saturn_write(sat, dst, v, 2);
+            /* the VDP1 registers take no writes from a transfer: one that
+             * runs off the end of the frame buffer leaves them alone */
+            if ((dst & 0x07F80000) != 0x05D00000)
+                saturn_write(sat, dst, v, 2);
             dst += write_add;
             src += read_add ? 2 : 0;
         }
