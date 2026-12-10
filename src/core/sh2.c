@@ -754,6 +754,17 @@ static bool is_branch_op(u16 op)
     }
 }
 
+/* MOV.W and MOV.L @(disp,PC) and MOVA: they read PC. */
+static bool is_pc_relative_op(u16 op)
+{
+    return (op >> 12) == 0x9 || (op >> 12) == 0xD || (op >> 8) == 0xC7;
+}
+
+/* What a PC relative instruction in the slot of a branch taken counts
+ * from: the branch target plus SLOT_PC_BIAS, where elsewhere it counts
+ * from its own address plus 4. */
+#define SLOT_PC_BIAS 2
+
 /* Runs the delay slot instruction (at s->pc) and then jumps to target.
  * The target is computed by the caller before the slot executes. */
 static int delay_branch(sh2_t *s, u32 target)
@@ -764,7 +775,8 @@ static int delay_branch(sh2_t *s, u32 target)
     if (s->idle.tracking)
         idle_op(s, op);
     if (!is_branch_op(op)) {
-        s->pc += 2;
+        /* exec counts PC relative addresses from s->pc + 2 */
+        s->pc = is_pc_relative_op(op) ? target + SLOT_PC_BIAS - 2 : s->pc + 2;
         cyc = exec(s, op);
     }
     if (cyc == 0) { /* slot illegal instruction */
