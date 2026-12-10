@@ -83,6 +83,7 @@ typedef struct sh2 {
     /* Translated code, see sh2_x64.h. NULL = everything is interpreted. */
     sh2_jit_t *jit;
     s32 jit_left, jit_start;   /* cycles a block may still spend, and how many it had when last counted */
+    s32 jit_fcost;             /* what fetching each instruction of the running block costs: 0 from the cache */
     u32 jit_tmp;               /* a value a block keeps across a call */
     u32 jit_link;              /* where in the code memory the jump is that a block was left by for
                                 * want of the next block, 0 = none */

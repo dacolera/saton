@@ -270,7 +270,7 @@ static void jit_interp(sh2_t *s, u32 op, u32 pc2)
     if (gone)
         s->jit_from = pc2 - 2;
     jit_resume(s, gone || s->sleeping || (s->sr & 0xF0) != mask);
-    s->jit_left -= cyc;
+    s->jit_left -= cyc + s->jit_fcost;
     jit_stall(s);
 }
 
@@ -402,9 +402,12 @@ static void leave_if_spent(em_t *e, u32 next_pc, bool set_pc, int done)
     leave_if(e, 0x8E, next_pc, set_pc, done); /* jle */
 }
 
+/* The cycles of an instruction, and fetching it past the cache when the
+ * block runs from there. */
 static void spend(em_t *e, int cyc)
 {
     e8(e, 0x41); e8(e, 0x83); e8(e, 0xEF); e8(e, (unsigned)cyc); /* sub r15d, cyc */
+    e8(e, 0x44); e8(e, 0x2B); modrm(e, 7, OFF(jit_fcost));       /* sub r15d, [jit_fcost] */
 }
 
 static void call_rel(em_t *e, const u8 *to)
@@ -1116,7 +1119,7 @@ static bool jit_translate(sh2_jit_t *j, jit_block_t *b, u32 pc, const u8 *src, u
 {
     em_t em, *e = &em;
     u8 *copy = j->wbase + j->used, *start = copy + JIT_HEAD_BYTES;
-    u8 *body, *stale, *stale2, *fetch_len = NULL, *fetch_ops = NULL;
+    u8 *body, *stale, *stale2, *fetch_len = NULL;
     u32 at = pc, len = 0;
     int done = 0;
     bool open = true; /* the block still runs on into the next instruction */
@@ -1155,12 +1158,12 @@ static bool jit_translate(sh2_jit_t *j, jit_block_t *b, u32 pc, const u8 *src, u
             e8(e, 0xB8); e32(e, pc);                             /* mov eax, pc */
             e8(e, 0xBA); fetch_len = e->p; e32(e, 0);            /* mov edx, length, filled in at the end */
             call_rel(e, j->t_fetch);
+            mov_mi(e, OFF(jit_fcost), 0);
             e8(e, 0xEB); over = e->p; e8(e, 0);                  /* jmp over */
             *skip = (u8)(e->p - (skip + 1));
         }
         e8(e, 0x0F); e8(e, 0xB6); e8(e, 0xB3); e32(e, OFF(bus.fcost) + ((pc >> 19) & 0xFF)); /* movzx esi, byte [rbx+fcost of the page] */
-        e8(e, 0x69); e8(e, 0xF6); fetch_ops = e->p; e32(e, 0);  /* imul esi, esi, instructions, filled in at the end */
-        e8(e, 0x41); e8(e, 0x29); e8(e, 0xF7);                   /* sub r15d, esi */
+        e8(e, 0x89); modrm(e, 6, OFF(jit_fcost));               /* mov [jit_fcost], esi: spent as each instruction runs */
         if (over)
             *over = (u8)(e->p - (over + 1));
     }
@@ -1286,10 +1289,6 @@ static bool jit_translate(sh2_jit_t *j, jit_block_t *b, u32 pc, const u8 *src, u
 
     if (fetch_len)
         memcpy(fetch_len, &len, 4);
-    {
-        u32 ops = len / 2;
-        memcpy(fetch_ops, &ops, 4);
-    }
     b->pc = pc;
     b->len = len;
     b->code = (u32)(start - j->wbase);
