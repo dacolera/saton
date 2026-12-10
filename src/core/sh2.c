@@ -17,6 +17,8 @@ static int exec(sh2_t *s, u16 op);
  * ---------------------------------------------------------------------- */
 
 enum {
+    IO_SMR   = 0x00, IO_BRR   = 0x01, IO_SCR  = 0x02, IO_TDR  = 0x03,
+    IO_SSR   = 0x04, IO_RDR   = 0x05,
     IO_TIER  = 0x10, IO_FTCSR = 0x11, IO_FRCH = 0x12, IO_FRCL = 0x13,
     IO_OCRH  = 0x14, IO_OCRL  = 0x15, IO_TCR  = 0x16, IO_TOCR = 0x17,
     IO_FICRH = 0x18, IO_FICRL = 0x19,
@@ -79,6 +81,9 @@ static void divu_write(sh2_t *s, unsigned idx, u32 v)
     }
 }
 
+enum { SSR_TDRE = 0x80, SSR_TEND = 0x04 };
+enum { SMR_CA = 0x80, SMR_CHR = 0x40, SMR_PE = 0x20, SCR_TE = 0x20, SCR_CKE1 = 0x02 };
+
 static u8 onchip_read8(sh2_t *s, unsigned off)
 {
     if (off >= IO_DIVU && off < IO_DIVU_END)
@@ -86,6 +91,12 @@ static u8 onchip_read8(sh2_t *s, unsigned off)
 
     bool ocrb = (s->io[IO_TOCR] & 0x10) != 0;
     switch (off) {
+    case IO_SSR:
+        if (!(s->io[IO_SCR] & SCR_TE))   /* transmitter off: both set */
+            s->io[off] |= SSR_TDRE | SSR_TEND;
+        else if (!(s->io[off] & SSR_TEND) && s->cycles >= s->sci_tend_at)
+            s->io[off] |= SSR_TEND;
+        return s->io[off];
     case IO_FRCH:  return (u8)(s->frc >> 8);
     case IO_FRCL:  return (u8)s->frc;
     case IO_OCRH:  return (u8)((ocrb ? s->ocrb : s->ocra) >> 8);
@@ -101,6 +112,26 @@ static void cache_mode(sh2_t *s);
 static u32  bus_read(sh2_t *s, u32 addr, unsigned size);
 static void bus_write(sh2_t *s, u32 addr, u32 value, unsigned size);
 
+
+/* When the byte just moved to the shift register is out: start bit, data
+ * and parity in asynchronous mode, eight bits in synchronous mode, at the
+ * rate BRR and the clock select of SMR give. Never with an outside clock,
+ * which nothing on the console drives. */
+static u64 sci_frame_end(const sh2_t *s)
+{
+    u8 smr = s->io[IO_SMR];
+    if (s->io[IO_SCR] & SCR_CKE1)
+        return ~(u64)0;
+    u64 bit = (u64)(s->io[IO_BRR] + 1) << (2 * (smr & 3));
+    u64 bits = 8;
+    if (smr & SMR_CA)
+        bit *= 16;
+    else {
+        bit *= 128;
+        bits = 1 + (smr & SMR_CHR ? 7 : 8) + (smr & SMR_PE ? 1 : 0);
+    }
+    return s->cycles + bit * bits;
+}
 enum { CCR_CE = 0x01, CCR_ID = 0x02, CCR_OD = 0x04, CCR_TW = 0x08, CCR_CP = 0x10 };
 
 static void onchip_write8(sh2_t *s, unsigned off, u8 v)
@@ -109,6 +140,22 @@ static void onchip_write8(sh2_t *s, unsigned off, u8 v)
     u16 *ocr = ocrb ? &s->ocrb : &s->ocra;
 
     switch (off) {
+    case IO_SSR: {
+        /* TDRE, RDRF, ORER, FER and PER can only be cleared; TEND and MPB
+         * are read only. Clearing TDRE with the transmitter on sends the
+         * byte in TDR: it moves to the shift register at once, so TDRE
+         * comes back, and TEND rises when the frame has gone out. Nothing
+         * is wired to the port; with an outside clock nothing shifts it
+         * and TEND stays low. EGWord sends bytes from the slave and waits
+         * for TDRE between them. */
+        u8 old = s->io[off];
+        s->io[off] = (u8)((old & (v | 0x07) & 0xFE) | (v & 0x01));
+        if ((s->io[IO_SCR] & SCR_TE) && (old & SSR_TDRE) && !(v & SSR_TDRE)) {
+            s->io[off] = (u8)((s->io[off] | SSR_TDRE) & ~SSR_TEND);
+            s->sci_tend_at = sci_frame_end(s);
+        }
+        break;
+    }
     case IO_FTCSR: /* status flags can only be cleared by software */
         s->io[off] = (u8)((s->io[off] & v & 0x8E) | (v & 0x01));
         break;
@@ -1116,6 +1163,8 @@ void sh2_reset(sh2_t *s)
     s->irl_level = s->irl_vector = 0;
     s->dvsr = s->dvdnt = s->dvcr = s->vcrdiv = s->dvdnth = s->dvdntl = 0;
     s->irq_stale = true;
+    s->io[IO_BRR] = s->io[IO_TDR] = 0xFF;
+    s->io[IO_SSR] = SSR_TDRE | SSR_TEND;
     s->io[IO_BCR1 + 2] = (u8)(0x03 | (s->is_slave ? 0x80 : 0));
     s->io[IO_BCR1 + 3] = 0xF0;
     frt_reset(s);

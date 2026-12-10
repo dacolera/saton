@@ -68,6 +68,7 @@ typedef struct sh2 {
     u64 illegal;               /* illegal instructions met so far, and where the last one was */
     u32 illegal_pc;
     u32 frt_div;               /* CPU cycles per count, 0 = not counting */
+    u64 sci_tend_at;           /* cycle count at which the byte being sent is out, ~0 = never */
 
     /* Translated code, see sh2_x64.h. NULL = everything is interpreted. */
     sh2_jit_t *jit;
