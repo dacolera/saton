@@ -19,7 +19,7 @@ enum { REG_TIMA = 0x418, REG_TIMB = 0x41A, REG_TIMC = 0x41C,
        REG_SCILV0 = 0x424, REG_SCILV1 = 0x426, REG_SCILV2 = 0x428,
        REG_MCIEB = 0x42A, REG_MCIPD = 0x42C, REG_MCIRE = 0x42E };
 
-enum { INT_CPU = 5, INT_TIMER_A = 6, INT_SAMPLE = 10, INT_MASK = 0x7FF };
+enum { INT_DMA = 4, INT_CPU = 5, INT_TIMER_A = 6, INT_SAMPLE = 10, INT_MASK = 0x7FF };
 
 #define M68K_CYCLES_PER_SAMPLE 256      /* 11.2896 MHz / 44100 Hz */
 #define M68K_PER_LINE_16_16    47023200u /* 11.2896 MHz / 15734.26 Hz, 16.16 fixed point */
@@ -425,6 +425,35 @@ static u32 read16(saturn_t *sat, u32 off)
     return stored(s, off);
 }
 
+static void write16(saturn_t *sat, u32 off, u32 v);
+
+/* The sound chip's own DMA, between sound RAM and its registers. DMEA
+ * (0x412 and the top nibble of 0x414) is the RAM address, DRGA (0x414)
+ * the register one, DTLG (0x416) the length in bytes. DDIR set copies
+ * registers to RAM, DGATE set moves zeros instead of data. It is done at
+ * once; DEXE then drops and the DMA end interrupt is raised. Darius II
+ * clears its registers this way at boot and waits for DEXE to drop. */
+static void dma_run(saturn_t *sat)
+{
+    scsp_t *s = &sat->scsp;
+    u32 ctl = stored(s, 0x416);
+    u32 mem = (stored(s, 0x412) & 0xFFFE) | (stored(s, 0x414) & 0xF000) << 4;
+    u32 reg = stored(s, 0x414) & 0xFFE;
+    u32 len = ctl & 0xFFE;
+    bool to_mem = ctl & 0x2000, zero = ctl & 0x4000;
+
+    for (u32 i = 0; i < len; i += 2) {
+        u32 m = (mem + i) & 0x7FFFE, r = (reg + i) & 0xFFE;
+        if (to_mem)
+            be_write(&sat->sound_ram[m], zero ? 0 : read16(sat, r), 2);
+        else if (r != 0x416)
+            write16(sat, r, zero ? 0 : be_read(&sat->sound_ram[m], 2));
+    }
+    be_write(&s->reg[0x416], ctl & ~0x1000u, 2);
+    raise(sat, INT_DMA);
+    update_irq(sat);
+}
+
 static void write16(saturn_t *sat, u32 off, u32 v)
 {
     scsp_t *s = &sat->scsp;
@@ -448,6 +477,8 @@ static void write16(saturn_t *sat, u32 off, u32 v)
         s->dsp_steps = (int)((off - 0x800) / 8) + 1; /* the program got longer */
     if (off < 0x400 && !(off & 0x1F) && (v & 0x1000))
         key_on_execute(sat); /* KYONEX: every slot takes its KYONB now */
+    if (off == 0x416 && (v & 0x1000))
+        dma_run(sat);
 }
 
 u32 scsp_read(saturn_t *sat, u32 addr, unsigned size)

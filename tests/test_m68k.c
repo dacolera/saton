@@ -284,6 +284,23 @@ static void test_scsp(void)
     saturn_write(sat, 0x25B0042E, 0x0020, 2); /* MCIRE */
     CHECK_EQ(saturn_read(sat, 0x25B0042C, 2) & 0x20, 0);
 
+    /* the chip's own DMA: sound RAM 0x1000 into the DSP coefficients
+     * (0x700), then zeros over the first of them; DEXE drops when done */
+    saturn_write(sat, 0x25A01000, 0xBEEF, 2);
+    saturn_write(sat, 0x25A01002, 0xCAFE, 2);
+    saturn_write(sat, 0x25B00412, 0x1000, 2);              /* DMEA */
+    saturn_write(sat, 0x25B00414, 0x0700, 2);              /* DRGA */
+    saturn_write(sat, 0x25B00416, 0x1004, 2);              /* DEXE, 4 bytes */
+    CHECK_EQ(saturn_read(sat, 0x25B00416, 2) & 0x1000, 0);
+    CHECK_EQ(saturn_read(sat, 0x25B00700, 2), 0xBEEF);
+    CHECK_EQ(saturn_read(sat, 0x25B00702, 2), 0xCAFE);
+    CHECK_EQ(saturn_read(sat, 0x25B0042C, 2) & 0x10, 0x10); /* DMA end */
+    saturn_write(sat, 0x25B00416, 0x5002, 2);              /* DGATE: zeros */
+    CHECK_EQ(saturn_read(sat, 0x25B00700, 2), 0);
+    CHECK_EQ(saturn_read(sat, 0x25B00702, 2), 0xCAFE);
+    saturn_write(sat, 0x25B00416, 0x3002, 2);              /* DDIR: to RAM */
+    CHECK_EQ(saturn_read(sat, 0x25A01000, 2), 0);
+
     saturn_destroy(sat);
 }
 
