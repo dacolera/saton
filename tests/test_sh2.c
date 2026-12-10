@@ -2546,7 +2546,13 @@ static void test_cdblock(void)
     CHECK_EQ(saturn_read(sat, 0x05890024, 2), 3);
 
     cd_command(sat, 0x6300, 0, 0x0000, 4);             /* more sectors than there are */
-    CHECK_EQ(saturn_read(sat, 0x05890018, 2), 0xFF00);    /* rejected */
+    CHECK_EQ(saturn_read(sat, 0x05890018, 2), 0x8100);    /* paused, and WAIT */
+    CHECK_EQ(sat->cd.part_count[0], 3);
+    cd_command(sat, 0x6300, 0, 0x0000, 0);             /* none at all: the same */
+    CHECK_EQ(saturn_read(sat, 0x05890018, 2), 0x8100);
+    CHECK_EQ(sat->cd.xfer, 0);
+    cd_command(sat, 0x6200, 2, 0x0000, 2);             /* deleting past the end */
+    CHECK_EQ(saturn_read(sat, 0x05890018, 2), 0x8100);
     CHECK_EQ(sat->cd.part_count[0], 3);
     cd_command(sat, 0x6300, 0, 0x0000, 1);             /* get then delete, one sector */
     CHECK_EQ(saturn_read(sat, 0x05818000, 4), 0x53454741); /* "SEGA" */

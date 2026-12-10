@@ -17,7 +17,7 @@ enum { HIRQ_CMOK = 0x0001, HIRQ_DRDY = 0x0002, HIRQ_CSCT = 0x0004, HIRQ_BFUL = 0
        HIRQ_ECPY = 0x0100, HIRQ_EFLS = 0x0200, HIRQ_SCDQ = 0x0400 };
 
 enum { ST_BUSY = 0, ST_PAUSE, ST_STANDBY, ST_PLAY, ST_SEEK, ST_SCAN, ST_OPEN, ST_NODISC,
-       ST_PERIODIC = 0x20, ST_REJECT = 0xFF };
+       ST_PERIODIC = 0x20, ST_WAIT = 0x80, ST_REJECT = 0xFF };
 
 enum { XFER_NONE = 0, XFER_INFO, XFER_SECTORS };
 
@@ -92,6 +92,22 @@ static void sector_range(const cdblock_t *cd, int part, u16 pos, u16 num, int *f
     if (*first < 0) *first = 0;
     if (*first > n) *first = n;
     if (*count > n - *first) *count = n - *first;
+}
+
+/* Whether sectors pos to pos + num - 1 of a partition are all there to
+ * get or delete. A count of 0, or more sectors than the partition has,
+ * is not taken: the CD block answers with its status and the WAIT flag,
+ * and nothing moves. Independence Day asks for as many sectors as had
+ * arrived, 0 right after a play, and tries again when it gets WAIT. */
+static bool sectors_there(const cdblock_t *cd, int part, u16 pos, u16 num)
+{
+    int n = cd->part_count[part];
+
+    if (num == 0 || n == 0)
+        return false;
+    if (num == 0xFFFF || pos == 0xFFFF)
+        return true;
+    return (int)pos + (int)num <= n;
 }
 
 static void reset_filter(cd_filter_t *f, int n)
@@ -579,9 +595,8 @@ static void execute(saturn_t *sat)
     }
 
     case 0x61: case 0x63: /* get sector data / get then delete sector data */
-        if (part < CD_PARTITIONS && c4 != 0xFFFF && c2 != 0xFFFF
-            && (int)c2 + (int)c4 > cd->part_count[part]) {
-            report(cd, ST_REJECT); /* not all there yet */
+        if (part < CD_PARTITIONS && !sectors_there(cd, (int)part, c2, c4)) {
+            report(cd, (u8)(cd->status | ST_WAIT)); /* not all there yet */
         } else if (part < CD_PARTITIONS) {
             sector_range(cd, (int)part, c2, c4, &cd->xfer_first, &cd->xfer_count);
             cd->xfer = XFER_SECTORS;
@@ -599,10 +614,16 @@ static void execute(saturn_t *sat)
 
     case 0x62: { /* delete sector data */
         int first = 0, count = 0;
-        if (part < CD_PARTITIONS) {
-            sector_range(cd, (int)part, c2, c4, &first, &count);
-            free_sectors(cd, (int)part, first, count);
+        if (part >= CD_PARTITIONS) {
+            report(cd, ST_REJECT);
+            break;
         }
+        if (!sectors_there(cd, (int)part, c2, c4)) {
+            report(cd, (u8)(cd->status | ST_WAIT));
+            break;
+        }
+        sector_range(cd, (int)part, c2, c4, &first, &count);
+        free_sectors(cd, (int)part, first, count);
         report(cd, cd->status);
         hirq |= HIRQ_EHST;
         break;
