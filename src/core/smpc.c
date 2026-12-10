@@ -87,10 +87,17 @@ static void execute(saturn_t *sat, int cmd)
 
     switch (cmd) {
     case CMD_SSHON:
-        sh2_reset(&sat->slave);
-        sat->slave_on = true;
-        sat->slave_debt = 0;
-        sat->slave_fresh = true;
+        /* it lets go of the slave's reset line: a slave already running
+         * goes on as it was. SGL programs send SSHON at a change of scene
+         * from the SMPC queue they run at VBLANK-OUT, after the master has
+         * handed the slave its next work and signalled it; reset again,
+         * the slave lost the signal and never ran the work. */
+        if (!sat->slave_on) {
+            sh2_reset(&sat->slave);
+            sat->slave_on = true;
+            sat->slave_debt = 0;
+            sat->slave_fresh = true;
+        }
         break;
     case CMD_SSHOFF:   sat->slave_on = false; break;
     case CMD_SNDON:    s->sndres = false; scsp_cpu_reset(sat); break;
