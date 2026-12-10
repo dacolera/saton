@@ -179,6 +179,16 @@ void vdp2_tick(saturn_t *sat, int cycles)
 
     v->line_cycles += cycles;
 
+    /* SCU timer 1: counts down from T1S in dots (four CPU cycles) after
+     * HBlank-IN; with MD set it only fires on the line timer 0 matched */
+    if (sat->scu.t1_left > 0 && (sat->scu.reg[0x98 / 4] & 1) && (sat->scu.t1_left -= cycles) <= 0) {
+        sat->scu.t1_left = 0;
+        if (!(sat->scu.reg[0x98 / 4] & 0x100) || sat->scu.t0_matched) {
+            scu_raise(sat, SCU_INT_TIMER1);
+            scu_dma_trigger(sat, SCU_DMA_TIMER1);
+        }
+    }
+
     if (!v->hblank && v->line_cycles >= hblank_start) {
         v->hblank = true;
         if (v->line == 0)
@@ -189,9 +199,19 @@ void vdp2_tick(saturn_t *sat, int cycles)
         scu_slave_irq(sat, 0);
         scu_dma_trigger(sat, SCU_DMA_HBLANK_IN);
         /* SCU timer 0 counts lines */
-        if ((sat->scu.reg[0x98 / 4] & 1) && (u32)v->line == (sat->scu.reg[0x90 / 4] & 0x3FF)) {
+        bool timers = sat->scu.reg[0x98 / 4] & 1;
+        sat->scu.t0_matched = timers && (u32)v->line == (sat->scu.reg[0x90 / 4] & 0x3FF);
+        if (sat->scu.t0_matched) {
             scu_raise(sat, SCU_INT_TIMER0);
             scu_dma_trigger(sat, SCU_DMA_TIMER0);
+        }
+        /* timer 1 starts again unless still counting (a T1S longer than
+         * the line, or 0, which counts 512, fires every other line) */
+        if (!timers)
+            sat->scu.t1_left = 0;
+        else if (sat->scu.t1_left == 0) {
+            u32 t1s = sat->scu.reg[0x94 / 4] & 0x1FF;
+            sat->scu.t1_left = (s32)(t1s ? t1s : 0x200) * 4;
         }
     }
 

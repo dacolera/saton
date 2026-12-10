@@ -1083,6 +1083,47 @@ static void test_smpc(void)
     saturn_destroy(sat);
 }
 
+/* SCU timer 1: T1S dots (four CPU cycles each) after HBlank-IN; with MD
+ * set only on the line timer 0 matched (Emit counts its waits with it) */
+static void test_scu_timer1(void)
+{
+    saturn_t *sat = idle_machine();
+    if (!sat) { fails++; puts("FAIL: saturn_create"); return; }
+    vdp2_t *v = &sat->vdp2;
+    int hb = v->cycles_per_line * 3 / 4;
+
+    saturn_write(sat, 0x25FE0094, 10, 4);     /* T1S */
+    saturn_write(sat, 0x25FE0090, 5, 4);      /* T0C: line 5 */
+    saturn_write(sat, 0x25FE0098, 0x001, 4);  /* enabled, every line */
+    v->line = 2; v->line_cycles = 0; v->hblank = false;
+    sat->scu.ist = 0;
+    vdp2_tick(sat, hb);                        /* HBlank-IN */
+    CHECK_EQ(sat->scu.ist & 0x10, 0);
+    vdp2_tick(sat, 39);
+    CHECK_EQ(sat->scu.ist & 0x10, 0);
+    vdp2_tick(sat, 1);                         /* 10 dots */
+    CHECK_EQ(sat->scu.ist & 0x10, 0x10);
+
+    /* MD: line 2 is not timer 0's line, line 5 is */
+    saturn_write(sat, 0x25FE0098, 0x101, 4);
+    sat->scu.ist = 0;
+    vdp2_tick(sat, v->cycles_per_line);        /* through line 3's HBlank-IN and on */
+    CHECK_EQ(sat->scu.ist & 0x10, 0);
+    v->line = 5; v->line_cycles = 0; v->hblank = false; sat->scu.t1_left = 0;
+    vdp2_tick(sat, hb);
+    vdp2_tick(sat, 40);
+    CHECK_EQ(sat->scu.ist & 0x18, 0x18);       /* timer 0 and timer 1 */
+
+    /* disabled: nothing */
+    saturn_write(sat, 0x25FE0098, 0, 4);
+    v->line = 5; v->line_cycles = 0; v->hblank = false;
+    sat->scu.ist = 0;
+    vdp2_tick(sat, hb + 40);
+    CHECK_EQ(sat->scu.ist & 0x18, 0);
+
+    saturn_destroy(sat);
+}
+
 static void test_scu_and_timing(void)
 {
     saturn_t *sat = idle_machine();
@@ -3129,6 +3170,7 @@ int main(void)
     test_cart();
     test_game_profiles();
     test_scu_and_timing();
+    test_scu_timer1();
     test_vdp2_render();
     test_vdp2_rotation();
     test_vdp2_line_colour();
