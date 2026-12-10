@@ -2945,7 +2945,9 @@ static void test_cdblock(void)
     CHECK_EQ(saturn_read(sat, 0x05890008, 2) & 0x200, 0x200); /* EFLS */
     cd_command(sat, 0x6100, 0, 0x0100, 1);             /* get sector data */
     CHECK_EQ(saturn_read(sat, 0x05818000, 4), 0x46494C45); /* "FILE" */
+    saturn_write(sat, 0x05890008, 0xFF7F, 2);          /* clear EHST */
     cd_command(sat, 0x0600, 0, 0, 0);
+    CHECK_EQ(saturn_read(sat, 0x05890008, 2) & 0x80, 0x80); /* ending it sets EHST */
     CHECK_EQ(sat->cd.part_count[1], 2);                    /* plain get keeps the sectors */
 
     /* put sector data: the host writes two sectors into partition 3;
