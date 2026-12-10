@@ -2821,7 +2821,9 @@ static void test_cdblock(void)
     cd_command(sat, 0x1080, 150, 0x0080, 3);
     spin(sat, 179000 * 7);                             /* seek, then play */
     CHECK_EQ(sat->cd.part_count[0], 1);
+    saturn_write(sat, 0x05890008, 0, 2);               /* clear every flag */
     cd_command(sat, 0x0401, 0, 0, 0);                  /* initialize: software reset */
+    CHECK_EQ(saturn_read(sat, 0x05890008, 2) & 0x03C0, 0x03C0); /* EFLS ECPY EHST ESEL */
     CHECK_EQ(sat->cd.part_count[0], 0);
     CHECK_EQ(sat->cd.free_blocks, 200);
     CHECK_EQ(sat->cd.filter[0].mode, 0);

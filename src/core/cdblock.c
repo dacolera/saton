@@ -408,7 +408,9 @@ static void execute(saturn_t *sat)
         }
         cd->buffer_full = false;
         report(cd, cd->status);
-        hirq |= HIRQ_ESEL;
+        /* every pending end is reported as done: Tenchi Muyou clears the
+         * flags, initializes, and then waits for the end of host transfer */
+        hirq |= HIRQ_ESEL | HIRQ_EHST | HIRQ_ECPY | HIRQ_EFLS;
         break;
 
     case 0x06: /* end data transfer */
