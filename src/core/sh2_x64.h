@@ -1221,6 +1221,57 @@ static bool jit_translate(sh2_jit_t *j, jit_block_t *b, u32 pc, const u8 *src, u
 
 /* The block for where the CPU is, translated now if need be. NULL when
  * that address cannot have one. */
+/* True when a line of the len bytes from pc is in this CPU's cache with
+ * something other than what memory holds now. The cache is filled from
+ * memory, and the other CPU or a DMA can write memory behind it: the CPU
+ * then goes on running what its cache holds. DoDonPachi's slave waits in
+ * a loop while the master loads new code over it, and only restarts the
+ * slave after. Code translated from memory would run the new code, so
+ * such code is left to the interpreter, which fetches through the cache. */
+static bool jit_cache_stale(sh2_t *s, u32 pc, u32 len, const u8 *page)
+{
+    if (!s->cache_on || pc >= 0x20000000u)
+        return false;
+    for (u32 a = pc & ~15u; a < pc + len; a += 16) {
+        int way = cache_find(s, a);
+        if (way >= 0 && memcmp(cache_data(s, a, way), page + (a & 0x7FFF0), 16))
+            return true;
+    }
+    return false;
+}
+
+/* Whether code from pc may be run translated, as far as the cache goes:
+ * a line can only go stale when memory is written, which counts up the
+ * write count of its page, so the lines of a page are compared again
+ * only when that count is not the one they were last found good at. */
+static bool jit_cache_ok(sh2_t *s, u32 pc, u32 len, const u8 *page)
+{
+    sh2_jit_t *j = s->jit;
+    u32 *g = jit_gen(j, pc);
+
+    if (!s->cache_on || pc >= 0x20000000u || g == &j->gen_fixed)
+        return true;
+    u32 *seen = &s->jit_seen[g - &j->gens[0][0]];
+    if (*seen == *g)
+        return true;
+    bool clean = true;
+    for (unsigned set = 0; set < 64 && clean; set++)
+        for (unsigned way = 0; way < 4; way++) {
+            u32 t = s->cache_tag[set][way];
+            u32 a = (t & 0x1FFFFC00u) | (set << 4);
+            if ((t & 1) && (a >> 12) == ((pc & 0x1FFFFFFFu) >> 12) &&
+                memcmp(cache_data(s, a, (int)way), page + (a & 0x7FFF0), 16)) {
+                clean = false;
+                break;
+            }
+        }
+    if (clean) {
+        *seen = *g;
+        return true;
+    }
+    return !jit_cache_stale(s, pc, len, page);
+}
+
 static const jit_block_t *jit_block(sh2_t *s)
 {
     sh2_jit_t *j = s->jit;
@@ -1236,6 +1287,8 @@ static const jit_block_t *jit_block(sh2_t *s)
 
     /* the guest code is compared every time a block is run from here */
     if (b->pc == pc && b->len && !memcmp(src, j->wbase + b->code - JIT_HEAD_BYTES, b->len)) {
+        if (!jit_cache_ok(s, pc, b->len, page))
+            return NULL;
         b->gen = *jit_gen(j, pc); /* good as of now */
         return b;
     }
@@ -1248,5 +1301,9 @@ static const jit_block_t *jit_block(sh2_t *s)
     b->len = 0;
     if (!jit_translate(j, b, pc, src, 0x1000 - (pc & 0xFFF)))
         return NULL;
+    if (jit_cache_stale(s, pc, b->len, page)) { /* memory changed: always looked at */
+        b->len = 0;
+        return NULL;
+    }
     return b;
 }

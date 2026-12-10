@@ -2713,6 +2713,22 @@ static void test_cache(void)
     CHECK_EQ(ram[0x2100], 0x80);
     CHECK_EQ(sh2_mem_read(&cpu, 0x2100, 1), 0x80); /* the line has it too */
 
+    /* code in the cache runs as the cache holds it, even when memory under
+     * it was written behind the cache's back (by the other CPU, a DMA) */
+    begin();
+    cpu.bus.rpage[0] = cpu.bus.wpage[0] = ram;          /* fetched as plain memory */
+    cpu.bus.rpage[1] = cpu.bus.wpage[1] = ram + 0x80000;
+    sh2_mem_write(&cpu, 0xFFFFFE92, 0x01, 1);           /* cache on */
+    emit(0xE001);                                       /* mov #1,r0 */
+    halt();
+    run(); CHECK_EQ(cpu.r[0], 1);
+    be_write(&ram[CODE], 0xE002, 2);                    /* mov #2,r0, in memory only */
+    cpu.pc = CODE; cpu.r[0] = 0;
+    run(); CHECK_EQ(cpu.r[0], 1);
+    sh2_mem_write(&cpu, 0xFFFFFE92, 0x11, 1);           /* purge: now memory is fetched */
+    cpu.pc = CODE; cpu.r[0] = 0;
+    run(); CHECK_EQ(cpu.r[0], 2);
+
     /* off: memory as it is */
     sh2_mem_write(&cpu, 0xFFFFFE92, 0x00, 1);
     be_write(&ram[0x2100], 0x77777777, 4);
