@@ -1336,7 +1336,7 @@ static void test_vdp1(void)
     vdp1_frame_start(sat);
     draw_done(sat);
     CHECK_EQ(vdp1_px(sat, 10, 20), 0);         /* CPU now sees the new back buffer */
-    CHECK_EQ(saturn_read(sat, 0x05D00010, 2), 1); /* BEF set, CEF cleared */
+    CHECK_EQ(saturn_read(sat, 0x05D00010, 2), 3); /* BEF set, CEF kept until a list starts */
 
     /* VDP2 shows the front buffer as the sprite layer */
     saturn_write(sat, 0x05F80000, 0x8000, 2);  /* display on */
