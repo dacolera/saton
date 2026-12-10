@@ -512,7 +512,11 @@ static void change_frame(saturn_t *sat, bool at_once)
 
     v->draw ^= 1;
     v->busy = false; /* what is left of the list is dropped */
-    v->edsr = (u16)((v->edsr >> 1) & 1); /* CEF moves into BEF */
+    /* CEF is copied into BEF and stays as it was until a list starts:
+     * a change with no list after it leaves it set. GunBlaze-S and Doom
+     * stop drawing, keep changing frames and wait for the flag before
+     * each change; cleared at the change, it never came back. */
+    v->edsr = (u16)((v->edsr & 2) | ((v->edsr >> 1) & 1));
     v->lopr = v->copr;
     if ((v->reg[R_PTMR] & 3) == 2) {
         draw_start(sat);
