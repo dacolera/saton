@@ -106,8 +106,12 @@ static void dma_copy(saturn_t *sat, u32 *src_p, u32 *dst_p, u32 count, u32 read_
  * the interrupt to clear the mark; an end that arrives before the next
  * instruction leaves the mark set for good. The delay is short and fixed:
  * one that grows with the size of the transfer leaves other programs
- * waiting on an end that comes too late for them. */
-#define DMA_END_CYCLES 32
+ * waiting on an end that comes too late for them. The value itself is not
+ * measured: X-Men vs. Street Fighter starts a transfer just before VBlank-OUT
+ * and only gets past its title when the end is taken after that interrupt,
+ * which 48 gives and 32 does not; the real time depends on the size and on
+ * the bus, which is not modelled yet. */
+#define DMA_END_CYCLES 48
 
 static void dma_finish(saturn_t *sat, int level)
 {
