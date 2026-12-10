@@ -96,6 +96,7 @@ typedef struct vdp1 {
     u64  spent;            /* pixels walked in the list being drawn */
     u64  clocks;           /* clocks gone by since it started */
     bool busy;             /* a list is being drawn */
+    int  start_hold;       /* clocks before a list started with the frame is drawn */
     bool list_in_call;
     u32  list_addr, list_ret;
     int  list_count;       /* commands read so far */

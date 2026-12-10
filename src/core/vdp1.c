@@ -382,6 +382,7 @@ static void draw_start(saturn_t *sat)
     v->list_count = 0;
     v->spent = 0;
     v->clocks = 0;
+    v->start_hold = 0;
     v->edsr &= (u16)~2; /* CEF: not finished yet */
 }
 
@@ -448,6 +449,11 @@ void vdp1_tick(saturn_t *sat, int cycles)
 {
     vdp1_t *v = &sat->vdp1;
 
+    if (v->start_hold > 0) {
+        v->start_hold -= cycles;
+        if (v->start_hold > 0)
+            return;
+    }
     if (v->busy) {
         v->clocks += (u64)cycles;
         draw_run(sat);
@@ -510,8 +516,21 @@ static void change_frame(saturn_t *sat, bool at_once)
     v->lopr = v->copr;
     if ((v->reg[R_PTMR] & 3) == 2) {
         draw_start(sat);
-        if (at_once) /* still cut by the budget: a list that never ends gets no end flag */
+        if (at_once) {
+            /* still cut by the budget: a list that never ends gets no
+             * end flag. After a manual change it is drawn a line into
+             * the frame, not as the frame starts: until then the end flag
+             * reads clear, as it does on the chip while the list is
+             * drawn. Garou Densetsu 3 asks for the change and waits to
+             * see the flag clear before it goes on; set again within the
+             * same step, it never was. Automatic changes keep the list
+             * drawn at once (Astal and Radiant Silvergun count on it). */
             v->clocks = AT_ONCE;
+            if (v->reg[R_FBCR] & 2) {
+                v->start_hold = sat->vdp2.cycles_per_line;
+                return;
+            }
+        }
         draw_run(sat);
         if (v->clocks >= AT_ONCE) /* not left to go on as time goes by */
             v->busy = false;
