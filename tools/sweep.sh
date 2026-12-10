@@ -49,12 +49,14 @@ if [ "${1:-}" = "--one" ]; then
         [ "$s" = 1 ] && cmds+=("speed max" "step 600") && rounds="1 2"
         for _ in $rounds; do cmds+=("press start" "step 294" "press a" "step 294"); done
         cmds+=("shot $(printf 't%04d.png' $((s * 30)))")
-        json=$(timeout 60 "$SATON" --send "$dir" "${cmds[@]}" 2>&1)
+        # a whole segment goes in one request: with many games run side by
+        # side a heavy one takes well over a minute for it, without hanging
+        json=$(timeout 300 "$SATON" --send "$dir" "${cmds[@]}" 2>&1)
         rc=$?
         [ -n "$json" ] && printf '%s\n' "$json" >"$dir/answer.json"
         frame=$(printf '%s' "$json" | grep -o '"frame": [0-9]*' | head -1 | grep -o '[0-9]*$')
         if [ $rc = 124 ]; then
-            result=hang detail="no frame finished for 60 seconds"; break
+            result=hang detail="30 seconds of play did not finish in 5 minutes"; break
         elif ! kill -0 $pid 2>/dev/null; then
             result=crash detail="$(tail -1 "$dir/log.txt")"; break
         elif [ $rc = 2 ]; then
