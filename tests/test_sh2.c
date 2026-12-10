@@ -1046,6 +1046,12 @@ static void test_smpc(void)
     sat->master_hold = 0;
     saturn_write(sat, 0x21000000, 0, 2);
     CHECK_EQ(sat->master_hold, 0);
+    /* SSHON to a slave already running leaves it running */
+    sat->slave.pc = 0x06004000;
+    saturn_write(sat, 0x0010001F, 0x02, 1);
+    spin(sat, 2000);
+    CHECK_EQ(sat->slave_on, 1);
+    CHECK_EQ(sat->slave.pc == 0x200, 0);
     saturn_write(sat, 0x0010001F, 0x03, 1);
     spin(sat, 2000);
     CHECK_EQ(sat->slave_on, 0);
