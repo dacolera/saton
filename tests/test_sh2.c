@@ -2111,6 +2111,7 @@ static void test_vdp1_budget(void)
     /* drawn all at once at the change, it is cut after two frames of clocks */
     saturn_write(sat, 0x05D00004, 2, 2);       /* PTMR: at the change */
     vdp1_frame_start(sat);
+    vdp1_tick(sat, sat->vdp2.cycles_per_line); /* a line in */
     CHECK_EQ(sat->vdp1.busy, 0);
     CHECK_EQ(sat->vdp1.edsr & 2, 0);
     CHECK_EQ(sat->vdp1.spent < 2000000, 1);
@@ -2154,6 +2155,15 @@ static void test_vdp1_budget(void)
     saturn_write(sat, 0x05D00002, 0, 2);                      /* FBCR: automatic */
     saturn_write(sat, 0x05D00004, 2, 2);                      /* PTMR: at the change */
     vdp1_frame_start(sat);
+    CHECK_EQ(sat->vdp1.busy, 0);
+    CHECK_EQ(sat->vdp1.edsr & 2, 2);
+
+    /* a manual change asked for during the blanking: the list is drawn a
+     * line into the frame, and until then the end flag reads clear */
+    saturn_write(sat, 0x05D00002, 3, 2);                      /* FBCR: change */
+    vdp1_frame_start(sat);
+    CHECK_EQ(sat->vdp1.edsr & 2, 0);
+    vdp1_tick(sat, sat->vdp2.cycles_per_line);
     CHECK_EQ(sat->vdp1.busy, 0);
     CHECK_EQ(sat->vdp1.edsr & 2, 2);
 
@@ -2266,6 +2276,7 @@ static void test_vdp1_manual_long(void)
     saturn_write(sat, 0x05D00002, 0, 2);       /* FBCR: automatic */
     sat->vdp1.edsr = 0;
     vdp1_frame_start(sat);
+    vdp1_tick(sat, sat->vdp2.cycles_per_line); /* a line in */
     CHECK_EQ(sat->vdp1.busy, 0);
     CHECK_EQ(sat->vdp1.edsr & 2, 0);
     saturn_destroy(sat);
