@@ -2704,8 +2704,10 @@ static void test_cdblock(void)
     /* play 3 sectors from FAD 150 into partition 0 */
     cd_command(sat, 0x3000, 0, 0x0000, 0);             /* CD device -> filter 0 */
     cd_command(sat, 0x1080, 150, 0x0080, 3);
-    CHECK_EQ(saturn_read(sat, 0x05890018, 2) >> 8, 0x03);  /* playing */
+    CHECK_EQ(saturn_read(sat, 0x05890018, 2) >> 8, 0x04);  /* seeking first */
     saturn_write(sat, 0x05890008, 0, 2);
+    spin(sat, 179000 * 3);
+    CHECK_EQ(sat->cd.status, 3);                           /* then playing */
     spin(sat, 179000 * 4);
     CHECK_EQ(sat->cd.part_count[0], 3);
     CHECK_EQ(sat->cd.free_blocks, 197);
@@ -2746,7 +2748,7 @@ static void test_cdblock(void)
     cd_command(sat, 0x4000, 151, 0x0000, 1);           /* filter 0: only FAD 151 */
     cd_command(sat, 0x4440, 0, 0x0000, 0);             /* filter 0 mode: range check */
     cd_command(sat, 0x1080, 150, 0x0080, 3);
-    spin(sat, 179000 * 4);
+    spin(sat, 179000 * 7);                             /* seek, then play */
     CHECK_EQ(sat->cd.part_count[0], 1);
     CHECK_EQ(sat->cd.block[sat->cd.part[0][0]].fad, 151);
     cd_command(sat, 0x4800 | 0xFC, 0, 0, 0);           /* reset selector: everything */
@@ -2760,7 +2762,7 @@ static void test_cdblock(void)
     cd_command(sat, 0x4602, 0x0003, 0x0000, 0);        /* filter 0: false -> filter 3 */
     cd_command(sat, 0x3000, 0, 0x0000, 0);
     cd_command(sat, 0x1080, 150, 0x0080, 3);
-    spin(sat, 179000 * 4);
+    spin(sat, 179000 * 7);                             /* seek, then play */
     CHECK_EQ(sat->cd.part_count[0], 1);
     cd_command(sat, 0x0401, 0, 0, 0);                  /* initialize: software reset */
     CHECK_EQ(sat->cd.part_count[0], 0);
@@ -2770,7 +2772,7 @@ static void test_cdblock(void)
     CHECK_EQ(sat->cd.cd_conn, 0xFF);
     cd_command(sat, 0x3000, 0, 0x0000, 0);
     cd_command(sat, 0x1080, 150, 0x0080, 3);
-    spin(sat, 179000 * 4);
+    spin(sat, 179000 * 7);                             /* seek, then play */
     CHECK_EQ(sat->cd.part_count[0], 3);
     cd_command(sat, 0x4800 | 0xFC, 0, 0, 0);
 
@@ -2779,7 +2781,7 @@ static void test_cdblock(void)
     cd_command(sat, 0x3000, 0, 0x0000, 0);
     cd_command(sat, 0x1080, 151, 0x00FF, 0xFFFF);
     CHECK_EQ(sat->cd.play_end, 153);
-    spin(sat, 179000 * 4);
+    spin(sat, 179000 * 7);                             /* seek, then play */
     CHECK_EQ(sat->cd.part_count[0], 2);
     CHECK_EQ(sat->cd.status, 1);
     cd_command(sat, 0x4800 | 0xFC, 0, 0, 0);
@@ -2833,6 +2835,9 @@ static void test_cd_audio(void)
     saturn_reset(sat);
 
     cd_command(sat, 0x1000, 0x0100, 0x0100, 0x0100);  /* play track 1, repeat once */
+    CHECK_EQ(sat->cd.status & 0x0F, 0x04);              /* seeking first */
+    for (int i = 0; i < 3; i++)
+        cdblock_tick(sat, 200000);
     CHECK_EQ(sat->cd.status & 0x0F, 0x03);
     u32 first = sat->cd.fad;
 
