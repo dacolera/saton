@@ -135,6 +135,7 @@ typedef struct cdblock {
     u32  fad, play_fad, play_end;
     bool file_play, buffer_full, host_busy, hold_report;
     u8   cd_conn, last_buffer, auth;
+    u8   busy_steps;       /* drive steps left reporting busy after a seek */
     int  get_size;                         /* bytes handed out per sector */
     u32  calc_size;
 

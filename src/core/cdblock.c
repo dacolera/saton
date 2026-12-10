@@ -52,8 +52,24 @@ static void update_position(cdblock_t *cd)
     cd->index = cd->fad < t->fad ? 0 : 1;
 }
 
+/* A command that pauses the drive (initialize, or seek to pause) is
+ * answered busy, and so are the commands after it for a moment, whatever
+ * state the drive went to; the periodic reports show that state. Game no
+ * Tatsujin 2 and Pitagraph pause the drive that is already paused, or
+ * initialize it, then ask for the status until it is no longer the pause. */
+/* Steps (sectors at double speed, 6.7 ms) a command that pauses the drive
+ * keeps answering busy: about three periodic reports of the drive at rest. */
+enum { BUSY_STEPS = 8 };
+
+static unsigned shown_status(const cdblock_t *cd)
+{
+    return cd->busy_steps ? ST_BUSY : cd->status;
+}
+
 static void report(cdblock_t *cd, unsigned status)
 {
+    if (cd->busy_steps && status != ST_REJECT && !(status & ST_PERIODIC))
+        status &= ~0x0Fu; /* ST_BUSY, flags kept */
     cd->cr[0] = (u16)((status << 8) | ((cd->options & 0xF) << 4) | (cd->repcnt & 0xF));
     cd->cr[1] = (u16)((cd->ctrladdr << 8) | cd->track);
     cd->cr[2] = (u16)((cd->index << 8) | ((cd->fad >> 16) & 0xFF));
@@ -314,7 +330,7 @@ static void execute(saturn_t *sat)
         break;
 
     case 0x01: /* get hardware info */
-        cd->cr[0] = (u16)(cd->status << 8);
+        cd->cr[0] = (u16)(shown_status(cd) << 8);
         cd->cr[1] = 0x0201;
         cd->cr[2] = 0x0000; /* no MPEG card */
         cd->cr[3] = 0x0400;
@@ -335,7 +351,7 @@ static void execute(saturn_t *sat)
             be_write(&cd->info[101 * 4], ((last->audio ? 0x01u : 0x41u) << 24) | disc_leadout_fad(cd->disc), 4);
         }
         start_info(cd, 408);
-        cd->cr[0] = (u16)(cd->status << 8);
+        cd->cr[0] = (u16)(shown_status(cd) << 8);
         cd->cr[1] = 0x00CC;
         cd->cr[2] = cd->cr[3] = 0;
         hirq |= HIRQ_DRDY;
@@ -344,7 +360,7 @@ static void execute(saturn_t *sat)
 
     case 0x03: { /* get session info */
         u32 leadout = cd->disc ? disc_leadout_fad(cd->disc) : 0;
-        cd->cr[0] = (u16)(cd->status << 8);
+        cd->cr[0] = (u16)(shown_status(cd) << 8);
         cd->cr[1] = 0;
         switch (c1 & 0xFF) {
         case 0:  cd->cr[2] = (u16)(0x0100 | (leadout >> 16)); cd->cr[3] = (u16)leadout; break;
@@ -381,6 +397,7 @@ static void execute(saturn_t *sat)
             if (cd->fad < 150)
                 cd->fad = 150;
             update_position(cd);
+            cd->busy_steps = BUSY_STEPS;
         }
         cd->buffer_full = false;
         report(cd, cd->status);
@@ -389,10 +406,10 @@ static void execute(saturn_t *sat)
 
     case 0x06: /* end data transfer */
         if (cd->xfer != XFER_NONE && cd->xfer_bytes) {
-            cd->cr[0] = (u16)((cd->status << 8) | (((cd->xfer_bytes / 2) >> 16) & 0xFF));
+            cd->cr[0] = (u16)((shown_status(cd) << 8) | (((cd->xfer_bytes / 2) >> 16) & 0xFF));
             cd->cr[1] = (u16)(cd->xfer_bytes / 2);
         } else {
-            cd->cr[0] = (u16)((cd->status << 8) | 0xFF);
+            cd->cr[0] = (u16)((shown_status(cd) << 8) | 0xFF);
             cd->cr[1] = 0xFFFF;
         }
         cd->cr[2] = cd->cr[3] = 0;
@@ -442,6 +459,8 @@ static void execute(saturn_t *sat)
             update_position(cd);
         }
         cd->buffer_full = false;
+        if (pos == 0xFFFFFF)
+            cd->busy_steps = BUSY_STEPS;
         report(cd, cd->status);
         break;
     }
@@ -461,7 +480,7 @@ static void execute(saturn_t *sat)
             start_info(cd, 24);
             cd->cr[1] = 12;
         }
-        cd->cr[0] = (u16)(cd->status << 8);
+        cd->cr[0] = (u16)(shown_status(cd) << 8);
         cd->cr[2] = cd->cr[3] = 0;
         hirq |= HIRQ_DRDY;
         break;
@@ -473,12 +492,12 @@ static void execute(saturn_t *sat)
         break;
 
     case 0x31: /* get CD device connection */
-        cd->cr[0] = (u16)(cd->status << 8);
+        cd->cr[0] = (u16)(shown_status(cd) << 8);
         cd->cr[1] = 0; cd->cr[2] = (u16)(cd->cd_conn << 8); cd->cr[3] = 0;
         break;
 
     case 0x32: /* get last buffer destination */
-        cd->cr[0] = (u16)(cd->status << 8);
+        cd->cr[0] = (u16)(shown_status(cd) << 8);
         cd->cr[1] = 0; cd->cr[2] = (u16)(cd->last_buffer << 8); cd->cr[3] = 0;
         break;
 
@@ -506,7 +525,7 @@ static void execute(saturn_t *sat)
     case 0x41: case 0x43: case 0x45: case 0x47: { /* get filter range / subheader / mode / connection */
         cd_filter_t zero, *f = part < CD_PARTITIONS ? &cd->filter[part] : &zero;
         memset(&zero, 0, sizeof zero);
-        cd->cr[0] = (u16)(cd->status << 8);
+        cd->cr[0] = (u16)(shown_status(cd) << 8);
         cd->cr[1] = cd->cr[2] = cd->cr[3] = 0;
         if (cmd == 0x41) {
             cd->cr[0] |= (u16)((f->fad >> 16) & 0xFF); cd->cr[1] = (u16)f->fad;
@@ -542,14 +561,14 @@ static void execute(saturn_t *sat)
         break;
 
     case 0x50: /* get buffer size */
-        cd->cr[0] = (u16)(cd->status << 8);
+        cd->cr[0] = (u16)(shown_status(cd) << 8);
         cd->cr[1] = (u16)cd->free_blocks;
         cd->cr[2] = CD_PARTITIONS << 8;
         cd->cr[3] = CD_BLOCKS;
         break;
 
     case 0x51: /* get sector number */
-        cd->cr[0] = (u16)(cd->status << 8);
+        cd->cr[0] = (u16)(shown_status(cd) << 8);
         cd->cr[1] = cd->cr[2] = 0;
         cd->cr[3] = part < CD_PARTITIONS ? (u16)cd->part_count[part] : 0;
         hirq |= HIRQ_DRDY;
@@ -566,7 +585,7 @@ static void execute(saturn_t *sat)
     }
 
     case 0x53: /* get actual size */
-        cd->cr[0] = (u16)((cd->status << 8) | ((cd->calc_size >> 16) & 0xFF));
+        cd->cr[0] = (u16)((shown_status(cd) << 8) | ((cd->calc_size >> 16) & 0xFF));
         cd->cr[1] = (u16)cd->calc_size;
         cd->cr[2] = cd->cr[3] = 0;
         hirq |= HIRQ_ESEL;
@@ -575,7 +594,7 @@ static void execute(saturn_t *sat)
     case 0x54: /* get sector info */
         if (part < CD_PARTITIONS && (c2 & 0xFF) < cd->part_count[part]) {
             const cd_sector_t *s = &cd->block[cd->part[part][c2 & 0xFF]];
-            cd->cr[0] = (u16)((cd->status << 8) | ((s->fad >> 16) & 0xFF));
+            cd->cr[0] = (u16)((shown_status(cd) << 8) | ((s->fad >> 16) & 0xFF));
             cd->cr[1] = (u16)s->fad;
             cd->cr[2] = (u16)((s->fn << 8) | s->cn);
             cd->cr[3] = (u16)((s->sm << 8) | s->ci);
@@ -630,7 +649,7 @@ static void execute(saturn_t *sat)
     }
 
     case 0x67: /* get copy error */
-        cd->cr[0] = (u16)(cd->status << 8);
+        cd->cr[0] = (u16)(shown_status(cd) << 8);
         cd->cr[1] = cd->cr[2] = cd->cr[3] = 0;
         break;
 
@@ -641,7 +660,7 @@ static void execute(saturn_t *sat)
         break;
 
     case 0x72: /* get file system scope */
-        cd->cr[0] = (u16)(cd->status << 8);
+        cd->cr[0] = (u16)(shown_status(cd) << 8);
         cd->cr[1] = (u16)(cd->nfiles > 2 ? cd->nfiles - 2 : 0);
         cd->cr[2] = 0x0100;
         cd->cr[3] = 0x0002;
@@ -658,7 +677,7 @@ static void execute(saturn_t *sat)
             put_file_info(cd, fid);
         }
         start_info(cd, cd->info_len);
-        cd->cr[0] = (u16)(cd->status << 8);
+        cd->cr[0] = (u16)(shown_status(cd) << 8);
         cd->cr[1] = (u16)(cd->info_len / 2);
         cd->cr[2] = cd->cr[3] = 0;
         hirq |= HIRQ_DRDY;
@@ -695,7 +714,7 @@ static void execute(saturn_t *sat)
         break;
 
     case 0xE1: /* is device authenticated */
-        cd->cr[0] = (u16)(cd->status << 8);
+        cd->cr[0] = (u16)(shown_status(cd) << 8);
         cd->cr[1] = c2 == 1 ? 0 : cd->auth; /* 1 asks about the MPEG card */
         cd->cr[2] = cd->cr[3] = 0;
         break;
@@ -823,6 +842,8 @@ void cdblock_tick(saturn_t *sat, int cycles)
     if (cd->timer > 0)
         return;
     cd->timer += SECTOR_CYCLES;
+    if (cd->busy_steps)
+        cd->busy_steps--;
 
     if (cd->status == ST_PLAY)
         play_sector(sat);
