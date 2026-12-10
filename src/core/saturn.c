@@ -278,27 +278,15 @@ static void bus_irq_ack(void *ctx, sh2_t *cpu, unsigned level)
  * cycles. The devices behind the SCU are slower still, the B bus ones the
  * most: reading the VDP1 takes some 28 cycles, the VDP2 40 and the sound
  * chip 48, while a write is queued and holds the CPU for the time the bus
- * stays busy with it. */
-static unsigned device_cost(u32 a, unsigned size, bool write)
-{
-    unsigned halves = size == 4 ? 2 : 1;
-
-    if (a < 0x00100000u) return 8 * halves;                     /* BIOS ROM */
-    if (a < 0x00180000u) return 2;                              /* SMPC */
-    if (a < 0x00200000u) return 8 * halves;                     /* backup RAM */
-    if (a < 0x01000000u) return 7 * halves;
-    if (a < 0x02000000u) return 8;                              /* MINIT, SINIT */
-    if (a < 0x05000000u) return 10 * (write ? halves : 2);      /* cartridge, read 32 bits at a time */
-    if (a < 0x05800000u) return 8;
-    if (a < 0x05900000u) return write ? 8 * halves : 16;        /* CD block */
-    if (a < 0x05A00000u) return 8;
-    if (a < 0x05C00000u) return write ? (size == 4 ? 32 : 19) : 48; /* sound RAM and SCSP */
-    if (a < 0x05E00000u) return write ? (size == 4 ? 12 : 11) : 28; /* VDP1 */
-    if (a < 0x05FC0000u) return write ? (size == 4 ? 6 : 5) : 40;   /* VDP2 */
-    if (a >= 0x05FE0000u && a < 0x05FF0000u) return write ? 4 : 8;  /* SCU registers */
-    return 2;
-}
-
+ * stays busy with it.
+ *
+ * Only the memories are charged for now. With the device times too, some
+ * thirty discs that ran stopped on a black screen (House of the Dead,
+ * Bomberman Wars, Blast Wind, Chaos Control Remix and others): SGL
+ * programs where master and slave meet on the command queue and the
+ * frame flags, and the slave, slower, no longer got there in time. The
+ * two CPUs do not share the bus cycle by cycle here, which is what such
+ * programs need to see the timing they were made for. */
 static void page_costs(sh2_bus_t *bus, int first, int last, u8 r, u8 w, u8 fetch, bool narrow)
 {
     for (int i = first; i <= last; i++) {
@@ -316,7 +304,7 @@ static void bus_costs(sh2_bus_t *bus)
     page_costs(bus, 0x04, 0x05, 0, 0, 0, true);      /* low work RAM: not yet, see cache_fill_cycles */
     page_costs(bus, 0x48, 0x4F, 10, 10, 10, true);   /* cartridge RAM */
     page_costs(bus, 0xC0, 0xFF, 7, 2, 4, false);     /* high work RAM: 7 for two instructions */
-    bus->cost = device_cost;
+    bus->cost = NULL; /* devices: see above */
 }
 
 saturn_t *saturn_create(void)

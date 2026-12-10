@@ -263,7 +263,7 @@ void saturn_reset(saturn_t *sat);
 #define SAT_CPU_SLICE 64
 #define SAT_CAPTURE_SLICE 8 /* while the master answers an FRT input capture */
 #define SAT_SIGNAL_LEAD 64 /* slave cycles before the master sees its signal, see turn_of_master */
-#define SLAVE_START_HOLD 2000 /* master cycles lost to a slave just started, see SINIT */
+#define SLAVE_START_HOLD 4000 /* master cycles lost to a slave just started, see SINIT */
 
 /* Save states: the whole machine in a file, to go back to later with the
  * same disc, in a build whose saturn_t has not changed. Called between frames, never in the
