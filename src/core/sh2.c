@@ -139,6 +139,10 @@ static void onchip_write8(sh2_t *s, unsigned off, u8 v)
 static u32 onchip_read(sh2_t *s, unsigned off, unsigned size)
 {
     u32 v = 0;
+    if (off == IO_CCR && size == 2) { /* the byte register on both halves */
+        v = onchip_read8(s, off);
+        return (v << 8) | v;
+    }
     for (unsigned i = 0; i < size; i++)
         v = (v << 8) | onchip_read8(s, off + i);
     return v;
@@ -189,6 +193,13 @@ static void onchip_write(sh2_t *s, unsigned off, u32 v, unsigned size)
             v = (divu_read(s, idx) & ~mask) | ((v << shift) & mask);
         }
         divu_write(s, idx, v);
+        return;
+    }
+    if (off == IO_CCR && size == 2) {
+        /* a word written to the cache control register: the low byte is
+         * the one it takes. Programs read the word, set CP in the low
+         * byte and write it back to purge the cache. */
+        onchip_write8(s, off, (u8)v);
         return;
     }
     for (unsigned i = 0; i < size; i++)
@@ -941,7 +952,11 @@ static int exec(sh2_t *s, u16 op)
             return 2 + delay_branch(s, target);
         }
         case 0x1B: { /* TAS.B */
-            u32 v = mr8(R[n]);
+            /* the read never goes through the cache, whatever the area:
+             * it is the semaphore of the two CPUs. The write is a plain
+             * write through, updating the line if it holds the byte. */
+            u32 a = R[n];
+            u32 v = mr8(a < 0x20000000u ? a | 0x20000000u : a);
             set_t(s, v == 0);
             mw8(R[n], v | 0x80);
             return 4;

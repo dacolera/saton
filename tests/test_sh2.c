@@ -2693,6 +2693,26 @@ static void test_cache(void)
     /* the first line of a purged set goes to way 3: tag, LRU 001011, valid */
     step(1); CHECK_EQ(cpu.r[13], 0x2000 | (0x0B << 4) | 4);
 
+    /* a word access to the register: the byte on both halves when read,
+     * the low byte taken when written, so the read, set CP, write back
+     * that programs do purges the cache */
+    be_write(&ram[0x2100], 0x88888888, 4);
+    CHECK_EQ(sh2_mem_read(&cpu, 0xFFFFFE92, 2), 0xC1C1);
+    sh2_mem_write(&cpu, 0xFFFFFE92, 0xC1C1 | 0x10, 2);
+    CHECK_EQ(sh2_mem_read(&cpu, 0xFFFFFE92, 1), 0xC1);
+    CHECK_EQ(sh2_mem_read(&cpu, 0x2100, 4), 0x88888888);
+
+    /* TAS.B reads memory, never the line, and writes through it */
+    sh2_mem_write(&cpu, 0xFFFFFE92, 0x11, 1);
+    cpu.r[3] = 0x2100;
+    emit(0x431B); /* tas.b @r3 */
+    CHECK_EQ(sh2_mem_read(&cpu, 0x2100, 4), 0x88888888); /* in the line */
+    ram[0x2100] = 0x00; /* the other CPU let go */
+    step(1);
+    CHECK_EQ(T(), SH2_SR_T);
+    CHECK_EQ(ram[0x2100], 0x80);
+    CHECK_EQ(sh2_mem_read(&cpu, 0x2100, 1), 0x80); /* the line has it too */
+
     /* off: memory as it is */
     sh2_mem_write(&cpu, 0xFFFFFE92, 0x00, 1);
     be_write(&ram[0x2100], 0x77777777, 4);
