@@ -1298,6 +1298,7 @@ static void test_vdp1(void)
     CHECK_EQ(vdp1_px(sat, 11, 28), 0);
     CHECK_EQ(vdp1_px(sat, 410, 20), 0);        /* clipped away */
     CHECK_EQ(saturn_read(sat, 0x05D00010, 2) & 2, 2);  /* EDSR: drawing ended */
+    CHECK_EQ(saturn_read(sat, 0x05D00014, 2), 0x100 / 8); /* COPR: at the end command */
     CHECK_EQ(sat->scu.ist & (1u << SCU_INT_SPRITE_END), 1u << SCU_INT_SPRITE_END);
     CHECK_EQ(sat->vdp1.commands, 6);
 
@@ -2109,7 +2110,7 @@ static void test_vdp1_budget(void)
     draw_done(sat);
     CHECK_EQ(sat->vdp1.busy, 0);
     CHECK_EQ(sat->vdp1.edsr & 2, 2);
-    CHECK_EQ(sat->vdp1.copr, 0x20 / 8);
+    CHECK_EQ(sat->vdp1.copr, 0x40 / 8);                       /* the end command */
 
     /* the link counts in 8 byte steps: a jump to link 1 reads the table
      * at 0x08, not at the top of the list, which would loop for ever */

@@ -402,6 +402,7 @@ static void draw_run(saturn_t *sat)
          * to itself while it loads, so that no frame is changed until it
          * has the next one ready, then points the jump at the rest. */
         if (ctrl & 0x8000) {
+            v->copr = (u16)(addr >> 3); /* the end command is the last one read */
             v->busy = false;
             v->edsr |= 2; /* CEF: drawing finished in this frame */
             scu_raise(sat, SCU_INT_SPRITE_END);
