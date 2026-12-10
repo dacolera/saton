@@ -147,8 +147,12 @@ static inline unsigned cache_fill_cycles(u32 addr)
 {
     u32 a = addr & 0x07FFFFFFu;
 
-    if (a < 0x00100000u) return 64;  /* BIOS ROM: 16-bit bus, two reads per longword */
-    if (a < 0x00300000u) return 56;  /* low work RAM: the same */
+    /* The BIOS ROM and low work RAM sit on 16 bits, two reads per
+     * longword, some 56 cycles a line. Not charged yet: with it the
+     * VBlank-OUT handler Sangokushi Koumeiden runs from low work RAM
+     * reads the end flag after the frame change and the game stops on a
+     * black screen, so something else there still takes too long. */
+    if (a < 0x00300000u) return 0;
     return 7;                        /* high work RAM: the first longword, the rest in a burst */
 }
 
