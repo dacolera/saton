@@ -1187,6 +1187,15 @@ static void test_scu_and_timing(void)
     CHECK_EQ(sat->scu.ist & (1u << SCU_INT_DMA1_END), 1u << SCU_INT_DMA1_END);
     CHECK_EQ(saturn_read(sat, 0x05FE0024, 4), 0x06002018);
 
+    /* a block larger than the level's own 4 KB count: the table size has 20 bits */
+    saturn_write(sat, 0x06002030, 0x1004, 4);
+    saturn_write(sat, 0x06002034, 0x05E01000, 4);
+    saturn_write(sat, 0x06002038, 0x86001000, 4);
+    saturn_write(sat, 0x05FE0024, 0x06002030, 4);
+    saturn_write(sat, 0x05FE0034, 0x01000007, 4);
+    saturn_write(sat, 0x05FE0030, 0x101, 4);
+    CHECK_EQ(be_read(&sat->vdp2_vram[0x2000], 4), be_read(&sat->wram_hi[0x2000], 4));
+
     saturn_destroy(sat);
 }
 

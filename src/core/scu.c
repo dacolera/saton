@@ -150,17 +150,19 @@ static void dma_run(saturn_t *sat, int level)
     if (r[5] & 0x01000000) {
         /* Indirect mode: the write address register points to a table of
          * blocks, three long words each: size, destination, source. Bit 31
-         * of the source marks the last block. Assumed, not yet seen in a
-         * program: the size uses the same width as the count register, and
-         * the write address update leaves the register after the table. */
+         * of the source marks the last block. The size has 20 bits on every
+         * level, not the width of the level's count register: the SGL sends
+         * Rabbit's 8 KB sprite list through level 1. Assumed, not yet seen
+         * in a program: the write address update leaves the register after
+         * the table. */
         u32 table = r[1] & 0x07FFFFFF;
         for (int n = 0; n < DMA_INDIRECT_MAX; n++, table += 12) {
-            u32 count = saturn_read(sat, table, 4) & size_mask;
+            u32 count = saturn_read(sat, table, 4) & 0xFFFFF;
             u32 dst = saturn_read(sat, table + 4, 4) & 0x07FFFFFF;
             u32 last = saturn_read(sat, table + 8, 4);
             u32 src = last & 0x07FFFFFF;
 
-            dma_copy(sat, &src, &dst, count ? count : size_mask + 1, read_add, write_add);
+            dma_copy(sat, &src, &dst, count ? count : 0x100000, read_add, write_add);
             if (last & 0x80000000) {
                 table += 12;
                 break;
