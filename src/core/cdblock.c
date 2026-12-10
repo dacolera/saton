@@ -434,8 +434,6 @@ static void execute(saturn_t *sat)
             if (end & 0x800000)  cd->play_end = cd->play_fad + (end & 0xFFFFF);
             else if (end >> 8)   cd->play_end = track_fad(cd, end >> 8, true);
             else                 cd->play_end = disc_leadout_fad(cd->disc);
-        } else if (start != 0xFFFFFF) {
-            cd->play_end = disc_leadout_fad(cd->disc);
         }
         if ((c3 >> 8) != 0xFF) { /* play mode: how many times to repeat */
             cd->max_repeat = (c3 >> 8) & 15;
