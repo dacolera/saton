@@ -332,6 +332,7 @@ void vdp2_reset(saturn_t *sat);
 u32  vdp2_reg_read(saturn_t *sat, u32 addr, unsigned size);
 void vdp2_reg_write(saturn_t *sat, u32 addr, u32 value, unsigned size);
 void vdp2_tick(saturn_t *sat, int cycles);
+int  vdp2_active_lines(const vdp2_t *v); /* lines shown: 224, 240 or 256 */
 void vdp2_set_clock(saturn_t *sat, bool mode352);
 void vdp2_render_line(saturn_t *sat, int line);
 /* Draws the lines on a thread of their own from now on. False, and
