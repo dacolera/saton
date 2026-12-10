@@ -1076,6 +1076,13 @@ static void test_scu_and_timing(void)
     CHECK_EQ(be_read(&sat->vdp2_vram[0x104], 4), 0xA4A5A6A7);
     CHECK_EQ(be_read(&sat->vdp2_vram[0x108], 4), 0);
 
+    /* an odd source is copied from that byte on, not from the word below */
+    saturn_write(sat, 0x05FE0020, 0x06001001, 4);
+    saturn_write(sat, 0x05FE0024, 0x05E00180, 4);
+    saturn_write(sat, 0x05FE0028, 4, 4);
+    saturn_write(sat, 0x05FE0030, 0x101, 4);
+    CHECK_EQ(be_read(&sat->vdp2_vram[0x180], 4), 0xA1A2A3A4);
+
     /* indirect DMA: a table of two blocks, the second one marked as last */
     saturn_write(sat, 0x06002000, 4, 4);                   /* size */
     saturn_write(sat, 0x06002004, 0x05E00200, 4);          /* destination */

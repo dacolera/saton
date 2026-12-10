@@ -79,7 +79,11 @@ static void dma_copy(saturn_t *sat, u32 *src_p, u32 *dst_p, u32 count, u32 read_
 
     if (is_b_bus(dst)) {
         for (u32 i = 0; i < count; i += 2) {
-            saturn_write(sat, dst, saturn_read(sat, src, 2), 2);
+            /* the source may start on any byte: an odd one is not rounded
+             * down to the word that holds it */
+            u32 v = (src & 1) ? saturn_read(sat, src, 1) << 8 | saturn_read(sat, src + 1, 1)
+                              : saturn_read(sat, src, 2);
+            saturn_write(sat, dst, v, 2);
             dst += write_add;
             src += read_add ? 2 : 0;
         }
