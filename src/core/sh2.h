@@ -62,6 +62,7 @@ typedef struct sh2 {
     u32 dvsr, dvdnt, dvcr, vcrdiv, dvdnth, dvdntl; /* DIVU */
     u16 frc, ocra, ocrb, ficr;                     /* FRT */
     u32 frt_acc;
+    u8  ftcsr_read;            /* FTCSR flags read as 1: only those can be cleared */
     u64 run_until;             /* cycle count at which sh2_run comes back */
     u64 executed;              /* instructions run so far */
     u64 interrupts;            /* interrupts taken so far */
