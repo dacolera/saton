@@ -475,10 +475,13 @@ static void execute(saturn_t *sat)
         cd->cr[2] = cd->cr[3] = 0;
         if (cd->xfer == XFER_SECTORS && cd->xfer_delete)
             free_sectors(cd, cd->xfer_part, cd->xfer_first, cd->xfer_count);
-        if (cd->xfer == XFER_PUT) {
+        if (cd->xfer == XFER_PUT)
             put_done(cd);
+        /* the end of a transfer is the end of host I/O: Assault Suit
+         * Leynos 2 clears EHST before ending a get and waits for it
+         * before asking for the next sectors */
+        if (cd->xfer != XFER_NONE)
             hirq |= HIRQ_EHST;
-        }
         cd->xfer = XFER_NONE;
         break;
 
