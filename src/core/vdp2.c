@@ -11,7 +11,7 @@ enum { REG_TVMD = 0x00 / 2, REG_TVSTAT = 0x04 / 2, REG_HCNT = 0x08 / 2, REG_VCNT
 #define LINES_NTSC 263
 #define LINES_PAL  313
 
-static int active_lines(const vdp2_t *v)
+int vdp2_active_lines(const vdp2_t *v)
 {
     switch ((v->reg[REG_TVMD] >> 4) & 3) {
     case 0:  return 224;
@@ -19,6 +19,7 @@ static int active_lines(const vdp2_t *v)
     default: return v->pal ? 256 : 240;
     }
 }
+#define active_lines vdp2_active_lines
 
 static u16 reg_read(saturn_t *sat, unsigned idx)
 {

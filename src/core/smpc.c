@@ -15,6 +15,7 @@ enum {
 /* How long a command takes, in master CPU cycles. Rough figures. */
 #define DELAY_DEFAULT 1000
 #define DELAY_INTBACK 2500
+#define SETTLE_AFTER_VBLANK_IN 8580 /* 300 us */
 
 static u8 bcd(int v)
 {
@@ -225,12 +226,19 @@ void smpc_tick(saturn_t *sat, int cycles)
     if (s->timer <= 0) {
         int cmd = s->pending_cmd;
         /* the pads are read from VBlank-OUT on: a reply with peripheral
-         * data asked for during the vertical blanking waits for its end.
-         * NHL 98 asks at line 256 and takes the data only once VBlank-OUT
-         * has turned its handler on; given right away it was dropped, and
-         * the game asked for a controller in port 1. */
-        bool peripheral = s->intback || (s->ireg[0] == 0 && (s->ireg[1] & 0x08));
-        if (cmd == CMD_INTBACK && peripheral && sat->vdp2.vblank) {
+         * data only, asked for during the vertical blanking, waits for its
+         * end. NHL 98 asks at line 256 and takes the data only once
+         * VBlank-OUT has turned its handler on; given right away it was
+         * dropped, and the game asked for a controller in port 1. The
+         * first 300 us of the blanking are left out: no command is to be
+         * sent then, and Revolution X, which asks at once as the blanking
+         * starts, takes the data in the same handler. A status request
+         * goes on to the pads at once too: Batman Forever and others found
+         * no pad when its second part waited. */
+        const vdp2_t *v = &sat->vdp2;
+        int into = (v->line - vdp2_active_lines(v)) * v->cycles_per_line + v->line_cycles;
+        bool peripheral = s->ireg[0] == 0 && (s->ireg[1] & 0x08);
+        if (cmd == CMD_INTBACK && peripheral && v->vblank && into >= SETTLE_AFTER_VBLANK_IN) {
             s->timer = 0;
             return;
         }
