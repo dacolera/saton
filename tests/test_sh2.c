@@ -675,6 +675,15 @@ static void test_onchip(void)
     sh2_frt_input_capture(&cpu);
     CHECK_EQ(sh2_mem_read(&cpu, 0xFFFFFE18, 2), 0x1234);
     CHECK_EQ(sh2_mem_read(&cpu, 0xFFFFFE11, 1) & 0x80, 0x80);
+    sh2_mem_write(&cpu, 0xFFFFFE11, 0, 1);       /* read as 1 above: cleared */
+    CHECK_EQ(sh2_mem_read(&cpu, 0xFFFFFE11, 1) & 0x80, 0);
+
+    /* a flag set between the read and the write of 0 is not cleared */
+    sh2_frt_input_capture(&cpu);
+    sh2_mem_write(&cpu, 0xFFFFFE11, 0, 1);
+    CHECK_EQ(sh2_mem_read(&cpu, 0xFFFFFE11, 1) & 0x80, 0x80);
+    sh2_mem_write(&cpu, 0xFFFFFE11, 0, 1);
+    CHECK_EQ(sh2_mem_read(&cpu, 0xFFFFFE11, 1) & 0x80, 0);
 
     /* the CPU counts how deep it is inside the input capture interrupt,
      * an interrupt taken inside it included, until the RTE that leaves it */
@@ -695,6 +704,7 @@ static void test_onchip(void)
     step(1);
     CHECK_EQ(cpu.pc, 0x1500);
     CHECK_EQ(cpu.in_capture, 1);
+    sh2_mem_read(&cpu, 0xFFFFFE11, 1);
     sh2_mem_write(&cpu, 0xFFFFFE11, 0, 1);       /* the flag is cleared */
     sh2_mem_write(&cpu, 0xFFFFFEE2, 0x5000, 2);  /* IPRA: DIVU level 5 */
     sh2_mem_write(&cpu, 0xFFFFFF0C, 0x50, 4);    /* VCRDIV */

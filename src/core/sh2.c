@@ -92,6 +92,9 @@ static u8 onchip_read8(sh2_t *s, unsigned off)
 
     bool ocrb = (s->io[IO_TOCR] & 0x10) != 0;
     switch (off) {
+    case IO_FTCSR:
+        s->ftcsr_read |= s->io[off] & 0x8E;
+        return s->io[off];
     case IO_SSR:
         if (!(s->io[IO_SCR] & SCR_TE))   /* transmitter off: both set */
             s->io[off] |= SSR_TDRE | SSR_TEND;
@@ -158,9 +161,15 @@ static void onchip_write8(sh2_t *s, unsigned off, u8 v)
         }
         break;
     }
-    case IO_FTCSR: /* status flags can only be cleared by software */
-        s->io[off] = (u8)((s->io[off] & v & 0x8E) | (v & 0x01));
+    case IO_FTCSR: {
+        /* a status flag is cleared by writing 0 to it after reading it
+         * as 1: one set between the read and the write stays (the master
+         * of a game can be signalled by the slave right in between) */
+        u8 clear = (u8)(s->ftcsr_read & ~v & 0x8E);
+        s->io[off] = (u8)((s->io[off] & 0x8E & ~clear) | (v & 0x01));
+        s->ftcsr_read &= (u8)~clear;
         break;
+    }
     case IO_FRCH:  s->frc = (u16)((s->frc & 0x00FF) | (v << 8)); break;
     case IO_FRCL:  s->frc = (u16)((s->frc & 0xFF00) | v); break;
     case IO_OCRH:  *ocr = (u16)((*ocr & 0x00FF) | (v << 8)); break;
@@ -596,6 +605,7 @@ u32 sh2_mem_read(sh2_t *s, u32 addr, unsigned size)
     case 7:
         if (addr == FTCSR_ADDR && size == 1 && s->idle.tracking) {
             idle_note(s, addr, 1, s->io[IO_FTCSR]);
+            s->ftcsr_read |= s->io[IO_FTCSR] & 0x8E;
             return s->io[IO_FTCSR];
         }
         s->idle.tracking = false;
