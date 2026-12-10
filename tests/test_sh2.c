@@ -2686,6 +2686,11 @@ static void test_cdblock(void)
 
     /* no disc in the drive */
     CHECK_EQ(saturn_read(sat, 0x05890018, 2), 0x0043); /* "C" of CDBLOCK */
+    /* hardware info: no MPEG card flagged */
+    spin(sat, 1000);
+    cd_command(sat, 0x0100, 0, 0, 0);
+    CHECK_EQ(saturn_read(sat, 0x0589001C, 2) & 0x0200, 0);
+    CHECK_EQ(saturn_read(sat, 0x05890020, 2) & 0xFF, 0);
     cd_command(sat, 0x0000, 0, 0, 0);
     CHECK_EQ(saturn_read(sat, 0x05890018, 2) >> 8, 0x07);
     CHECK_EQ(saturn_read(sat, 0x05890008, 2) & 1, 1);
