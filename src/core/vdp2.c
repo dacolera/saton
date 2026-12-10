@@ -30,7 +30,13 @@ static u16 reg_read(saturn_t *sat, unsigned idx)
                      (v->odd ? 2 : 0) | (v->pal ? 1 : 0));
     }
     case REG_HCNT: return (u16)((v->line_cycles / 4) << 1);
-    case REG_VCNT: return (u16)v->line;
+    case REG_VCNT:
+        /* double density interlace: the line moves up a bit and bit 0
+         * says which field is being shown, 0 for the odd one (the
+         * opposite of the ODD bit in TVSTAT) */
+        if ((v->reg[REG_TVMD] & 0xC0) == 0xC0)
+            return (u16)((v->line << 1) | (v->odd ? 0 : 1));
+        return (u16)v->line;
     default:       return v->reg[idx];
     }
 }

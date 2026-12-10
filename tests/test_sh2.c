@@ -1090,6 +1090,13 @@ static void test_scu_and_timing(void)
     spin(sat, 1708 * 10 + 20);
     CHECK_EQ(sat->vdp2.line, 10);
     CHECK_EQ(saturn_read(sat, 0x05F8000A, 2), 10);
+    /* double density interlace: the line moved up, bit 0 set in the even field */
+    saturn_write(sat, 0x05F80000, 0x00C0, 2);
+    sat->vdp2.odd = false;
+    CHECK_EQ(saturn_read(sat, 0x05F8000A, 2), 21);
+    sat->vdp2.odd = true;
+    CHECK_EQ(saturn_read(sat, 0x05F8000A, 2), 20);
+    saturn_write(sat, 0x05F80000, 0x0000, 2);
     CHECK_EQ(saturn_read(sat, 0x05F80004, 2) & 8, 8); /* display off reads as VBLANK */
     saturn_write(sat, 0x05F80000, 0x8000, 2);
     CHECK_EQ(saturn_read(sat, 0x05F80004, 2) & 8, 0);
