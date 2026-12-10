@@ -756,6 +756,15 @@ static void test_onchip(void)
     CHECK_EQ(sh2_mem_read(&cpu, 0xFFFFFE80, 1) & 0x80, 0);
     sh2_mem_write(&cpu, 0xFFFFFE80, 0xA500, 2);  /* TME off: the count goes back to 0 */
     CHECK_EQ(sh2_mem_read(&cpu, 0xFFFFFE81, 1), 0);
+    /* writing OVF as 1 keeps it, but stopping the timer clears it */
+    sh2_mem_write(&cpu, 0xFFFFFE80, 0xA520, 2);
+    sh2_mem_write(&cpu, 0xFFFFFE80, 0x5AFF, 2);
+    step(2);
+    CHECK_EQ(sh2_mem_read(&cpu, 0xFFFFFE80, 1) & 0x80, 0x80);
+    sh2_mem_write(&cpu, 0xFFFFFE80, 0xA5A0, 2);  /* OVF written as 1, TME on */
+    CHECK_EQ(sh2_mem_read(&cpu, 0xFFFFFE80, 1) & 0x80, 0x80);
+    sh2_mem_write(&cpu, 0xFFFFFE80, 0xA582, 2);  /* OVF written as 1, TME off */
+    CHECK_EQ(sh2_mem_read(&cpu, 0xFFFFFE80, 1) & 0x80, 0);
 
     /* cache data array works as RAM */
     sh2_mem_write(&cpu, 0xC0000010, 0xCAFEBABE, 4);
