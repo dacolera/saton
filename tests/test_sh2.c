@@ -943,6 +943,11 @@ static void test_game_profiles(void)
     CHECK_EQ(game_profile_find(&id) == NULL, true);
     strcpy(id.product, "");
     CHECK_EQ(game_profile_find(&id) == NULL, true);
+
+    /* Die Hard Trilogy runs with the slot empty */
+    game_id_t dh = { "T-16103H", "V1.000" };
+    p = game_profile_find(&dh);
+    CHECK_EQ(p && p->cart == SAT_CART_NONE && !p->needs, true);
 }
 
 static void test_cart(void)

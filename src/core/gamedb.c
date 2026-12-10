@@ -11,6 +11,12 @@ static const game_profile_t profiles[] = {
     /* Ultraman: Hikari no Kyojin Densetsu: came with a ROM cartridge of
      * data, and stops without it. */
     { "T-13308G", NULL, -1, "the game's ROM cartridge", false },
+    /* Die Hard Trilogy: the slave waits for bit 2 of a word at 0x025E7FFE,
+     * in the cartridge area, while the master copies TVSTAT to 0x25E7FFFE
+     * in VDP2 VRAM. With nothing in the slot the read is not zero and the
+     * wait ends; a RAM cartridge reads back 0 and the game stops at the
+     * title. It uses no cartridge. */
+    { "T-16103H", NULL, SAT_CART_NONE, NULL, false },
 };
 
 /* Copies a field of the header without the spaces at its end. */
