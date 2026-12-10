@@ -304,8 +304,14 @@ static bool in_memory(u32 pc)
 {
     u32 a = pc & 0x07FFFFFF;
     if ((pc >> 28) == 0xC) return true;                 /* cache used as RAM */
+    /* Programs also run code they put in sound RAM or in the video RAM
+     * of either VDP: X-Men runs a routine from VDP1 VRAM, Soviet Strike
+     * and PGA Tour 97 from VDP2 VRAM. */
     return a < 0x00100000                               /* BIOS */
         || (a >= 0x00200000 && a < 0x00300000)          /* low work RAM */
+        || (a >= 0x05A00000 && a < 0x05A80000)          /* sound RAM */
+        || (a >= 0x05C00000 && a < 0x05C80000)          /* VDP1 VRAM */
+        || (a >= 0x05E00000 && a < 0x05E80000)          /* VDP2 VRAM */
         || (a >= 0x06000000);                           /* high work RAM */
 }
 
