@@ -346,8 +346,14 @@ static inline int turn_of_master(saturn_t *sat, bool whole)
      * interrupt, the way the CPUs signal each other, the two keep close:
      * Gungriffon's master hands the slave a command in it and only then
      * clears the capture flag, and a slave a slice behind could finish
-     * the command and signal again before that, a signal then lost. */
-    int slice = sat->master.in_capture && sat->cpu_slice > SAT_CAPTURE_SLICE
+     * the command and signal again before that, a signal then lost.
+     * The same holds the other way: Die Hard Trilogy's slave reads a flag
+     * and then a function from a table in its capture interrupt, while
+     * the master may clear both before it turns the slave off. A slice
+     * ahead, the master cleared the table between the two reads, and the
+     * slave called address 0. */
+    bool capture = sat->master.in_capture || (sat->slave_on && sat->slave.in_capture);
+    int slice = capture && sat->cpu_slice > SAT_CAPTURE_SLICE
               ? SAT_CAPTURE_SLICE : sat->cpu_slice;
     int room = sat->deadline - sat->pending - 1;
 
