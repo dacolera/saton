@@ -356,9 +356,14 @@ static void execute(saturn_t *sat)
             cd->repcnt = 0;
             cd->max_repeat = 0;
         }
+        /* the drive pauses where the pickup is: a later play that changes
+         * nothing (FFFFFF) goes on from there. Galaxy Fight plays its CD
+         * track, initializes, and resumes; from FAD 150 the buffer filled
+         * with the system area and that overwrote the game's code. */
         if (cd->status != ST_NODISC && cd->status != ST_OPEN) {
             cd->status = ST_PAUSE;
-            cd->fad = 150;
+            if (cd->fad < 150)
+                cd->fad = 150;
             update_position(cd);
         }
         cd->buffer_full = false;

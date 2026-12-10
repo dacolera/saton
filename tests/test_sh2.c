@@ -2557,6 +2557,15 @@ static void test_cdblock(void)
     CHECK_EQ(sat->cd.part_count[0], 0);
     CHECK_EQ(sat->cd.free_blocks, 200);
 
+    /* initialize pauses where the pickup is, and a play that changes
+     * nothing goes on from there (Galaxy Fight resumes after it) */
+    u32 at = sat->cd.fad;
+    CHECK_EQ(at > 150, 1);
+    cd_command(sat, 0x0400, 0, 0, 0x050F);
+    spin(sat, 179000 * 4);
+    CHECK_EQ(sat->cd.status, 1);
+    CHECK_EQ(sat->cd.fad, at);
+
     /* a filter with a FAD range sends everything else nowhere */
     cd_command(sat, 0x4000, 151, 0x0000, 1);           /* filter 0: only FAD 151 */
     cd_command(sat, 0x4440, 0, 0x0000, 0);             /* filter 0 mode: range check */
