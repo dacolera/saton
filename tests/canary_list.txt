@@ -1,0 +1,36 @@
+# Canary suite: 32 discs that together reach most of the hardware. Run
+# with tools/canary.sh (one disc per thread); results and frame hashes
+# are kept in tests/canary_baseline.tsv.
+# disc name (no folder, no extension)	what it exercises
+Virtua Fighter 2 (USA)	VDP1 and VDP2 high resolution, interlace, SCU DMA
+Burning Rangers (USA)	VDP2 color calculation, both SH-2
+Panzer Dragoon (USA) (1S)	SCU DSP, streaming, VDP1 and VDP2
+Panzer Dragoon II Zwei (USA)	VDP2 rotation (RBG0), scaled sprites
+Sega Rally Championship (USA)	SH-2 cache data array, SGL
+Radiant Silvergun (Japan)	VDP2 rotation coefficients, windows, mosaic
+Grandia - Prelude (Japan)	VDP2 line color screen, transparency
+Guardian Heroes (USA)	VDP2 several planes, line scroll
+Akumajou Dracula X - Gekka no Yasoukyoku (Japan) (2M)	VDP2 color offset, resolution change
+Astal (USA) (3S)	VDP2 vertical cell scroll, many colors
+Magical Night Dreams - Cotton 2 (Japan)	VDP2 special priority, color add
+Die Hard Arcade (USA)	VDP1 end codes, CD block
+Fighters Megamix (USA)	VDP1 Gouraud shading, MSB shadow
+Sonic R (USA, Brazil)	VDP2 color tables, SCSP DSP reverb
+Clockwork Knight 2 - Pepperouchau's Adventure (USA, Brazil)	VDP1 3D over VDP2, movie
+X-Men vs. Street Fighter (Japan) (3M)	4 MB RAM cartridge, DMA
+Marvel Super Heroes (USA)	1 MB or 4 MB RAM cartridge detection
+Metal Slug - Super Vehicle-001 (Japan)	1 MB RAM cartridge, VBlank timing
+King of Fighters '95, The (Europe)	ROM cartridge
+Ultraman - Hikari no Kyojin Densetsu (Japan)	ROM cartridge
+NiGHTS into Dreams... (USA, Brazil)	SCSP FM and LFO, 3D pad
+Dragon Force (USA)	SCSP 32 slots, envelopes
+Daytona USA (USA)	CD audio, SCSP timers
+Shining Force III (USA)	SCSP DSP effects
+Lunar - Silver Star Story Complete (Japan)	CD streaming, movies
+Snatcher (Japan)	CD sector reads, still scenes
+Virtua Cop 2 (USA)	SMPC gun, external latch
+Sega Touring Car Championship (USA)	SMPC racing wheel, streaming
+Sakura Taisen - Hanagumi Tsuushin (Japan) (2M)	ISO 9660 file system, high resolution text
+Street Fighter Zero 3 (Japan)	bus load, SCU DMA bursts
+Saturn Bomberman Fight!! (Japan)	SMPC multitap
+Duke Nukem 3D (USA)	SH-2 DIVU and MAC.L, master and slave

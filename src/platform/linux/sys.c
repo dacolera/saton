@@ -71,11 +71,28 @@ void hal_log(const char *fmt, ...)
     fputc('\n', stderr);
 }
 
+/* SATON_DATE="YYYY-MM-DD HH:MM:SS" holds the clock still at that date,
+ * so that runs made for comparison see the same one. */
 void hal_date_now(hal_date_t *d)
 {
     time_t now = time(NULL);
     struct tm tm;
+    const char *fixed = getenv("SATON_DATE");
 
+    if (fixed) {
+        memset(&tm, 0, sizeof tm);
+        if (sscanf(fixed, "%d-%d-%d %d:%d:%d", &tm.tm_year, &tm.tm_mon, &tm.tm_mday,
+                   &tm.tm_hour, &tm.tm_min, &tm.tm_sec) == 6) {
+            tm.tm_year -= 1900;
+            tm.tm_mon -= 1;
+            now = timegm(&tm);
+            if (gmtime_r(&now, &tm)) {
+                *d = (hal_date_t){ tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday, tm.tm_wday,
+                                   tm.tm_hour, tm.tm_min, tm.tm_sec };
+                return;
+            }
+        }
+    }
     if (!localtime_r(&now, &tm)) {
         *d = (hal_date_t){ 1995, 1, 1, 0, 0, 0, 0 };
         return;
