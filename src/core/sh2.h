@@ -56,6 +56,8 @@ typedef struct sh2 {
     u32 jit_fast;          /* translated code reads and writes memory in line below this many 512K
                             * pages, counted from the cache-through area (0x20000000) on: 0x800
                             * takes in the cached area too, 0x400 leaves it to the helpers */
+    u32 jit_seen[16 * 128]; /* the write count of each page of code memory when its
+                             * lines in this cache were last found to be what memory holds */
     u8  io[0x200];         /* raw registers 0xFFFFFE00-0xFFFFFFFF */
     u32 dvsr, dvdnt, dvcr, vcrdiv, dvdnth, dvdntl; /* DIVU */
     u16 frc, ocra, ocrb, ficr;                     /* FRT */
