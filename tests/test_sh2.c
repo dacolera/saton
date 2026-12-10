@@ -2841,8 +2841,10 @@ static void test_cdblock(void)
     CHECK_EQ(sat->cd.status, 1);                           /* paused at the end */
     CHECK_EQ(saturn_read(sat, 0x05890008, 2) & 0x14, 0x14);/* CSCT and PEND */
     CHECK_EQ(saturn_read(sat, 0x05890018, 2) >> 8, 0x21);  /* periodic report */
+    saturn_write(sat, 0x05890008, 0xFFFD, 2);          /* clear DRDY */
     cd_command(sat, 0x5100, 0, 0x0000, 0);             /* get sector number */
     CHECK_EQ(saturn_read(sat, 0x05890024, 2), 3);
+    CHECK_EQ(saturn_read(sat, 0x05890008, 2) & 2, 0);     /* a query: no DRDY */
 
     cd_command(sat, 0x6300, 0, 0x0000, 4);             /* more sectors than there are */
     CHECK_EQ(saturn_read(sat, 0x05890018, 2), 0x8100);    /* paused, and WAIT */
