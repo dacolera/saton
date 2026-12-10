@@ -952,7 +952,11 @@ static int exec(sh2_t *s, u16 op)
             return 2 + delay_branch(s, target);
         }
         case 0x1B: { /* TAS.B */
-            u32 v = mr8(R[n]);
+            /* the read never goes through the cache, whatever the area:
+             * it is the semaphore of the two CPUs. The write is a plain
+             * write through, updating the line if it holds the byte. */
+            u32 a = R[n];
+            u32 v = mr8(a < 0x20000000u ? a | 0x20000000u : a);
             set_t(s, v == 0);
             mw8(R[n], v | 0x80);
             return 4;

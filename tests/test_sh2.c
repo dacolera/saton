@@ -2702,6 +2702,17 @@ static void test_cache(void)
     CHECK_EQ(sh2_mem_read(&cpu, 0xFFFFFE92, 1), 0xC1);
     CHECK_EQ(sh2_mem_read(&cpu, 0x2100, 4), 0x88888888);
 
+    /* TAS.B reads memory, never the line, and writes through it */
+    sh2_mem_write(&cpu, 0xFFFFFE92, 0x11, 1);
+    cpu.r[3] = 0x2100;
+    emit(0x431B); /* tas.b @r3 */
+    CHECK_EQ(sh2_mem_read(&cpu, 0x2100, 4), 0x88888888); /* in the line */
+    ram[0x2100] = 0x00; /* the other CPU let go */
+    step(1);
+    CHECK_EQ(T(), SH2_SR_T);
+    CHECK_EQ(ram[0x2100], 0x80);
+    CHECK_EQ(sh2_mem_read(&cpu, 0x2100, 1), 0x80); /* the line has it too */
+
     /* off: memory as it is */
     sh2_mem_write(&cpu, 0xFFFFFE92, 0x00, 1);
     be_write(&ram[0x2100], 0x77777777, 4);
