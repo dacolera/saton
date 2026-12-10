@@ -1136,7 +1136,12 @@ static bool jit_translate(sh2_jit_t *j, jit_block_t *b, u32 pc, const u8 *src, u
             if ((op >> 12) == 0xB || (op & 0xF0FF) == 0x400B)     /* BSR, JSR */
                 mov_mi(e, OFF(pr), at + 4);
             if (delayed) {
-                slot_cyc = !has_slot || is_branch_op(slot) ? 0 : emit_op(e, slot, at + 2);
+                /* a PC relative slot counts from the target (see delay_branch):
+                 * emit_op counts from its pc + 4. With the target in a
+                 * register it is left to the interpreter. */
+                bool pcrel = is_pc_relative_op(slot);
+                u32 slot_pc = pcrel ? target + SLOT_PC_BIAS - 4 : at + 2;
+                slot_cyc = !has_slot || is_branch_op(slot) || (pcrel && reg) ? 0 : emit_op(e, slot, slot_pc);
                 if (!slot_cyc) {
                     /* a slot without a translation, or in the next page:
                      * the interpreter takes the whole branch, and the

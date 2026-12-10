@@ -297,6 +297,46 @@ static void test_branches(void)
     emit(0xE209); /* 1008 mov #9,r2 */
     halt();
     run(); CHECK_EQ(cpu.r[2], 9); CHECK_EQ(cpu.pr, 0x1004);
+
+    /* a PC relative load in the slot of a branch taken counts from the
+     * branch target + 2, not from its own address */
+    begin();
+    emit(0xA006); /* 1000 bra 0x1010 */
+    emit(0xD301); /* 1002 mov.l @(1,PC),r3 (slot): ((0x1012 & ~3) + 4) */
+    emit(NOP);    /* 1004 */
+    emit(NOP);    /* 1006 */
+    emit32(0xBAD0BAD0); /* 1008: where it would read outside a slot */
+    org = 0x1010;
+    halt();       /* 1010 */
+    emit32(0x12345678); /* 1014 */
+    run(); CHECK_EQ(cpu.r[3], 0x12345678);
+
+    begin();
+    emit(0xD201); /* 1000 mov.l @(0x1008),r2 */
+    emit(0x422B); /* 1002 jmp @r2 */
+    emit(0x9400); /* 1004 mov.w @(0,PC),r4 (slot): 0x1022 */
+    emit(NOP);    /* 1006 */
+    emit32(0x1020);
+    org = 0x1020;
+    halt();       /* 1020, nop at 1022 */
+    run(); CHECK_EQ(cpu.r[4], NOP);
+
+    begin();
+    emit(0xB016); /* 1000 bsr 0x1030 */
+    emit(0xC701); /* 1002 mova @(1,PC),r0 (slot) */
+    halt();       /* 1004 */
+    org = 0x1030;
+    halt();
+    run(); CHECK_EQ(cpu.r[0], 0x1034);
+
+    /* not taken, the slot counts from its own address as usual */
+    begin();
+    emit(0x0018); /* 1000 sett */
+    emit(0x8F06); /* 1002 bf/s (not taken) */
+    emit(0x9501); /* 1004 mov.w @(1,PC),r5: 0x100A */
+    halt();       /* 1006 */
+    emit(0x0042); /* 100A */
+    run(); CHECK_EQ(cpu.r[5], 0x42);
 }
 
 static void test_div1(void)
