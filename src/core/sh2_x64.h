@@ -210,15 +210,33 @@ static void jit_resume(sh2_t *s, bool leave)
     s->jit_left = s->jit_start = leave || s->irq_stale || s->nmi_pending ? 0 : jit_budget(s);
 }
 
+/* The cycles the last reads spent filling cache lines, out of the block's. */
+static inline void jit_stall(sh2_t *s)
+{
+    s->jit_left -= (s32)s->fill_stall;
+    s->fill_stall = 0;
+}
+
 static u32 jit_read(sh2_t *s, u32 addr, u32 size)
 {
     /* plain memory in the cached area: no device looks at the time */
-    if (addr < 0x20000000u && s->bus.rpage[(addr >> 19) & 0xFF])
-        return sh2_mem_read(s, addr, size);
+    if (addr < 0x20000000u && s->bus.rpage[(addr >> 19) & 0xFF]) {
+        u32 v = sh2_mem_read(s, addr, size);
+        jit_stall(s);
+        return v;
+    }
     jit_commit(s);
     u32 v = sh2_mem_read(s, addr, size);
     jit_resume(s, false);
+    jit_stall(s);
     return v;
+}
+
+/* The lines of a block fetched at its start. */
+static void jit_fetch_run(sh2_t *s, u32 pc, u32 len)
+{
+    cache_fetch_run(s, pc, len);
+    jit_stall(s);
 }
 
 static void jit_write(sh2_t *s, u32 addr, u32 value, u32 size)
@@ -251,6 +269,7 @@ static void jit_interp(sh2_t *s, u32 op, u32 pc2)
         s->jit_from = pc2 - 2;
     jit_resume(s, gone || s->sleeping || (s->sr & 0xF0) != mask);
     s->jit_left -= cyc;
+    jit_stall(s);
 }
 
 /* The arithmetic of MAC.L and MAC.W, once both operands were read. */
@@ -612,7 +631,9 @@ static void cache_thunks(sh2_jit_t *j, em_t *e)
         e8(e, 0x89); e8(e, 0xC6);                          /* mov esi, eax */
         e8(e, 0x48); e8(e, 0x89); e8(e, 0xDF);             /* mov rdi, rbx */
         e8(e, 0xBA); e32(e, 1);                            /* mov edx, 1 */
-        call(e, (uintptr_t)cache_fetch_run);
+        st_left(e);
+        call(e, (uintptr_t)jit_fetch_run);
+        ld_left(e);
         e8(e, 0x48); e8(e, 0x83); e8(e, 0xC4); e8(e, 8);   /* add rsp, 8 */
         e8(e, 0x5F);                                       /* pop rdi */
         e8(e, 0x58);                                       /* pop rax */
@@ -628,7 +649,9 @@ static void cache_thunks(sh2_jit_t *j, em_t *e)
         e8(e, 0x89); e8(e, 0xFA);                          /* mov edx, edi */
         e8(e, 0x29); e8(e, 0xC2);                          /* sub edx, eax */
         e8(e, 0x48); e8(e, 0x89); e8(e, 0xDF);             /* mov rdi, rbx */
-        call(e, (uintptr_t)cache_fetch_run);
+        st_left(e);
+        call(e, (uintptr_t)jit_fetch_run);
+        ld_left(e);
         e8(e, 0x48); e8(e, 0x83); e8(e, 0xC4); e8(e, 8);   /* add rsp, 8 */
         e8(e, 0xC3);
     }

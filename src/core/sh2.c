@@ -139,6 +139,19 @@ static u64 sci_frame_end(const sh2_t *s)
 }
 enum { CCR_CE = 0x01, CCR_ID = 0x02, CCR_OD = 0x04, CCR_TW = 0x08, CCR_CP = 0x10 };
 
+/* A miss fills the whole line, four longwords read from the bus, and the
+ * CPU waits for them. A hit costs nothing over the instruction itself.
+ * Without this the cache changes what is read but not how long the work
+ * takes, and the two CPUs meet on shared data where the real ones do not. */
+static inline unsigned cache_fill_cycles(u32 addr)
+{
+    u32 a = addr & 0x07FFFFFFu;
+
+    if (a < 0x00100000u) return 64;  /* BIOS ROM: 16-bit bus, two reads per longword */
+    if (a < 0x00300000u) return 56;  /* low work RAM: the same */
+    return 7;                        /* high work RAM: the first longword, the rest in a burst */
+}
+
 static void onchip_write8(sh2_t *s, unsigned off, u8 v)
 {
     bool ocrb = (s->io[IO_TOCR] & 0x10) != 0;
@@ -489,6 +502,7 @@ static inline u8 *cache_read_line(sh2_t *s, u32 addr, const u8 *page, bool fill)
         way = (int)cache_victim(s, s->cache_lru[set]);
         s->cache_tag[set][way] = (addr & 0x1FFFFC00u) | 1;
         memcpy(cache_data(s, addr, way), page + (addr & 0x7FFF0), 16);
+        s->fill_stall += cache_fill_cycles(addr);
     }
     s->cache_lru[set] = (u8)((s->cache_lru[set] & ~lru_clear[way]) | lru_set[way]);
     return cache_data(s, addr, way);
@@ -1488,6 +1502,8 @@ static inline int step(sh2_t *s)
             }
         }
     }
+    cyc += (int)s->fill_stall;
+    s->fill_stall = 0;
     frt_tick(s, (unsigned)cyc);
     wdt_tick(s, (unsigned)cyc);
     s->cycles += (u64)cyc;

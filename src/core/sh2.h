@@ -41,6 +41,7 @@ typedef struct sh2 {
     u8   irl_vector;
     u8   in_capture;  /* interrupts deep inside the FRT input capture interrupt, 0 = not in it */
     u64  cycles;
+    u32  fill_stall;  /* cycles spent filling cache lines, not yet counted */
 
     sh2_bus_t bus;
 
