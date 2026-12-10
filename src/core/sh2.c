@@ -460,6 +460,19 @@ static void cache_mode(sh2_t *s)
     s->jit_fast = s->cache_on ? 0x400 : 0x800;
 }
 
+static inline unsigned size_index(unsigned size) { return size >> 1; } /* 1, 2, 4 -> 0, 1, 2 */
+
+/* What an access past the cache waits for the bus. */
+static inline void bus_wait(sh2_t *s, u32 addr, unsigned size, bool write)
+{
+    unsigned page = (addr >> 19) & 0xFF;
+
+    if (write ? s->bus.wpage[page] != NULL : s->bus.rpage[page] != NULL)
+        s->fill_stall += write ? s->bus.wcost[size_index(size)][page] : s->bus.rcost[size_index(size)][page];
+    else if (s->bus.cost)
+        s->fill_stall += s->bus.cost(addr & 0x07FFFFFFu, size, write);
+}
+
 /* The way that holds addr, or -1. In two way mode ways 0 and 1 are RAM. */
 static inline int cache_find(const sh2_t *s, u32 addr)
 {
@@ -601,6 +614,8 @@ u32 sh2_mem_read(sh2_t *s, u32 addr, unsigned size)
             const u8 *line = NULL;
             if (s->cache_on && addr < 0x20000000u)
                 line = cache_read_line(s, addr, page, !(s->io[IO_CCR] & CCR_OD));
+            if (!line)
+                bus_wait(s, addr, size, false);
             v = line ? be_read(line + (addr & 15), size) : be_read(page + (addr & 0x7FFFF), size);
             if (s->idle.tracking)
                 idle_note(s, addr, size, v);
@@ -614,6 +629,7 @@ u32 sh2_mem_read(sh2_t *s, u32 addr, unsigned size)
             if (way >= 0)
                 return be_read(cache_data(s, addr, way) + (addr & 15), size);
         }
+        bus_wait(s, addr, size, false);
         return s->bus.read(s->bus.ctx, addr & 0x07FFFFFF, size);
     }
     case 3:
@@ -656,6 +672,7 @@ void sh2_mem_write(sh2_t *s, u32 addr, u32 value, unsigned size)
                 s->cache_lru[set] = (u8)((s->cache_lru[set] & ~lru_clear[way]) | lru_set[way]);
             }
         }
+        bus_wait(s, addr, size, true); /* write-through: it goes to the bus either way */
         if (page) {
             if (s->jit)
                 sh2_jit_touch(s->jit, addr);
@@ -695,6 +712,7 @@ static inline u32 fetch16(sh2_t *s, u32 pc)
             if (line)
                 return be_read(line + (pc & 14), 2);
         }
+        s->fill_stall += s->bus.fcost[(pc >> 19) & 0xFF];
         return be_read(page + (pc & 0x7FFFE), 2);
     }
     return sh2_mem_read(s, pc, 2);
