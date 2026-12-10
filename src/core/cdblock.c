@@ -338,9 +338,12 @@ static void execute(saturn_t *sat)
 
     case 0x01: /* get hardware info */
         cd->cr[0] = (u16)(shown_status(cd) << 8);
-        cd->cr[1] = 0x0201;
-        cd->cr[2] = 0x0000; /* no MPEG card */
-        cd->cr[3] = 0x0400;
+        /* hardware flags in the high byte (bit 1: MPEG card, bit 7:
+         * error), the block's version in the low one. PictFlash Don Don
+         * takes a set bit 1 as a card, fails to authenticate it and stops */
+        cd->cr[1] = 0x0002;
+        cd->cr[2] = 0x0000; /* no MPEG card, so no MPEG version */
+        cd->cr[3] = 0x0600; /* drive version and revision */
         break;
 
     case 0x02: { /* get table of contents */
