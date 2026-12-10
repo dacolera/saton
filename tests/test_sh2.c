@@ -1038,6 +1038,14 @@ static void test_smpc(void)
     spin(sat, 2000);
     CHECK_EQ(sat->slave_on, 1);
     CHECK_EQ(sat->slave.pc, 0x200);
+    /* the first SINIT to the slave just started holds the master once */
+    CHECK_EQ(sat->slave_fresh, 1);
+    saturn_write(sat, 0x21000000, 0, 2);
+    CHECK_EQ(sat->slave_fresh, 0);
+    CHECK_EQ(sat->master_hold, SLAVE_START_HOLD);
+    sat->master_hold = 0;
+    saturn_write(sat, 0x21000000, 0, 2);
+    CHECK_EQ(sat->master_hold, 0);
     saturn_write(sat, 0x0010001F, 0x03, 1);
     spin(sat, 2000);
     CHECK_EQ(sat->slave_on, 0);
