@@ -299,8 +299,9 @@ static void jit_div0s(sh2_t *s, u32 n, u32 m)
 typedef struct {
     sh2_jit_t *j;
     u8  *p;                          /* write position */
-    struct { u8 *at; u32 pc; bool set_pc; int done; } stub[2 * JIT_BLOCK_OPS + 4];
+    struct { u8 *at; u32 pc; bool set_pc; int done; } stub[3 * JIT_BLOCK_OPS + 4];
     int  nstubs;
+    bool wrote;                      /* the instruction just translated writes memory */
 } em_t;
 
 #define OFF(f)   ((u32)offsetof(sh2_t, f))
@@ -364,15 +365,20 @@ static void add_executed(em_t *e, int n)
 /* Leaves the block if the cycles ran out. The code that does it comes
  * after the block; set_pc tells whether the CPU's PC still has to be given
  * the address of the next instruction. */
-static void leave_if_spent(em_t *e, u32 next_pc, bool set_pc, int done)
+static void leave_if(em_t *e, unsigned jcc, u32 next_pc, bool set_pc, int done)
 {
-    e8(e, 0x0F); e8(e, 0x8E);  /* jle rel32 */
+    e8(e, 0x0F); e8(e, jcc);   /* jcc rel32 */
     e->stub[e->nstubs].at = e->p;
     e->stub[e->nstubs].pc = next_pc;
     e->stub[e->nstubs].set_pc = set_pc;
     e->stub[e->nstubs].done = done;
     e->nstubs++;
     e32(e, 0);
+}
+
+static void leave_if_spent(em_t *e, u32 next_pc, bool set_pc, int done)
+{
+    leave_if(e, 0x8E, next_pc, set_pc, done); /* jle */
 }
 
 static void spend(em_t *e, int cyc)
@@ -424,6 +430,8 @@ static void mem_read(em_t *e, unsigned size)
 static void mem_write(em_t *e, unsigned size)
 {
     u8 *slow1, *slow2, *done;
+
+    e->wrote = true;
 
     e8(e, 0x89); e8(e, 0xC1);
     e8(e, 0xC1); e8(e, 0xE9); e8(e, 19);
@@ -1173,9 +1181,21 @@ static bool jit_translate(sh2_jit_t *j, jit_block_t *b, u32 pc, const u8 *src, u
             cyc = 1;
             spend(e, cyc);
             leave_if_spent(e, at + 2, true, done + 1);
-        } else if ((cyc = emit_op(e, op, at)) != 0) {
+        } else if ((e->wrote = false, cyc = emit_op(e, op, at)) != 0) {
             spend(e, cyc);
             leave_if_spent(e, at + 2, true, done + 1);
+            if (e->wrote) {
+                /* Programs patch an instruction a little further on in
+                 * the code that is running, the immediate of a MOV made a
+                 * loop count, and the CPU then runs the new instruction.
+                 * A write to the block's own page leaves it here, and the
+                 * dispatcher compares the rest with memory. */
+                e8(e, 0x48); e8(e, 0xB8); e64(e, (u64)(uintptr_t)jit_gen(j, pc)); /* mov rax, count of the page */
+                e8(e, 0x8B); e8(e, 0x00);                                         /* mov eax, [rax] */
+                e8(e, 0x48); e8(e, 0xB9); e64(e, (u64)(uintptr_t)b);              /* mov rcx, table entry */
+                e8(e, 0x3B); e8(e, 0x41); e8(e, 12);                              /* cmp eax, [rcx+12] */
+                leave_if(e, 0x85, at + 2, true, done + 1);                        /* jne */
+            }
         } else {
             emit_interp(e, op, at);
             e8(e, 0x45); e8(e, 0x85); e8(e, 0xFF);                /* test r15d, r15d */
