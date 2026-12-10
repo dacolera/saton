@@ -10,6 +10,10 @@ quando elas ajudam no desempenho, como o Vulkan para mostrar a imagem.
 
 ## Estado atual
 
+A lista de compatibilidade, gerada pela varredura automática de todos os
+jogos, fica em https://dacolera.github.io/saton/ (gerada por
+`tools/compat_page.py` a partir do resultado do `tools/sweep.sh`).
+
 A BIOS original inicializa, autentica o disco e entrega o controle ao jogo. Os
 primeiros jogos comerciais já executam seu próprio código e desenham na tela
 (Panzer Dragoon e Virtua Fighter 2 entram na primeira fase e na primeira luta,

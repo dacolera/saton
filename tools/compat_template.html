@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Saton: lista de compatibilidade</title>
+<style>
+  :root {
+    --bg: #ffffff; --fg: #1d2330; --muted: #5f6878; --line: #e3e6ec; --head: #f4f6f9;
+    --ok: #1f7a3a; --ok-bg: #e3f4e8; --frz: #8a6100; --frz-bg: #fbf0d4;
+    --blk: #3d4452; --blk-bg: #e6e8ec; --bad: #a3262a; --bad-bg: #fbe3e3;
+    --cart: #4b3f9e; --cart-bg: #ebe8fb; --accent: #2f5fd0;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #14171d; --fg: #e4e7ed; --muted: #9aa3b2; --line: #2a2f39; --head: #1b1f27;
+      --ok: #7fd69a; --ok-bg: #1d3526; --frz: #f0c766; --frz-bg: #3a3018;
+      --blk: #c3c8d2; --blk-bg: #2a2e36; --bad: #f19a9a; --bad-bg: #3d1f21;
+      --cart: #b9b0f5; --cart-bg: #2a2645; --accent: #7aa2ff;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--fg);
+         font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  main { max-width: 1180px; margin: 0 auto; padding: 28px 20px 60px; }
+  h1 { margin: 0 0 4px; font-size: 26px; }
+  .sub { color: var(--muted); margin: 0 0 20px; }
+  .cards { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 18px; }
+  .card { border: 1px solid var(--line); border-radius: 10px; padding: 10px 14px; min-width: 140px;
+          cursor: pointer; user-select: none; background: var(--bg); }
+  .card.on { outline: 2px solid var(--accent); }
+  .card .n { font-size: 22px; font-weight: 650; font-variant-numeric: tabular-nums; }
+  .card .l { color: var(--muted); font-size: 13px; }
+  .tools { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 12px; align-items: center; }
+  input, select { font: inherit; color: var(--fg); background: var(--bg); border: 1px solid var(--line);
+                  border-radius: 8px; padding: 7px 10px; }
+  input { flex: 1; min-width: 220px; }
+  .count { color: var(--muted); font-size: 13px; }
+  table { width: 100%; border-collapse: collapse; }
+  th, td { text-align: left; padding: 7px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { position: sticky; top: 0; background: var(--head); font-size: 13px; cursor: pointer; white-space: nowrap; }
+  td.r, td.b, td.v { white-space: nowrap; color: var(--muted); font-size: 13px; }
+  td.n { color: var(--muted); font-size: 13px; }
+  .tag { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 12px; font-weight: 600; white-space: nowrap; }
+  .s0 { color: var(--ok); background: var(--ok-bg); }
+  .s1 { color: var(--frz); background: var(--frz-bg); }
+  .s2 { color: var(--blk); background: var(--blk-bg); }
+  .s3 { color: var(--bad); background: var(--bad-bg); }
+  .s4 { color: var(--cart); background: var(--cart-bg); }
+  details { margin: 0 0 18px; color: var(--muted); }
+  details p, details li { margin: 6px 0; }
+  a { color: var(--accent); }
+  footer { margin-top: 24px; color: var(--muted); font-size: 13px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Saton: lista de compatibilidade</h1>
+  <p class="sub"><strong>@@OK@@</strong> de <strong>@@TOTAL@@</strong> jogos funcionam no teste automático (@@PCT@@%). Atualizado em @@DATE@@.</p>
+
+  <div class="cards" id="cards"></div>
+
+  <details>
+    <summary>Como o teste é feito</summary>
+    <p>Cada disco roda por 3 minutos de jogo, com a BIOS japonesa 1.01. Depois de 10 segundos o teste aperta Start e A em intervalos fixos, para passar pelas telas de abertura e menus. A cada 30 segundos uma foto é guardada.</p>
+    <ul>
+      <li><strong>Funciona</strong>: a imagem continua mudando no fim do teste e nenhuma CPU deu erro. Não garante que o jogo inteiro esteja perfeito.</li>
+      <li><strong>Imagem parada</strong>: a imagem ficou igual por muito tempo. Quase sempre é um menu esperando o jogador; às vezes é um travamento.</li>
+      <li><strong>Tela preta</strong>: a imagem estava preta no fim do teste.</li>
+      <li><strong>Trava</strong>: o teste viu uma CPU executar instrução inválida ou ficar centenas de quadros sem interrupção.</li>
+      <li><strong>Precisa de cartucho</strong>: o jogo exige o cartucho ROM que vinha junto, que o emulador ainda não tem.</li>
+    </ul>
+    <p>A coluna Build diz em qual versão do emulador (número do pull request) o jogo foi testado por último. A lista completa também está em <a href="compat.tsv">compat.tsv</a>.</p>
+  </details>
+
+  <div class="tools">
+    <input id="q" type="search" placeholder="Buscar jogo..." autocomplete="off">
+    <select id="reg"><option value="">Todas as regiões</option><option>NTSC-J</option><option>NTSC-U</option><option>PAL</option></select>
+    <span class="count" id="count"></span>
+  </div>
+
+  <table>
+    <thead><tr>
+      <th data-k="g">Jogo</th><th data-k="r">Região</th><th data-k="s">Status</th>
+      <th data-k="b">BIOS</th><th data-k="n">Notas</th><th data-k="v">Build</th>
+    </tr></thead>
+    <tbody id="rows"></tbody>
+  </table>
+
+  <footer>Saton, emulador de Sega Saturn escrito do zero. Código em <a href="https://github.com/dacolera/saton">github.com/dacolera/saton</a>.</footer>
+</main>
+<script>
+const DATA = @@DATA@@;
+const ORDER = @@ORDER@@;
+let filt = "", sortK = "g", sortDir = 1;
+const esc = s => s.replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const cls = s => "s" + Math.max(0, ORDER.indexOf(s));
+
+function cards() {
+  const el = document.getElementById("cards");
+  const all = [["", "Todos", DATA.length]].concat(ORDER.map(s => [s, s, DATA.filter(r => r.s === s).length]));
+  el.innerHTML = all.map(([k, l, n]) =>
+    `<div class="card${k === filt ? " on" : ""}" data-s="${esc(k)}"><div class="n">${n}</div><div class="l">${esc(l)}</div></div>`).join("");
+  el.querySelectorAll(".card").forEach(c => c.onclick = () => { filt = c.dataset.s; cards(); draw(); });
+}
+
+function draw() {
+  const q = document.getElementById("q").value.trim().toLowerCase();
+  const reg = document.getElementById("reg").value;
+  let rows = DATA.filter(r => (!filt || r.s === filt) && (!reg || r.r === reg) &&
+                             (!q || r.g.toLowerCase().includes(q) || r.n.toLowerCase().includes(q)));
+  const key = r => sortK === "s" ? ORDER.indexOf(r.s) : (r[sortK] || "").toLowerCase();
+  rows.sort((a, b) => (key(a) < key(b) ? -1 : key(a) > key(b) ? 1 : 0) * sortDir);
+  document.getElementById("rows").innerHTML = rows.map(r =>
+    `<tr><td>${esc(r.g)}</td><td class="r">${r.r}</td><td><span class="tag ${cls(r.s)}">${esc(r.s)}</span></td>` +
+    `<td class="b">${esc(r.b)}</td><td class="n">${esc(r.n)}</td><td class="v">${esc(r.v)}</td></tr>`).join("");
+  document.getElementById("count").textContent = rows.length + " de " + DATA.length + " jogos";
+}
+
+document.querySelectorAll("th").forEach(th => th.onclick = () => {
+  sortDir = sortK === th.dataset.k ? -sortDir : 1; sortK = th.dataset.k; draw();
+});
+document.getElementById("q").oninput = draw;
+document.getElementById("reg").onchange = draw;
+cards(); draw();
+</script>
+</body>
+</html>

@@ -1,0 +1,11 @@
+# Notes for the compatibility page (tools/compat_page.py).
+# game<TAB>status checked by hand (empty keeps the sweep's)<TAB>note in Portuguese
+Battle Arena Toshinden URA - Ultimate Revenge Attack (USA)	Funciona	O filme de abertura para; apertando Start ele é pulado e o jogo funciona (título, menus e lutas).
+Toushinden URA (Japan)	Funciona	O filme de abertura para; apertando Start ele é pulado e o jogo funciona (título, menus e lutas).
+BattleSport (USA)	Funciona	O filme de abertura para; apertando Start ele é pulado e o jogo funciona.
+Konami Antiques - MSX Collection Ultra Pack (Japan) (2M)	Funciona	Conferido à mão: a foto final do teste caiu na transição preta depois do GAME OVER.
+Jung Rhythm (Japan)		Chega ao jogo e trava no meio da primeira fase.
+Hop Step Idol (Japan)		Trava ao descomprimir um arquivo de um setor só (tempo do CD em análise).
+Kisuishou Densetsu Astal (Japan) (3A)		Trava na inicialização; a versão americana funciona.
+Photo Genic (Japan)		Tela preta: disputa entre as duas CPUs na inicialização, em análise.
+Pachi-Slot Kanzen Kouryaku Uni-Colle '97 - Universal Collection (Japan)		Tela preta: o jogo espera uma interrupção que ele mesmo desligou; causa em análise.
