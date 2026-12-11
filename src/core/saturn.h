@@ -89,8 +89,8 @@ typedef struct vdp1 {
     u8   fb[2][0x40000];   /* two 512x256 16-bit frame buffers */
     int  draw;             /* which one is being drawn; the other is on screen */
     bool manual_change, manual_erase;
-    bool changed_at_start;   /* this frame already changed buffers as it started */
     bool erase_pending;    /* the buffer on screen is erased when it leaves it */
+    bool vbe_latched;      /* VBE was set at VBlank-OUT: the blanking erases */
     u16  edsr, copr, lopr;
     int  local_x, local_y;
     int  sys_x, sys_y;                 /* system clipping, lower right */
@@ -99,7 +99,6 @@ typedef struct vdp1 {
     u64  spent;            /* pixels walked in the list being drawn */
     u64  clocks;           /* clocks gone by since it started */
     bool busy;             /* a list is being drawn */
-    int  start_hold;       /* clocks before a list started with the frame is drawn */
     bool list_in_call;
     u32  list_addr, list_ret;
     int  list_count;       /* commands read so far */
@@ -324,8 +323,8 @@ void cdblock_audio_sample(saturn_t *sat, s32 *left, s32 *right);
 void vdp1_reset(saturn_t *sat);
 u32  vdp1_reg_read(saturn_t *sat, u32 addr, unsigned size);
 void vdp1_reg_write(saturn_t *sat, u32 addr, u32 value, unsigned size);
-void vdp1_frame_start(saturn_t *sat); /* called at VBLANK OUT */
-void vdp1_line0_hblank(saturn_t *sat); /* at the horizontal blanking of line 0 */
+void vdp1_vblank_out(saturn_t *sat);    /* at VBlank-OUT, the start of the last line */
+void vdp1_frame_change(saturn_t *sat);  /* the change point: HBlank-IN of the last line */
 void vdp1_tick(saturn_t *sat, int cycles);
 
 /* vdp2.c */

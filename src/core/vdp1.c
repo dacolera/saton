@@ -357,19 +357,15 @@ static void execute(saturn_t *sat, u32 addr, u16 ctrl)
  * starts the list again from the top, and the end flag is not set. Until
  * then a list takes the time it takes: Densha de Go! EX changes frames by
  * hand and waits for the end interrupt of a list of huge polygons that
- * takes a little over two frames.
+ * takes a little over two frames, and Funky Fantasy waits for the end
+ * flag of a list of some 250 full screen sprites, about 26 frames.
  *
- * A list drawn all at once (see change_frame) has no frame change to stop
- * it, so it is cut after two frames of clocks, which also keeps lists some
- * games build on purpose to never end from taking long to emulate (2048
- * full screen polygons in Burning Rangers). A cut list sets no end flag.
- * That holds when frames change by themselves, as the next change would
- * drop the list anyway. When the program changes them by hand nothing is
- * coming to stop it, so the rest of the list is drawn as time goes by:
- * Funky Fantasy asks for a change and waits for the end flag of a list
- * of some 250 full screen sprites, which takes about 26 frames. */
-#define DRAW_FRAMES 2
-#define AT_ONCE ((u64)1 << 40) /* the clocks given to a list drawn all at once */
+ * Lists started by a frame change are drawn in step with time as well:
+ * the change comes in the horizontal blanking of the last line, after
+ * VBlank-OUT (see vdp2_tick), so a VBlank-OUT handler still reads the end
+ * flag of the list before (Sonic Wings Special changes frames only once
+ * that is set). A list that never ends (2048 full screen polygons in
+ * Burning Rangers) is just dropped at the next change. */
 #define COMMAND_CLOCKS 16
 
 static void draw_start(saturn_t *sat)
@@ -382,7 +378,6 @@ static void draw_start(saturn_t *sat)
     v->list_count = 0;
     v->spent = 0;
     v->clocks = 0;
-    v->start_hold = 0;
     v->edsr &= (u16)~2; /* CEF: not finished yet */
 }
 
@@ -390,7 +385,6 @@ static void draw_start(saturn_t *sat)
 static void draw_run(saturn_t *sat)
 {
     vdp1_t *v = &sat->vdp1;
-    u64 budget = (u64)sat->vdp2.cycles_per_line * 263 * DRAW_FRAMES;
 
     while (v->busy && v->spent <= v->clocks) {
         u32 addr = v->list_addr;
@@ -412,14 +406,6 @@ static void draw_run(saturn_t *sat)
         }
         v->list_count++;
         v->spent += COMMAND_CLOCKS;
-        if (v->clocks >= AT_ONCE && v->spent > budget) {
-            if (v->reg[R_FBCR] & 2) { /* manual change: go on as time goes by */
-                v->clocks = v->spent;
-                return;
-            }
-            v->busy = false; /* out of time: no end flag, no end interrupt */
-            return;
-        }
         if (!(ctrl & 0x4000))
             execute(sat, addr, ctrl);
         v->copr = (u16)(addr >> 3);
@@ -449,11 +435,6 @@ void vdp1_tick(saturn_t *sat, int cycles)
 {
     vdp1_t *v = &sat->vdp1;
 
-    if (v->start_hold > 0) {
-        v->start_hold -= cycles;
-        if (v->start_hold > 0)
-            return;
-    }
     if (v->busy) {
         v->clocks += (u64)cycles;
         draw_run(sat);
@@ -482,31 +463,20 @@ static void erase(saturn_t *sat, int which)
             be_write(&fb[(y * FB_W + x) * 2], v->reg[R_EWDR], 2);
 }
 
-/* Called once per frame, at the start of the display period.
+/* The frame buffers trade places in the horizontal blanking of the last
+ * line of the frame, after VBlank-OUT (ST-013: right before the display
+ * period): the one drawn shows, the one shown is drawn into. In automatic
+ * mode that happens every frame; in manual mode the program asks for each
+ * change and each erase, and a request counts for the next change point,
+ * however late in the frame it comes.
  *
  * The VDP1 erases the frame buffer that is on screen while it is scanned
- * out, and a frame buffer change then hands that clean buffer to the
- * drawing side. In automatic mode both happen every frame. In manual mode
- * the program asks for each one separately: a typical 30 frames per second
- * loop asks for an erase in one frame and for a change in the next.
- *
+ * out, and the change then hands that clean buffer to the drawing side.
  * Whether a frame gets erased is settled when its display starts, so the
- * erase itself is carried out here one frame later, on the buffer that
- * has just left the screen. Programs that cannot wait a frame set VBE and
- * get the erase done inside the vertical blanking instead. */
-/* The frame buffers trade places: the one drawn shows, the one shown is
- * drawn into.
- *
- * A change made at the frame boundary hands back a list that is already
- * drawn: the vertical blanking interrupt that follows finds the end flag
- * set. Programs that check the flag there, and change frames only once
- * it is set, never moved on when the list was still being drawn (Sonic
- * Wings Special, Battle Monsters, Radiant Silvergun and two dozen more).
- * A change the program asks for by writing FBCR right after the blanking
- * takes its time instead: programs that start it and then get ready for
- * the end interrupt (Marvel Super Heroes vs. Street Fighter) must not see
- * it come before they are. */
-static void change_frame(saturn_t *sat, bool at_once)
+ * erase itself is carried out one frame later, on the buffer that has just
+ * left the screen. Programs that cannot wait a frame set VBE and get the
+ * erase done inside the vertical blanking instead. */
+static void change_frame(saturn_t *sat)
 {
     vdp1_t *v = &sat->vdp1;
 
@@ -520,73 +490,57 @@ static void change_frame(saturn_t *sat, bool at_once)
     v->lopr = v->copr;
     if ((v->reg[R_PTMR] & 3) == 2) {
         draw_start(sat);
-        if (at_once) {
-            /* still cut by the budget: a list that never ends gets no
-             * end flag. After a manual change it is drawn a line into
-             * the frame, not as the frame starts: until then the end flag
-             * reads clear, as it does on the chip while the list is
-             * drawn. Garou Densetsu 3 asks for the change and waits to
-             * see the flag clear before it goes on; set again within the
-             * same step, it never was. Automatic changes keep the list
-             * drawn at once (Astal and Radiant Silvergun count on it). */
-            v->clocks = AT_ONCE;
-            if (v->reg[R_FBCR] & 2) {
-                v->start_hold = sat->vdp2.cycles_per_line;
-                return;
-            }
-        }
         draw_run(sat);
-        if (v->clocks >= AT_ONCE) /* not left to go on as time goes by */
-            v->busy = false;
     }
 }
 
-void vdp1_frame_start(saturn_t *sat)
+/* A blanking erase asked for with VBE: VBE set when VBlank-OUT comes (the
+ * erase is under way by then, so a handler that clears it is too late;
+ * Wipeout XL) or still set at the change (Thunderstrike 2 sets it again in
+ * its VBlank-OUT handler). */
+static bool blank_erase(const vdp1_t *v)
+{
+    return v->vbe_latched || ((v->reg[R_FBCR] & 2) && (v->reg[R_TVMR] & 8));
+}
+
+void vdp1_vblank_out(saturn_t *sat)
+{
+    vdp1_t *v = &sat->vdp1;
+
+    v->vbe_latched = (v->reg[R_FBCR] & 2) && (v->reg[R_TVMR] & 8);
+}
+
+void vdp1_frame_change(saturn_t *sat)
 {
     vdp1_t *v = &sat->vdp1;
 
     vdp2_flush(sat); /* the frame buffer on display is about to change */
     bool automatic = !(v->reg[R_FBCR] & 2);
 
-    /* VBE: in manual mode, erase during the vertical blanking that just
-     * ended, without waiting for a frame of display */
-    bool vblank_erase = !automatic && (v->reg[R_TVMR] & 8);
-
-    if (v->erase_pending || vblank_erase)
+    if (v->erase_pending || blank_erase(v))
         erase(sat, v->draw ^ 1);
+    v->vbe_latched = false;
 
-    v->changed_at_start = automatic || v->manual_change;
-    if (v->changed_at_start)
-        change_frame(sat, true);
+    if (automatic || v->manual_change)
+        change_frame(sat);
     v->erase_pending = automatic || v->manual_erase;
     v->manual_change = v->manual_erase = false;
 }
 
-void vdp1_line0_hblank(saturn_t *sat)
+/* A manual change carried out at once, between VBlank-OUT and the change
+ * point, with the erase it would have had there. */
+static void change_now(saturn_t *sat)
 {
     vdp1_t *v = &sat->vdp1;
 
-    /* A change asked for since the frame started, so during line 0. The
-     * frame start and this blanking stand for one moment of the chip: a
-     * request made again before it, when the frame already changed as it
-     * started, is the same change. Nihon Daihyou Team asks in VBlank-IN
-     * and again in VBlank-OUT and then waits for both end flags; a second
-     * change copied a clear end flag into the previous one for good. */
-    if (v->manual_change && v->changed_at_start) {
-        v->manual_change = false;
-    } else if (v->manual_change) {
-        vdp2_flush(sat);
-        /* an erase asked for in the frame before belongs to the buffer
-         * shown until now, as it would at the start of a frame: left for
-         * the next one it would wipe the buffer this change puts on screen */
-        if (v->erase_pending) {
-            erase(sat, v->draw ^ 1);
-            v->erase_pending = false;
-        }
-        change_frame(sat, false);
-        v->manual_change = false;
+    vdp2_flush(sat);
+    if (v->erase_pending || blank_erase(v)) {
+        erase(sat, v->draw ^ 1);
+        v->erase_pending = false;
     }
-    v->changed_at_start = false;
+    v->vbe_latched = false;
+    change_frame(sat);
+    v->manual_change = false;
 }
 
 static u16 reg_read(saturn_t *sat, unsigned idx)
@@ -627,23 +581,20 @@ static void reg_write(saturn_t *sat, unsigned idx, u16 value)
         /* one request per write; the last one before the frame ends counts */
         v->manual_change = (value & 3) == 3;
         v->manual_erase = (value & 3) == 2;
-        /* The request is taken in at the first horizontal blanking after
-         * the vertical one ends (vdp1_line0_hblank), which is why the
-         * manual says to write it right after VBlank-OUT: written then,
-         * the change is made in this frame, not a frame later. Games that
-         * erase during the vertical blanking (VBE) count on it: the buffer
-         * erased then would otherwise stay on screen for a frame. Until
-         * that blanking nothing changes: Sangokushi Koumeiden writes the
-         * request and reads the end flag right after, and goes on only
-         * if it is still set. */
+        /* The request is taken at the next change point, in the last
+         * line, right after VBlank-OUT: a VBlank-OUT handler that writes
+         * it gets the change in this frame. Until then nothing changes:
+         * Sangokushi Koumeiden writes the request and reads the end flag
+         * right after, and goes on only if it is still set. */
         break;
     case R_PTMR:
         if ((value & 3) == 1) { /* draw right now */
             /* into the frame the change waiting for this line's blanking
              * hands over: Alone in the Dark 2 asks for the change and
-             * then for a list, and waits for its end */
-            if (v->manual_change && sat->vdp2.line == 0 && !sat->vdp2.vblank && !sat->vdp2.hblank)
-                vdp1_line0_hblank(sat);
+             * then for a list in its VBlank-OUT handler, and waits for
+             * the list's end */
+            if (v->manual_change && !sat->vdp2.vblank && sat->vdp2.line >= vdp2_active_lines(&sat->vdp2))
+                change_now(sat);
             draw_list(sat);
         }
         break;

@@ -1153,16 +1153,21 @@ static void test_scu_timer1(void)
     vdp2_tick(sat, 40);
     CHECK_EQ(sat->scu.ist & 0x18, 0x18);       /* timer 0 and timer 1 */
 
-    /* timer 0 counts from VBlank-OUT: T0C 0 fires there, T0C 1 at the
-     * first HBlank-IN after it */
+    /* VBlank-OUT comes as the last line starts; timer 0 counts the
+     * HBlank-INs of the displayed lines: T0C 0 fires as line 0 starts,
+     * T0C 1 at its HBlank-IN */
     saturn_write(sat, 0x25FE0098, 0x001, 4);
     saturn_write(sat, 0x25FE0090, 0, 4);
-    v->line = 262; v->line_cycles = 0; v->hblank = true; v->vblank = true;
+    v->line = 261; v->line_cycles = 0; v->hblank = true; v->vblank = true;
+    sat->scu.ist = 0;
+    vdp2_tick(sat, v->cycles_per_line);        /* onto line 262 */
+    CHECK_EQ(v->line, 262);
+    CHECK_EQ(v->vblank, false);
+    CHECK_EQ(sat->scu.ist & 0x0A, 0x02);       /* VBlank-OUT */
     sat->scu.ist = 0;
     vdp2_tick(sat, v->cycles_per_line);        /* onto line 0 */
     CHECK_EQ(v->line, 0);
-    CHECK_EQ(v->vblank, false);
-    CHECK_EQ(sat->scu.ist & 0x0A, 0x0A);       /* VBlank-OUT and timer 0 */
+    CHECK_EQ(sat->scu.ist & 0x0A, 0x08);       /* timer 0 */
     saturn_write(sat, 0x25FE0090, 1, 4);
     sat->scu.ist = 0;
     vdp2_tick(sat, hb);
@@ -1483,7 +1488,7 @@ static void test_vdp1(void)
     saturn_write(sat, 0x05D00006, 0x0000, 2);  /* EWDR */
     saturn_write(sat, 0x05D00008, 0x0000, 2);  /* EWLR */
     saturn_write(sat, 0x05D0000A, 0x50DF, 2);  /* EWRR: 320 x 224 */
-    vdp1_frame_start(sat);
+    vdp1_frame_change(sat);
     draw_done(sat);
     CHECK_EQ(vdp1_px(sat, 10, 20), 0);         /* CPU now sees the new back buffer */
     CHECK_EQ(saturn_read(sat, 0x05D00010, 2), 3); /* BEF set, CEF kept until a list starts */
@@ -1505,7 +1510,7 @@ static void test_vdp1(void)
 
     /* drawing at frame change (PTMR = 2) */
     saturn_write(sat, 0x05D00004, 2, 2);
-    vdp1_frame_start(sat);
+    vdp1_frame_change(sat);
     draw_done(sat);
     CHECK_EQ(vdp1_px(sat, 10, 20), 0x801F);
 
@@ -2082,7 +2087,7 @@ static void test_vdp2_interlace(void)
     saturn_write(sat, 0x05C00000 + 2 * 0x20, 0x8000, 2);
     saturn_write(sat, 0x05D00004, 2, 2);          /* PTMR: draw at frame change */
     saturn_write(sat, 0x05D00002, 0x000C, 2);     /* FBCR: DIE, odd lines */
-    vdp1_frame_start(sat);
+    vdp1_frame_change(sat);
     draw_done(sat);
     CHECK_EQ(FB_PX(sat, sat->vdp1.draw, 1, 150), 0x801F);  /* lines 301 and 303 */
     CHECK_EQ(FB_PX(sat, sat->vdp1.draw, 1, 151), 0x801F);
@@ -2261,17 +2266,18 @@ static void test_vdp1_budget(void)
     CHECK_EQ(sat->vdp1.busy, 1);
     CHECK_EQ(vdp1_px(sat, 160, 100), 0x801F);
     CHECK_EQ(sat->vdp1.edsr & 2, 0);
-    vdp1_frame_start(sat);                     /* the change drops it */
+    vdp1_frame_change(sat);                     /* the change drops it */
     CHECK_EQ(sat->vdp1.busy, 0);
     CHECK_EQ(sat->vdp1.edsr & 2, 0);
-    /* drawn all at once at the change, it is cut after two frames of clocks */
+    /* started by a change it takes its time too, and the next change
+     * drops it */
     saturn_write(sat, 0x05D00004, 2, 2);       /* PTMR: at the change */
-    vdp1_frame_start(sat);
+    vdp1_frame_change(sat);
     vdp1_tick(sat, sat->vdp2.cycles_per_line); /* a line in */
-    CHECK_EQ(sat->vdp1.busy, 0);
+    CHECK_EQ(sat->vdp1.busy, 1);
     CHECK_EQ(sat->vdp1.edsr & 2, 0);
-    CHECK_EQ(sat->vdp1.spent < 2000000, 1);
-    CHECK_EQ(vdp1_px(sat, 160, 100), 0x801F);
+    vdp1_frame_change(sat);
+    CHECK_EQ(sat->vdp1.edsr & 2, 0);
     saturn_write(sat, 0x05D00004, 0, 2);       /* PTMR: idle */
 
     /* the same polygon once, then the end: finished */
@@ -2306,57 +2312,49 @@ static void test_vdp1_budget(void)
     CHECK_EQ(sat->vdp1.edsr & 2, 2);
     CHECK_EQ(sat->vdp1.list_count, 3);                        /* clip, polygon, jump */
 
-    /* a change at the frame boundary hands back a list already drawn:
-     * the blanking interrupt that follows finds the end flag set */
+    /* an automatic change starts the list, drawn as time goes by: right
+     * after the change the end flag reads clear, until the list ends */
     saturn_write(sat, 0x05D00002, 0, 2);                      /* FBCR: automatic */
     saturn_write(sat, 0x05D00004, 2, 2);                      /* PTMR: at the change */
-    vdp1_frame_start(sat);
-    CHECK_EQ(sat->vdp1.busy, 0);
-    CHECK_EQ(sat->vdp1.edsr & 2, 2);
-
-    /* a manual change asked for during the blanking: the list is drawn a
-     * line into the frame, and until then the end flag reads clear */
-    saturn_write(sat, 0x05D00002, 3, 2);                      /* FBCR: change */
-    vdp1_frame_start(sat);
-    CHECK_EQ(sat->vdp1.edsr & 2, 0);
-    vdp1_tick(sat, sat->vdp2.cycles_per_line);
-    CHECK_EQ(sat->vdp1.busy, 0);
-    CHECK_EQ(sat->vdp1.edsr & 2, 2);
-
-    /* a change asked for right after the blanking is made at the first
-     * horizontal blanking, and then takes its time; until then the end
-     * flag of the list before stays (in a frame that did not change as
-     * it started) */
-    vdp1_line0_hblank(sat);
-    vdp1_frame_start(sat);
-    sat->vdp2.line = 0;
-    sat->vdp2.vblank = sat->vdp2.hblank = false;
-    int before = sat->vdp1.draw;
-    saturn_write(sat, 0x05D00002, 3, 2);                      /* FBCR: change now */
-    CHECK_EQ(sat->vdp1.draw, before);
-    CHECK_EQ(sat->vdp1.busy, 0);
-    CHECK_EQ(sat->vdp1.edsr & 2, 2);
-    vdp1_line0_hblank(sat);
-    CHECK_EQ(sat->vdp1.draw, before ^ 1);
+    vdp1_frame_change(sat);
     CHECK_EQ(sat->vdp1.busy, 1);
     CHECK_EQ(sat->vdp1.edsr & 2, 0);
+    CHECK_EQ(sat->vdp1.edsr & 1, 1);                          /* BEF: the list before ended */
     draw_done(sat);
     CHECK_EQ(sat->vdp1.edsr & 2, 2);
-    vdp1_line0_hblank(sat);                                   /* asked once, made once */
+
+    /* a manual change asked for during the display waits for the next
+     * change point; until then the end flag of the list before stays */
+    int last = (sat->vdp2.pal ? 313 : 263) - 1;
+    sat->vdp2.line = 10;
+    sat->vdp2.vblank = sat->vdp2.hblank = false;
+    int before = sat->vdp1.draw;
+    saturn_write(sat, 0x05D00002, 3, 2);                      /* FBCR: change */
+    CHECK_EQ(sat->vdp1.draw, before);
+    CHECK_EQ(sat->vdp1.edsr & 2, 2);
+    saturn_write(sat, 0x05D00004, 1, 2);                      /* PTMR: draw now */
+    CHECK_EQ(sat->vdp1.draw, before);                         /* not in the display */
+    draw_done(sat);
+    vdp1_frame_change(sat);
+    CHECK_EQ(sat->vdp1.draw, before ^ 1);
+    CHECK_EQ(sat->vdp1.manual_change, 0);
+    vdp1_frame_change(sat);                                   /* asked once, made once */
     CHECK_EQ(sat->vdp1.draw, before ^ 1);
 
-    /* a list asked for while that change is still waiting goes into the
-     * frame the change hands over, so the change is made first */
+    /* a list asked for between VBlank-OUT and the change point while a
+     * change waits goes into the frame the change hands over, so the
+     * change is made first (Alone in the Dark 2) */
     saturn_write(sat, 0x05D00004, 0, 2);                      /* PTMR: idle */
+    sat->vdp2.line = last;
     before = sat->vdp1.draw;
-    saturn_write(sat, 0x05D00002, 3, 2);                      /* FBCR: change now */
+    saturn_write(sat, 0x05D00002, 3, 2);                      /* FBCR: change */
     CHECK_EQ(sat->vdp1.draw, before);
     saturn_write(sat, 0x05D00004, 1, 2);                      /* PTMR: draw now */
     CHECK_EQ(sat->vdp1.draw, before ^ 1);
     CHECK_EQ(sat->vdp1.manual_change, 0);
     CHECK_EQ(sat->vdp1.busy, 1);
     draw_done(sat);
-    vdp1_line0_hblank(sat);                                   /* nothing left */
+    vdp1_frame_change(sat);                                   /* nothing left */
     CHECK_EQ(sat->vdp1.draw, before ^ 1);
     CHECK_EQ(sat->vdp1.edsr & 2, 2);
 
@@ -2364,33 +2362,55 @@ static void test_vdp1_budget(void)
      * buffer shown until the change is the one erased, not the one the
      * change puts on screen (Shin Megami Tensei Devil Summoner Akuma
      * Zensho did this, and its pictures were wiped as they came up) */
+    sat->vdp2.line = 10;
     saturn_write(sat, 0x05D00004, 0, 2);                      /* PTMR: idle */
     saturn_write(sat, 0x05D00006, 0, 2);                      /* EWDR */
     saturn_write(sat, 0x05D00008, 0, 2);                      /* EWLR: 0,0 */
     saturn_write(sat, 0x05D0000A, 0x28DF, 2);                 /* EWRR: 160,223 */
     memset(sat->vdp1.fb, 0x55, sizeof sat->vdp1.fb);
     saturn_write(sat, 0x05D00002, 2, 2);                      /* FBCR: erase */
-    vdp1_frame_start(sat);
+    vdp1_frame_change(sat);
     int shown = sat->vdp1.draw ^ 1;
     CHECK_EQ(sat->vdp1.fb[shown][0], 0x55);
     saturn_write(sat, 0x05D00002, 3, 2);                      /* FBCR: change */
-    vdp1_line0_hblank(sat);
+    vdp1_frame_change(sat);
     CHECK_EQ(sat->vdp1.draw, shown);
     CHECK_EQ(sat->vdp1.fb[shown][0], 0);
     CHECK_EQ(sat->vdp1.fb[shown ^ 1][0], 0x55);
-    vdp1_frame_start(sat);
-    CHECK_EQ(sat->vdp1.fb[shown ^ 1][0], 0x55);
 
-    /* asked in the blanking and asked again during line 0: one change */
-    vdp1_line0_hblank(sat);
+    /* VBE set when VBlank-OUT comes: the blanking erases the buffer shown,
+     * even if the VBlank-OUT handler clears VBE before the change (Wipeout
+     * XL); set again only in the handler, it erases too (Thunderstrike 2) */
+    for (int late = 0; late < 2; late++) {
+        memset(sat->vdp1.fb, 0x55, sizeof sat->vdp1.fb);
+        saturn_write(sat, 0x05D00000, late ? 0 : 8, 2);       /* TVMR: VBE */
+        saturn_write(sat, 0x05D00002, 3, 2);                  /* FBCR: change */
+        vdp1_vblank_out(sat);
+        saturn_write(sat, 0x05D00000, late ? 8 : 0, 2);
+        shown = sat->vdp1.draw ^ 1;
+        vdp1_frame_change(sat);
+        CHECK_EQ(sat->vdp1.fb[shown][0], 0);
+        CHECK_EQ(sat->vdp1.fb[shown ^ 1][0], 0x55);
+        saturn_write(sat, 0x05D00000, 0, 2);
+        vdp1_frame_change(sat);                               /* nothing left to erase */
+        CHECK_EQ(sat->vdp1.fb[shown ^ 1][0], 0x55);
+    }
+
+    /* a change made at once after VBlank-OUT erases first, as it would at
+     * the change point: the buffer the change puts on screen is kept */
+    memset(sat->vdp1.fb, 0x55, sizeof sat->vdp1.fb);
+    saturn_write(sat, 0x05D00000, 8, 2);                      /* TVMR: VBE */
     saturn_write(sat, 0x05D00002, 3, 2);                      /* FBCR: change */
-    before = sat->vdp1.draw;
-    vdp1_frame_start(sat);
-    CHECK_EQ(sat->vdp1.draw, before ^ 1);
-    saturn_write(sat, 0x05D00002, 3, 2);                      /* again */
-    vdp1_line0_hblank(sat);
-    CHECK_EQ(sat->vdp1.draw, before ^ 1);
-    CHECK_EQ(sat->vdp1.manual_change, 0);
+    sat->vdp2.line = last;
+    vdp1_vblank_out(sat);
+    saturn_write(sat, 0x05D00000, 0, 2);
+    shown = sat->vdp1.draw ^ 1;
+    saturn_write(sat, 0x05D00004, 1, 2);                      /* PTMR: draw now */
+    CHECK_EQ(sat->vdp1.draw, shown);
+    CHECK_EQ(sat->vdp1.fb[shown][0], 0);
+    draw_done(sat);
+    vdp1_frame_change(sat);
+    CHECK_EQ(sat->vdp1.fb[shown ^ 1][0], 0x55);               /* the new picture stays */
 
     saturn_destroy(sat);
 }
@@ -2444,10 +2464,10 @@ static void test_sound_hole(void)
     saturn_destroy(sat);
 }
 
-/* A list longer than the budget, drawn at a change the program asked for:
+/* A list longer than a frame, drawn at a change the program asked for:
  * nothing comes to stop it, so it goes on as time goes by and ends with
  * the end flag (Funky Fantasy waits for it). Changing frames by itself,
- * the VDP1 drops it as before. */
+ * the VDP1 drops it at the next change. */
 static void test_vdp1_manual_long(void)
 {
     saturn_t *sat = idle_machine();
@@ -2463,19 +2483,20 @@ static void test_vdp1_manual_long(void)
 
     saturn_write(sat, 0x05D00002, 3, 2);       /* FBCR: manual, change */
     sat->vdp1.edsr = 0;
-    vdp1_frame_start(sat);
+    vdp1_frame_change(sat);
     CHECK_EQ(sat->vdp1.busy, 1);
     CHECK_EQ(sat->vdp1.edsr & 2, 0);
-    for (int i = 0; i < sat->vdp2.cycles_per_line * 263 * 4 / 1000 && sat->vdp1.busy; i++)
+    for (int i = 0; i < sat->vdp2.cycles_per_line * 263 * 6 / 1000 && sat->vdp1.busy; i++)
         vdp1_tick(sat, 1000);
     CHECK_EQ(sat->vdp1.busy, 0);
     CHECK_EQ(sat->vdp1.edsr & 2, 2);
 
     saturn_write(sat, 0x05D00002, 0, 2);       /* FBCR: automatic */
     sat->vdp1.edsr = 0;
-    vdp1_frame_start(sat);
+    vdp1_frame_change(sat);
     vdp1_tick(sat, sat->vdp2.cycles_per_line); /* a line in */
-    CHECK_EQ(sat->vdp1.busy, 0);
+    CHECK_EQ(sat->vdp1.busy, 1);
+    vdp1_frame_change(sat);                     /* the next change drops it */
     CHECK_EQ(sat->vdp1.edsr & 2, 0);
     saturn_destroy(sat);
 }
@@ -2496,7 +2517,7 @@ static void test_vdp1_endless(void)
     saturn_write(sat, 0x05D00004, 2, 2);                      /* PTMR: at the change */
     saturn_write(sat, 0x05D00002, 3, 2);                      /* FBCR: manual, change */
     sat->vdp1.edsr = 0;
-    vdp1_frame_start(sat);
+    vdp1_frame_change(sat);
     for (int i = 0; i < sat->vdp2.cycles_per_line * 263 * 4 / 1000; i++)
         vdp1_tick(sat, 1000);
     CHECK_EQ(sat->vdp1.busy, 1);
@@ -2554,7 +2575,7 @@ static void test_vdp1_hires(void)
     saturn_write(sat, 0x05D00000, 1, 2);       /* TVMR: high resolution */
     saturn_write(sat, 0x05D00004, 2, 2);       /* PTMR: draw at frame change */
     saturn_write(sat, 0x05D00002, 3, 2);       /* FBCR: change */
-    vdp1_frame_start(sat);
+    vdp1_frame_change(sat);
     draw_done(sat);
     int drawn = sat->vdp1.draw;
     CHECK_EQ(sat->vdp1.fb[drawn][11 * 1024 + 601], 0x45);
@@ -2563,7 +2584,7 @@ static void test_vdp1_hires(void)
 
     /* shown: sprite type 8 (8 bit pixels), colour 0x45 red, on a 704 wide screen */
     saturn_write(sat, 0x05D00002, 3, 2);
-    vdp1_frame_start(sat);
+    vdp1_frame_change(sat);
     draw_done(sat);
     saturn_write(sat, 0x05F80000, 0x8003, 2);  /* display on, 704 wide */
     saturn_write(sat, 0x05F800E0, 0x0008, 2);  /* SPCTL: type 8 */
@@ -2596,7 +2617,7 @@ static void test_vdp1_manual(void)
     saturn_write(sat, 0x05D00004, 2, 2);       /* PTMR: draw at frame change */
 
     saturn_write(sat, 0x05D00002, 3, 2);       /* FBCR: change */
-    vdp1_frame_start(sat);
+    vdp1_frame_change(sat);
     draw_done(sat);
     int drawn = sat->vdp1.draw;
     CHECK_EQ(FB_PX(sat, drawn, 1, 1), 0x801F);
@@ -2605,7 +2626,7 @@ static void test_vdp1_manual(void)
      * and the frame on screen stays until it has been shown */
     be_write(&sat->vdp1.fb[drawn ^ 1][(100 * 512 + 100) * 2], 0x1234, 2);
     saturn_write(sat, 0x05D00002, 2, 2);       /* FBCR: erase */
-    vdp1_frame_start(sat);
+    vdp1_frame_change(sat);
     draw_done(sat);
     CHECK_EQ(sat->vdp1.draw, drawn);
     CHECK_EQ(FB_PX(sat, drawn, 1, 1), 0x801F);
@@ -2614,7 +2635,7 @@ static void test_vdp1_manual(void)
     /* the change puts the drawn frame on screen and draws on the erased one */
     saturn_write(sat, 0x05C00000, 0x8000, 2);  /* empty list from now on */
     saturn_write(sat, 0x05D00002, 3, 2);
-    vdp1_frame_start(sat);
+    vdp1_frame_change(sat);
     draw_done(sat);
     CHECK_EQ(sat->vdp1.draw, drawn ^ 1);
     CHECK_EQ(FB_PX(sat, drawn, 1, 1), 0x801F);          /* on screen now */
@@ -2623,13 +2644,13 @@ static void test_vdp1_manual(void)
     /* automatic mode changes every frame and erases what was on screen;
      * the erase of a frame is decided when its display starts */
     saturn_write(sat, 0x05D00002, 0, 2);
-    vdp1_frame_start(sat);
+    vdp1_frame_change(sat);
     draw_done(sat);
     CHECK_EQ(sat->vdp1.draw, drawn);
     CHECK_EQ(FB_PX(sat, drawn, 1, 1), 0x801F);          /* shown without an erase request */
-    vdp1_frame_start(sat);
+    vdp1_frame_change(sat);
     draw_done(sat);
-    vdp1_frame_start(sat);
+    vdp1_frame_change(sat);
     draw_done(sat);
     CHECK_EQ(sat->vdp1.draw, drawn);
     CHECK_EQ(FB_PX(sat, drawn, 1, 1), 0);
@@ -2639,10 +2660,10 @@ static void test_vdp1_manual(void)
     be_write(&sat->vdp1.fb[0][(50 * 512 + 50) * 2], 0x1234, 2);
     be_write(&sat->vdp1.fb[1][(50 * 512 + 50) * 2], 0x1234, 2);
     saturn_write(sat, 0x05D00002, 3, 2);
-    vdp1_frame_start(sat);
+    vdp1_frame_change(sat);
     draw_done(sat);
     saturn_write(sat, 0x05D00002, 3, 2);
-    vdp1_frame_start(sat);
+    vdp1_frame_change(sat);
     draw_done(sat);
     CHECK_EQ(FB_PX(sat, sat->vdp1.draw ^ 1, 50, 50), 0);
 
@@ -2651,30 +2672,32 @@ static void test_vdp1_manual(void)
     be_write(&sat->vdp1.fb[shown][(60 * 512 + 60) * 2], 0x1234, 2);
     saturn_write(sat, 0x05D00000, 8, 2);       /* TVMR: VBE */
     saturn_write(sat, 0x05D00002, 3, 2);
-    vdp1_frame_start(sat);
+    vdp1_frame_change(sat);
     draw_done(sat);
     saturn_write(sat, 0x05D00000, 0, 2);
     CHECK_EQ(sat->vdp1.draw, shown);
     CHECK_EQ(FB_PX(sat, shown, 60, 60), 0);
 
-    /* VBE on through the vertical blanking, the change asked for right
-     * after VBlank-OUT: the change is made in this frame, so the frame erased
-     * in the blanking is drawn on and the other one is shown */
+    /* VBE on through the vertical blanking, the change asked for in the
+     * VBlank-OUT handler, which also clears VBE: the change is made in
+     * this frame, so the frame erased in the blanking is drawn on and the
+     * other one is shown */
+    shown = sat->vdp1.draw ^ 1;
+    be_write(&sat->vdp1.fb[shown][(70 * 512 + 70) * 2], 0x4321, 2);
+    saturn_write(sat, 0x05D00002, 3, 2);       /* manual mode */
+    vdp1_frame_change(sat);
+    draw_done(sat);
     shown = sat->vdp1.draw ^ 1;
     be_write(&sat->vdp1.fb[shown][(70 * 512 + 70) * 2], 0x4321, 2);
     saturn_write(sat, 0x05D00000, 8, 2);       /* VBE, from VBlank-IN */
-    vdp1_frame_start(sat);
-    draw_done(sat);                     /* the blanking ends: erases */
-    CHECK_EQ(FB_PX(sat, shown, 70, 70), 0);
-    sat->vdp2.line = 0;
-    sat->vdp2.hblank = false;
-    saturn_write(sat, 0x05D00000, 0, 2);
-    saturn_write(sat, 0x05D00002, 3, 2);       /* change, on the first line */
-    vdp1_line0_hblank(sat);                    /* made at its blanking */
+    vdp1_vblank_out(sat);
+    saturn_write(sat, 0x05D00000, 0, 2);       /* the handler clears it... */
+    saturn_write(sat, 0x05D00002, 3, 2);       /* ...and asks for the change */
+    vdp1_frame_change(sat);
     CHECK_EQ(sat->vdp1.draw, shown);           /* drawing on the erased one */
-    CHECK_EQ(FB_PX(sat, sat->vdp1.draw ^ 1, 70, 70), 0);
-    vdp1_frame_start(sat);
-    draw_done(sat);                     /* and no second change */
+    CHECK_EQ(FB_PX(sat, shown, 70, 70), 0);
+    draw_done(sat);
+    vdp1_frame_change(sat);                    /* and no second change */
     CHECK_EQ(sat->vdp1.draw, shown);
 
     saturn_destroy(sat);
