@@ -218,8 +218,8 @@ void vdp2_tick(saturn_t *sat, int cycles)
 
     if (!v->hblank && v->line_cycles >= hblank_start) {
         v->hblank = true;
-        if (v->line == 0)
-            vdp1_line0_hblank(sat);
+        if (v->line == (v->pal ? LINES_PAL : LINES_NTSC) - 1)
+            vdp1_frame_change(sat);
         if (v->render && v->line < active_lines(v))
             draw_line(sat, v->line);
         scu_raise(sat, SCU_INT_HBLANK_IN);
@@ -258,17 +258,25 @@ void vdp2_tick(saturn_t *sat, int cycles)
             scu_raise(sat, SCU_INT_VBLANK_IN);
             scu_slave_irq(sat);
             scu_dma_trigger(sat, SCU_DMA_VBLANK_IN);
-        } else if (v->line >= (v->pal ? LINES_PAL : LINES_NTSC)) {
-            v->line = 0;
+        } else if (v->line == (v->pal ? LINES_PAL : LINES_NTSC) - 1) {
+            /* VBlank-OUT comes as the last line starts (VCNT 0x1FF), a
+             * line before the display; the VDP1 changes frames in this
+             * line's horizontal blanking, so a VBlank-OUT handler still
+             * sees the frame before the change */
             v->vblank = false;
-            v->odd = !v->odd;
-            v->frame++;
-            vdp1_frame_start(sat);
+            vdp1_vblank_out(sat);
             scu_raise(sat, SCU_INT_VBLANK_OUT);
             scu_slave_irq(sat);
+            scu_dma_trigger(sat, SCU_DMA_VBLANK_OUT);
+        } else if (v->line >= (v->pal ? LINES_PAL : LINES_NTSC)) {
+            v->line = 0;
+            v->odd = !v->odd;
+            v->frame++;
+            /* timer 0 counts the HBlank-INs of the displayed lines: the
+             * one of the last line is left out, as games set their
+             * compare values for it (BrainDead 13, Parodius) */
             sat->scu.t0_count = 0;
             timer0_compare(sat);
-            scu_dma_trigger(sat, SCU_DMA_VBLANK_OUT);
         }
     }
 }
