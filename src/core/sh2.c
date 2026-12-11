@@ -226,6 +226,12 @@ static void onchip_write8(sh2_t *s, unsigned off, u8 v)
         s->io[off] = (u8)(v & ~CCR_CP); /* CP reads back as 0 */
         cache_mode(s);
         break;
+    case IO_DMAOR: case IO_DMAOR + 1: case IO_DMAOR + 2:
+        break; /* reserved, read 0 */
+    case IO_DMAOR + 3:
+        /* PR and DME as written; AE and NMIF can only be cleared */
+        s->io[off] = (u8)((v & 0x09) | (s->io[off] & v & 0x06));
+        break;
     case IO_BCR1 + 2: /* bit 15 is the MASTER pin: 0 = master, 1 = slave */
         s->io[off] = (u8)((v & 0x7F) | (s->is_slave ? 0x80 : 0));
         break;
@@ -585,11 +591,13 @@ static u32 cache_array_read(const sh2_t *s, u32 addr)
     return (t & 0x1FFFFC00u) | ((u32)s->cache_lru[set] << 4) | ((t & 1) << 2);
 }
 
+/* The tag and the valid bit come from the address written to, the LRU
+ * bits from the data (SH7604 manual, figure 8.11). */
 static void cache_array_write(sh2_t *s, u32 addr, u32 v)
 {
     unsigned set = (addr >> 4) & 63, way = (s->io[IO_CCR] >> 6) & 3;
 
-    s->cache_tag[set][way] = (v & 0x1FFFFC00u) | ((v >> 2) & 1);
+    s->cache_tag[set][way] = (addr & 0x1FFFFC00u) | ((addr >> 2) & 1);
     s->cache_lru[set] = (u8)((v >> 4) & 0x3F);
 }
 
@@ -877,6 +885,8 @@ static int take_interrupt(sh2_t *s)
         s->nmi_pending = false;
         if (s->sleeping && (s->io[IO_SBYCR] & 0x80))
             standby_exit(s);
+        else /* the DMAC stops: no transfer starts until NMIF is cleared */
+            s->io[IO_DMAOR + 3] |= 0x02;
         exception(s, 11, s->pc);
         s->sr |= 0xF0;
         s->sleeping = false;

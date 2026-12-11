@@ -640,6 +640,16 @@ static void test_onchip(void)
     CHECK_EQ(cpu.fill_stall, 29);
     cpu.fill_stall = 0;
 
+    /* address array write: tag and valid bit from the address, LRU from
+     * the data; read back from the same entry and way */
+    sh2_mem_write(&cpu, 0xFFFFFE92, 0x00, 1);                /* CCR: way 0 */
+    sh2_mem_write(&cpu, 0x60000000 | 0x00123400 | (5 << 4) | 4, 0x0FFFFFFF & ~0x3F0u, 4);
+    CHECK_EQ(sh2_mem_read(&cpu, 0x60000000 | (5 << 4), 4), 0x00123400 | 4);
+    /* DMAOR: NMIF and AE can only be cleared, the upper bytes read 0 */
+    sh2_mem_write(&cpu, 0xFFFFFFB0, 0xFFFFFFFF, 4);
+    CHECK_EQ(sh2_mem_read(&cpu, 0xFFFFFFB0, 4), 0x09);
+    sh2_mem_write(&cpu, 0xFFFFFFB0, 0, 4);
+
     /* SCI: clearing TDRE with the transmitter on sends the byte. TDRE
      * comes back at once (EGWord sends from the slave and waits for it),
      * TEND when the frame is out: start bit and 8 data bits of 128 * 256
@@ -675,6 +685,16 @@ static void test_onchip(void)
     sh2_mem_write(&cpu, 0xFFFFFF08, 2, 4);      /* OVFIE */
     sh2_mem_write(&cpu, 0xFFFFFF04, 5, 4);      /* 5 / 0 */
     step(1); CHECK_EQ(cpu.pc, 0x1500); CHECK_EQ((cpu.sr >> 4) & 0xF, 5);
+
+    /* an NMI sets NMIF in DMAOR, which stays until written 0 */
+    begin();
+    vector(11, 0x1600);
+    emit(NOP);
+    sh2_nmi(&cpu);
+    step(1); CHECK_EQ(cpu.pc, 0x1600);
+    CHECK_EQ(sh2_mem_read(&cpu, 0xFFFFFFB0, 4), 0x02);
+    sh2_mem_write(&cpu, 0xFFFFFFB0, 0, 4);
+    CHECK_EQ(sh2_mem_read(&cpu, 0xFFFFFFB0, 4), 0);
 
     /* FRT counts cycles / 8 by default and can raise OVI */
     begin();
