@@ -218,7 +218,7 @@ typedef struct saturn {
     bool  master_running;  /* inside the master's turn; run_base is the cycle count */
     u64   run_base;        /* of the master up to which pending has been added */
     int   cpu_slice;       /* cycles the master may run before the slave catches up */
-    bool  dma_no_bus_hold; /* SCU transfers leave the CPUs' bus alone */
+    bool  dma_end_off_blank; /* no SCU DMA end just before a VBlank (workaround) */
     int   pending;         /* master CPU cycles the devices have not seen yet */
     int   deadline;        /* how many of them may pile up before they must */
 
@@ -336,6 +336,8 @@ void vdp2_tick(saturn_t *sat, int cycles);
 int  vdp2_active_lines(const vdp2_t *v); /* lines shown: 224, 240 or 256 */
 void vdp2_set_clock(saturn_t *sat, bool mode352);
 void vdp2_render_line(saturn_t *sat, int line);
+/* True when VBlank-IN or VBlank-OUT comes within that many cycles. */
+bool vdp2_blank_within(const saturn_t *sat, int cycles);
 /* Draws the lines on a thread of their own from now on. False, and
  * nothing changes, when the platform has no threads to give. */
 bool vdp2_thread_start(saturn_t *sat);

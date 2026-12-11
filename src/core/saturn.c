@@ -573,7 +573,7 @@ bool saturn_state_load(saturn_t *sat, const char *path, char *err, size_t errcap
     bool render = sat->vdp2.render, verbose = sat->verbose;
     int cart = sat->cart;
     int slice = sat->cpu_slice;
-    bool no_hold = sat->dma_no_bus_hold;
+    bool no_hold = sat->dma_end_off_blank;
 
     memcpy(in->bios, sat->bios, sizeof in->bios);
     memcpy(sat, in, sizeof *sat);
@@ -591,7 +591,7 @@ bool saturn_state_load(saturn_t *sat, const char *path, char *err, size_t errcap
     sat->vdp2.render = render;
     sat->verbose = verbose;
     sat->cpu_slice = slice;
-    sat->dma_no_bus_hold = no_hold;
+    sat->dma_end_off_blank = no_hold;
     sat->cart = cart; /* the slot of this run; the pages above point to it */
     if (jit)
         sh2_jit_flush(jit); /* translated from what memory held before */

@@ -268,6 +268,16 @@ void vdp2_tick(saturn_t *sat, int cycles)
     }
 }
 
+bool vdp2_blank_within(const saturn_t *sat, int cycles)
+{
+    const vdp2_t *v = &sat->vdp2;
+    int next = v->line + 1;
+
+    if (v->cycles_per_line - v->line_cycles > cycles)
+        return false;
+    return next == active_lines(v) || next >= (v->pal ? LINES_PAL : LINES_NTSC);
+}
+
 void vdp2_reset(saturn_t *sat)
 {
     vdp2_t *v = &sat->vdp2;

@@ -23,7 +23,7 @@ typedef struct game_profile {
     int  cart;                 /* SAT_CART_* to put in the slot, or -1 for the default */
     const char *needs;         /* hardware the game needs and the emulator does not have, or NULL */
     bool workaround;           /* covers a fault of the emulator, to be removed */
-    bool dma_no_bus_hold;      /* SCU transfers do not slow the CPUs */
+    bool dma_end_off_blank;    /* no SCU DMA end just before a VBlank */
 } game_profile_t;
 
 /* False when the disc has no Saturn header. */

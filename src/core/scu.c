@@ -150,7 +150,7 @@ static void dma_finish(saturn_t *sat, int level, u64 cycles, bool hold)
     u32 t = cycles > 0x10000000 ? 0x10000000 : (u32)cycles;
 
     sat->scu.dma_end[level] = DMA_END_CYCLES;
-    if (hold && !sat->dma_no_bus_hold) {
+    if (hold) {
         sh2_t *cpu[2] = { &sat->master, &sat->slave };
         for (int i = 0; i < 2; i++)
             if (cpu[i]->bus_free_at < cpu[i]->cycles + t) {
@@ -160,11 +160,19 @@ static void dma_finish(saturn_t *sat, int level, u64 cycles, bool hold)
     }
 }
 
+/* For the profile that asks for it: a DMA end that would come in the last
+ * cycles before VBlank-IN or VBlank-OUT waits until the blank has begun. */
+#define BLANK_GUARD 256
+
 void scu_tick(saturn_t *sat, int cycles)
 {
     for (int level = 0; level < 3; level++) {
         s32 *t = &sat->scu.dma_end[level];
         if (*t > 0 && (*t -= cycles) <= 0) {
+            if (sat->dma_end_off_blank && vdp2_blank_within(sat, BLANK_GUARD)) {
+                *t = 1; /* after the blank starts */
+                continue;
+            }
             *t = 0;
             scu_raise(sat, SCU_INT_DMA0_END - level);
         }
