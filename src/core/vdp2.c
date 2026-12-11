@@ -40,7 +40,12 @@ static u16 reg_read(saturn_t *sat, unsigned idx)
          * opposite of the ODD bit in TVSTAT) */
         if ((v->reg[REG_TVMD] & 0xC0) == 0xC0)
             return (u16)((v->line << 1) | (v->odd ? 0 : 1));
-        return (u16)v->line;
+        /* the exclusive monitor modes count in all ten bits; the others
+         * have the line in bits 9 to 1 and bit 0 not valid (ST-058,
+         * table 2.4) */
+        if (v->reg[REG_TVMD] & 4)
+            return (u16)v->line;
+        return (u16)(v->line << 1);
     default:       return v->reg[idx];
     }
 }
