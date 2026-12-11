@@ -185,9 +185,11 @@ static void dma_run(saturn_t *sat, int level)
     dma_finish(sat, level);
 }
 
+/* Levels started by the same factor run highest first: level 2 has the
+ * highest priority and level 0 the lowest (SCU manual, section 3.2). */
 void scu_dma_trigger(saturn_t *sat, int factor)
 {
-    for (int level = 0; level < 3; level++) {
+    for (int level = 2; level >= 0; level--) {
         u32 *r = &sat->scu.reg[level * 8];
         if ((r[4] & 0x100) && (int)(r[5] & 7) == factor) {
             if (factor == SCU_DMA_DIRECT && !(r[4] & 1))
