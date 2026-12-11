@@ -2841,9 +2841,9 @@ static void test_cdblock(void)
     cd_command(sat, 0x0200, 0, 0, 0);                  /* table of contents */
     CHECK_EQ(saturn_read(sat, 0x05890018, 2) >> 8, 0x00);
     cd_command(sat, 0x0600, 0, 0, 0);
-    spin(sat, 179000 * 2);
+    spin(sat, 179000 * 5);                                 /* 16.7 ms each at rest */
     CHECK_EQ(saturn_read(sat, 0x05890018, 2) >> 8, 0x21);  /* periodic report */
-    spin(sat, 179000 * 7);
+    spin(sat, 179000 * 4);
     cd_command(sat, 0x0000, 0, 0, 0);
     CHECK_EQ(saturn_read(sat, 0x05890018, 2) >> 8, 0x01);
     cd_command(sat, 0x0400, 0, 0, 0);                  /* so does an initialization */

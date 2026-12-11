@@ -28,6 +28,21 @@ enum { XFER_NONE = 0, XFER_INFO, XFER_SECTORS, XFER_PUT };
 #define SECTOR_CYCLES 179000
 #define CLOCK_320     1708   /* CPU cycles per video line with the 320 dot clock */
 
+/* The periodic report, and the SCDQ flag with it, comes with each talk to
+ * the drive: every 6.7 ms playing at double speed, 13.3 ms at standard
+ * speed (audio), and 16.7 ms when not playing (ST-162, periodic response
+ * update cycle). */
+#define REPORT_CYCLES_AUDIO (SECTOR_CYCLES * 2)
+#define REPORT_CYCLES_IDLE  (SECTOR_CYCLES * 5 / 2)
+
+/* A command's response stays in the registers a moment before a periodic
+ * report may take its place, so the host can read it. The manual only has
+ * it replaced at the next talk to the drive; the length is not measured.
+ * Skipping the whole next report instead, a program that sends a command
+ * every frame and then waits for a periodic report (X-Men vs. Street
+ * Fighter, with the 16.7 ms period at rest) never got one. */
+#define RESPONSE_HOLD (SECTOR_CYCLES / 8)
+
 /* ---- drive state ---------------------------------------------------------- */
 
 static const disc_track_t *track_at(const cdblock_t *cd, u32 fad)
@@ -963,7 +978,7 @@ void cdblock_write(saturn_t *sat, u32 addr, u32 value, unsigned size)
         cd->cr[3] = (u16)value;
         execute(sat);
         cd->host_busy = false;
-        cd->hold_report = true; /* give the host time to read the response */
+        cd->hold_cycles = RESPONSE_HOLD; /* give the host time to read the response */
         break;
     }
 }
@@ -987,26 +1002,41 @@ void cdblock_tick(saturn_t *sat, int cycles)
 
     int per_line = sat->vdp2.cycles_per_line;
 
+    s64 d;
+
     if (per_line == CLOCK_320 || per_line <= 0) {
-        cd->timer -= cycles;
+        d = cycles;
     } else { /* the 352 dot clock: fewer drive cycles than CPU cycles */
         u64 scaled = (u64)cycles * CLOCK_320 + cd->clock_frac;
-        cd->timer -= (s64)(scaled / (u64)per_line);
+        d = (s64)(scaled / (u64)per_line);
         cd->clock_frac = (u32)(scaled % (u64)per_line);
     }
-    if (cd->timer > 0)
-        return;
-    cd->timer += SECTOR_CYCLES;
-    if (cd->busy_steps)
-        cd->busy_steps--;
+    cd->timer -= d;
+    cd->report_timer -= d;
+    if (cd->hold_cycles > 0)
+        cd->hold_cycles -= d;
 
-    if (cd->status == ST_SEEK && cd->seek_steps && !--cd->seek_steps)
-        cd->status = ST_PLAY;
-    else if (cd->status == ST_PLAY)
-        play_sector(sat);
-    if (cd->hold_report)
-        cd->hold_report = false;
-    else if (!cd->host_busy)
+    if (cd->timer <= 0) {
+        cd->timer += SECTOR_CYCLES;
+        if (cd->busy_steps)
+            cd->busy_steps--;
+        if (cd->status == ST_SEEK && cd->seek_steps && !--cd->seek_steps)
+            cd->status = ST_PLAY;
+        else if (cd->status == ST_PLAY)
+            play_sector(sat);
+    }
+
+    if (cd->report_timer > 0)
+        return;
+    if (cd->status != ST_PLAY) {
+        cd->report_timer += REPORT_CYCLES_IDLE;
+    } else {
+        const disc_track_t *t = track_at(cd, cd->fad);
+        cd->report_timer += t && t->audio ? REPORT_CYCLES_AUDIO : SECTOR_CYCLES;
+    }
+    if (cd->report_timer <= 0) /* the state changed under a long wait */
+        cd->report_timer = SECTOR_CYCLES;
+    if (cd->hold_cycles <= 0 && !cd->host_busy)
         report(cd, cd->status | ST_PERIODIC);
     cd->hirq |= HIRQ_SCDQ;
 }
@@ -1030,6 +1060,7 @@ void cdblock_reset(saturn_t *sat)
     cd->put_size = 2048;
     cd->free_blocks = CD_BLOCKS;
     cd->timer = SECTOR_CYCLES;
+    cd->report_timer = SECTOR_CYCLES;
     for (int i = 0; i < CD_PARTITIONS; i++)
         reset_filter(&cd->filter[i], i);
 

@@ -138,7 +138,7 @@ typedef struct cdblock {
     s16  cdda[CD_AUDIO_FIFO * 2]; /* samples on their way to the sound chip */
     int  cdda_pos, cdda_len;
     u32  fad, play_fad, play_end;
-    bool file_play, buffer_full, host_busy, hold_report;
+    bool file_play, buffer_full, host_busy;
     u8   cd_conn, last_buffer, auth;
     u8   busy_steps;       /* drive steps left reporting busy after a seek */
     u8   seek_steps;       /* drive steps left seeking before a play starts */
@@ -167,6 +167,8 @@ typedef struct cdblock {
 
     s64  timer;            /* drive cycles to the next sector step */
     u32  clock_frac;       /* CPU cycles not yet turned into drive cycles */
+    s64  report_timer;     /* drive cycles to the next periodic report */
+    s64  hold_cycles;      /* drive cycles the last response stays before a report */
     u64  commands, sectors_read;
     u8   last_command;     /* last command other than Get Status, for diagnostics */
 } cdblock_t;
