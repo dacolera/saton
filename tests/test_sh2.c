@@ -543,8 +543,9 @@ static void test_exceptions(void)
     emit(NOP);
     sh2_set_irl(&cpu, 6, 0x41);
     step(3); CHECK_EQ(cpu.pc, 0x1006); /* I=15 kept it out so far */
+    step(1); CHECK_EQ(cpu.pc, 0x1008); /* the instruction after LDC runs first */
     step(1); CHECK_EQ(cpu.pc, 0x1200); CHECK_EQ((cpu.sr >> 4) & 0xF, 6);
-    CHECK_EQ(be_read(&ram[STACK - 8], 4), 0x1006);
+    CHECK_EQ(be_read(&ram[STACK - 8], 4), 0x1008);
     CHECK_EQ(be_read(&ram[STACK - 4], 4), 0);
     sh2_set_irl(&cpu, 0, 0);
     run(); CHECK_EQ(cpu.r[5], 1); CHECK_EQ(cpu.sr & 0xF0, 0); CHECK_EQ(cpu.pc, 0x100A);

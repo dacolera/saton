@@ -905,6 +905,26 @@ static bool is_pc_relative_op(u16 op)
     return (op >> 12) == 0x9 || (op >> 12) == 0xD || (op >> 8) == 0xC7;
 }
 
+/* LDC, LDC.L, STC, STC.L, LDS, LDS.L, STS and STS.L: the instruction
+ * after one of them is not preceded by an interrupt (SH7604 hardware
+ * manual, table 4.10). A program lowers the mask with LDC and still runs
+ * the next instruction before a pending interrupt comes in. */
+static bool is_int_block_op(u16 op)
+{
+    unsigned lo = op & 0xFF;
+    switch (op >> 12) {
+    case 0x0: return lo == 0x02 || lo == 0x12 || lo == 0x22 ||  /* STC */
+                     lo == 0x0A || lo == 0x1A || lo == 0x2A;    /* STS */
+    case 0x4: return lo == 0x0E || lo == 0x1E || lo == 0x2E ||  /* LDC */
+                     lo == 0x07 || lo == 0x17 || lo == 0x27 ||  /* LDC.L */
+                     lo == 0x0A || lo == 0x1A || lo == 0x2A ||  /* LDS */
+                     lo == 0x06 || lo == 0x16 || lo == 0x26 ||  /* LDS.L */
+                     lo == 0x03 || lo == 0x13 || lo == 0x23 ||  /* STC.L */
+                     lo == 0x02 || lo == 0x12 || lo == 0x22;    /* STS.L */
+    default:  return false;
+    }
+}
+
 /* What a PC relative instruction in the slot of a branch taken counts
  * from: the branch target plus SLOT_PC_BIAS, where elsewhere it counts
  * from its own address plus 4. */
@@ -931,6 +951,8 @@ static int delay_branch(sh2_t *s, u32 target)
         return 8;
     }
     s->pc = target;
+    if (is_int_block_op(op))
+        s->int_block_pc = target;
     return cyc;
 }
 
@@ -1312,6 +1334,7 @@ void sh2_reset(sh2_t *s)
     s->sr = 0xF0;
     s->sleeping = false;
     s->nmi_pending = false;
+    s->int_block_pc = 1;
     /* a wait loop found before the reset is not being waited in any more:
      * left as it was, the CPU would keep skipping turns of a loop it has
      * left, and not run at all until what that loop read changed */
@@ -1503,7 +1526,9 @@ void sh2_idle_skip(sh2_t *s, unsigned turns)
 
 static inline int step(sh2_t *s)
 {
-    int cyc = check_interrupts(s);
+    bool blocked = s->pc == s->int_block_pc;
+    s->int_block_pc = 1;
+    int cyc = blocked ? 0 : check_interrupts(s);
     u32 before = s->pc;
 
     s->idle.at_top = false;
@@ -1516,6 +1541,8 @@ static inline int step(sh2_t *s)
                 idle_op(s, op);
             s->pc += 2;
             cyc = exec(s, op);
+            if (is_int_block_op(op))
+                s->int_block_pc = s->pc;
             if (cyc == 0) { /* general illegal instruction */
                 s->illegal++;
                 s->illegal_pc = s->pc - 2;
@@ -1551,6 +1578,7 @@ static inline void jit_go(sh2_t *s)
         step(s);
         return;
     }
+    s->int_block_pc = 1;
     s->idle.at_top = false;
     s->jit_from = 0;
     s->jit_link = 0;
