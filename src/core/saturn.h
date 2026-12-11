@@ -218,6 +218,7 @@ typedef struct saturn {
     bool  master_running;  /* inside the master's turn; run_base is the cycle count */
     u64   run_base;        /* of the master up to which pending has been added */
     int   cpu_slice;       /* cycles the master may run before the slave catches up */
+    bool  dma_no_bus_hold; /* SCU transfers leave the CPUs' bus alone */
     int   pending;         /* master CPU cycles the devices have not seen yet */
     int   deadline;        /* how many of them may pile up before they must */
 

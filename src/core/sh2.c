@@ -471,6 +471,8 @@ static inline void bus_wait(sh2_t *s, u32 addr, unsigned size, bool write)
 {
     unsigned page = (addr >> 19) & 0xFF;
 
+    s->bus_touched = true;
+
     if (write ? s->bus.wpage[page] != NULL : s->bus.rpage[page] != NULL)
         s->fill_stall += write ? s->bus.wcost[size_index(size)][page] : s->bus.rcost[size_index(size)][page];
     else if (s->bus.cost)
@@ -520,6 +522,7 @@ static inline u8 *cache_read_line(sh2_t *s, u32 addr, const u8 *page, bool fill)
         s->cache_tag[set][way] = (addr & 0x1FFFFC00u) | 1;
         memcpy(cache_data(s, addr, way), page + (addr & 0x7FFF0), 16);
         s->fill_stall += cache_fill_cycles(addr);
+        s->bus_touched = true;
     }
     s->cache_lru[set] = (u8)((s->cache_lru[set] & ~lru_clear[way]) | lru_set[way]);
     return cache_data(s, addr, way);
@@ -717,6 +720,7 @@ static inline u32 fetch16(sh2_t *s, u32 pc)
                 return be_read(line + (pc & 14), 2);
         }
         s->fill_stall += s->bus.fcost[(pc >> 19) & 0xFF];
+        s->bus_touched = true;
         return be_read(page + (pc & 0x7FFFE), 2);
     }
     return sh2_mem_read(s, pc, 2);
@@ -1335,6 +1339,8 @@ void sh2_reset(sh2_t *s)
     s->sleeping = false;
     s->nmi_pending = false;
     s->int_block_pc = 1;
+    s->bus_hold = 0;
+    s->bus_free_at = 0;
     /* a wait loop found before the reset is not being waited in any more:
      * left as it was, the CPU would keep skipping turns of a loop it has
      * left, and not run at all until what that loop read changed */
@@ -1526,6 +1532,17 @@ void sh2_idle_skip(sh2_t *s, unsigned turns)
 
 static inline int step(sh2_t *s)
 {
+    if (s->bus_hold) {
+        /* the bus is the SCU's: nothing is fetched, nothing is taken in,
+         * time goes by in short steps so that the devices keep up */
+        int cyc = s->bus_hold < 32 ? (int)s->bus_hold : 32;
+        s->bus_hold -= (u32)cyc;
+        frt_tick(s, (unsigned)cyc);
+        wdt_tick(s, (unsigned)cyc);
+        s->cycles += (u64)cyc;
+        return cyc;
+    }
+    s->bus_touched = false;
     bool blocked = s->pc == s->int_block_pc;
     s->int_block_pc = 1;
     int cyc = blocked ? 0 : check_interrupts(s);
@@ -1557,6 +1574,16 @@ static inline int step(sh2_t *s)
     wdt_tick(s, (unsigned)cyc);
     s->cycles += (u64)cyc;
     s->executed++;
+    /* An SCU transfer holds the bus: what runs from the cache goes on,
+     * the first access past it waits for the rest of the transfer. The
+     * access is made here and the wait taken after it, in short steps.
+     * Waiting for one burst at a time instead, every access of an
+     * interrupt handler paid it while the handler had the CPU mask open
+     * and the SCU's not yet set, and other interrupts came in there. */
+    if (s->bus_touched && s->cycles < s->bus_free_at) {
+        s->bus_hold = (u32)(s->bus_free_at - s->cycles);
+        s->bus_free_at = 0;
+    }
     if (s->pc < before && before - s->pc <= 64)
         idle_edge(s);
     return cyc;
@@ -1573,7 +1600,7 @@ static inline void jit_go(sh2_t *s)
 {
     const jit_block_t *b;
 
-    if (s->idle.tracking || s->sleeping || s->nmi_pending || interrupt_wanted(s) ||
+    if (s->bus_hold || s->cycles < s->bus_free_at || s->idle.tracking || s->sleeping || s->nmi_pending || interrupt_wanted(s) ||
         !(b = jit_block(s))) {
         step(s);
         return;
