@@ -594,8 +594,10 @@ static u16 reg_read(saturn_t *sat, unsigned idx)
     vdp1_t *v = &sat->vdp1;
     switch (idx) {
     case R_EDSR: return v->edsr;
-    case R_LOPR: return v->lopr;
-    case R_COPR: return v->copr;
+    /* the two low bits read 0 (ST-013, 4.7 and 4.8): the address is in
+     * units of 8 bytes, a command takes 32 */
+    case R_LOPR: return v->lopr & ~3u;
+    case R_COPR: return v->copr & ~3u;
     case R_MODR: return (u16)(0x1000 | ((v->reg[R_PTMR] & 2) << 7) |
                               ((v->reg[R_FBCR] & 0x1E) << 3) | (v->reg[R_TVMR] & 0xF));
     default:     return 0; /* the others are write only */
@@ -644,6 +646,12 @@ static void reg_write(saturn_t *sat, unsigned idx, u16 value)
                 vdp1_line0_hblank(sat);
             draw_list(sat);
         }
+        break;
+    case R_ENDR:
+        /* forced end: the list being drawn stops, with no end flag and no
+         * end interrupt, and cannot go on (ST-013, ENDR). The chip takes
+         * some 30 clocks to stop; here it is at once. */
+        v->busy = false;
         break;
     }
 }

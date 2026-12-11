@@ -1472,6 +1472,9 @@ static void test_vdp1(void)
     CHECK_EQ(saturn_read(sat, 0x05D00014, 2), 0x100 / 8); /* COPR: at the end command */
     CHECK_EQ(sat->scu.ist & (1u << SCU_INT_SPRITE_END), 1u << SCU_INT_SPRITE_END);
     CHECK_EQ(sat->vdp1.commands, 6);
+    sat->vdp1.copr = 0x21;                             /* an end 8 bytes into a slot */
+    CHECK_EQ(saturn_read(sat, 0x05D00014, 2), 0x20);   /* COPR: low two bits read 0 */
+    sat->vdp1.copr = 0x100 / 8;
 
     /* frame change: what was drawn goes on screen, the other buffer is erased */
     saturn_write(sat, 0x05D00006, 0x0000, 2);  /* EWDR */
