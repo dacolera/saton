@@ -735,8 +735,14 @@ static bool window_line(const wctx_t *wc, unsigned ctl, u8 *hide)
     bool hi = width > 352, use_and = ctl & 0x80;
     bool any = false;
 
-    if (!(ctl & 0x2A))
-        return false;
+    /* With W0, W1 and the sprite window all off, LOG says it all: OR
+     * leaves the whole screen outside the window, AND puts it all inside. */
+    if (!(ctl & 0x2A)) {
+        if (!use_and)
+            return false;
+        memset(hide, 1, (size_t)width);
+        return true;
+    }
     for (int w = 0; w < 3; w++) {
         if (!((ctl >> (w * 2 + 1)) & 1))
             continue;

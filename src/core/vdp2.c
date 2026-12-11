@@ -27,8 +27,11 @@ static u16 reg_read(saturn_t *sat, unsigned idx)
     switch (idx) {
     case REG_TVSTAT: {
         bool display = (v->reg[REG_TVMD] & 0x8000) != 0;
+        /* ODD follows the field only in the interlace modes; without
+         * interlace it always reads 1 */
+        bool odd = (v->reg[REG_TVMD] & 0x80) ? v->odd : true;
         return (u16)(((v->vblank || !display) ? 8 : 0) | (v->hblank ? 4 : 0) |
-                     (v->odd ? 2 : 0) | (v->pal ? 1 : 0));
+                     (odd ? 2 : 0) | (v->pal ? 1 : 0));
     }
     case REG_HCNT: return (u16)((v->line_cycles / 4) << 1);
     case REG_VCNT:
