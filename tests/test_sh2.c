@@ -1978,6 +1978,12 @@ static void test_vdp2_scroll_window(void)
     vdp2_render_line(sat, 0);
     CHECK_EQ(fb[5], red);
     CHECK_EQ(fb[0], blue);
+    /* every 2 lines: line 1 goes on from line 0's Y by the increment */
+    saturn_write(sat, 0x05E04000, 0, 4);          /* line 0: Y = 0 */
+    saturn_write(sat, 0x05F8009A, 0x0014, 2);     /* Y only, every 2 lines */
+    vdp2_render_line(sat, 1);
+    CHECK_EQ(fb[VDP2_MAX_W + 5], red);            /* row 1 */
+    CHECK_EQ(fb[VDP2_MAX_W + 0], blue);
 
     /* vertical cell scroll table at 0x6000: column 5 moves down 3 lines */
     saturn_write(sat, 0x05F8009E, 0x3000, 2);
