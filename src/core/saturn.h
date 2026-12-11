@@ -59,7 +59,8 @@ typedef struct scu {
     int irq_bit;           /* source currently on the master's IRL lines, -1 = none */
     s32 dma_end[3];        /* master cycles until each level's end interrupt, 0 = none */
     s32 t1_left;           /* cycles until timer 1 reaches 0, 0 = not counting */
-    bool t0_matched;       /* timer 0 matched at the last HBlank-IN */
+    bool t0_matched;       /* timer 0 matched at the last HBlank-IN or VBlank-OUT */
+    u16  t0_count;         /* timer 0: 0 at VBlank-OUT, one more each HBlank-IN */
 } scu_t;
 
 #define VDP2_MAX_W 704
