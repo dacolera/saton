@@ -49,6 +49,7 @@ typedef struct sh2 {
     u8   in_capture;  /* interrupts deep inside the FRT input capture interrupt, 0 = not in it */
     u64  cycles;
     u32  fill_stall;  /* cycles spent waiting on the bus, not yet counted */
+    u32  int_block_pc; /* no interrupt is taken before the instruction here (odd: none) */
 
     sh2_bus_t bus;
 

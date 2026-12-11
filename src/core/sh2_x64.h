@@ -260,6 +260,8 @@ static void jit_interp(sh2_t *s, u32 op, u32 pc2)
     jit_commit(s);
     s->pc = pc2;
     int cyc = exec(s, (u16)op);
+    if (is_int_block_op((u16)op))
+        s->int_block_pc = pc2;
     if (cyc == 0) { /* general illegal instruction */
         s->illegal++;
         s->illegal_pc = pc2 - 2;
@@ -1204,6 +1206,11 @@ static bool jit_translate(sh2_jit_t *j, jit_block_t *b, u32 pc, const u8 *src, u
                 bool pcrel = is_pc_relative_op(slot);
                 u32 slot_pc = pcrel ? target + SLOT_PC_BIAS - 4 : at + 2;
                 slot_cyc = !has_slot || is_branch_op(slot) || (pcrel && reg) ? 0 : emit_op(e, slot, slot_pc);
+                if (slot_cyc && is_int_block_op(slot)) {
+                    /* no interrupt before the target (see is_int_block_op) */
+                    if (reg) st_r14(e, OFF(int_block_pc));
+                    else     mov_mi(e, OFF(int_block_pc), target);
+                }
                 if (!slot_cyc) {
                     /* a slot without a translation, or in the next page:
                      * the interpreter takes the whole branch, and the
@@ -1230,6 +1237,8 @@ static bool jit_translate(sh2_jit_t *j, jit_block_t *b, u32 pc, const u8 *src, u
             spend(e, cyc);
             leave_if_spent(e, at + 2, true, done + 1);
         } else if ((e->wrote = false, cyc = emit_op(e, op, at)) != 0) {
+            if (is_int_block_op(op))
+                mov_mi(e, OFF(int_block_pc), at + 2); /* see is_int_block_op */
             spend(e, cyc);
             leave_if_spent(e, at + 2, true, done + 1);
             if (e->wrote) {
