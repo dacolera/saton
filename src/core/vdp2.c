@@ -200,7 +200,7 @@ void vdp2_tick(saturn_t *sat, int cycles)
         if (v->render && v->line < active_lines(v))
             draw_line(sat, v->line);
         scu_raise(sat, SCU_INT_HBLANK_IN);
-        scu_slave_irq(sat, 0);
+        scu_slave_irq(sat);
         scu_dma_trigger(sat, SCU_DMA_HBLANK_IN);
         /* SCU timer 0 counts lines */
         bool timers = sat->scu.reg[0x98 / 4] & 1;
@@ -223,6 +223,8 @@ void vdp2_tick(saturn_t *sat, int cycles)
         v->line_cycles -= v->cycles_per_line;
         v->hblank = false;
         v->line++;
+        if (!v->vblank)
+            scu_slave_irq(sat);
 
         if (v->line == active_lines(v)) {
             v->vblank = true;
@@ -234,7 +236,7 @@ void vdp2_tick(saturn_t *sat, int cycles)
                 v->out_h = (v->reg[REG_TVMD] & 0xC0) == 0xC0 ? v->line * 2 : v->line;
             }
             scu_raise(sat, SCU_INT_VBLANK_IN);
-            scu_slave_irq(sat, 1);
+            scu_slave_irq(sat);
             scu_dma_trigger(sat, SCU_DMA_VBLANK_IN);
         } else if (v->line >= (v->pal ? LINES_PAL : LINES_NTSC)) {
             v->line = 0;
@@ -243,6 +245,7 @@ void vdp2_tick(saturn_t *sat, int cycles)
             v->frame++;
             vdp1_frame_start(sat);
             scu_raise(sat, SCU_INT_VBLANK_OUT);
+            scu_slave_irq(sat);
             scu_dma_trigger(sat, SCU_DMA_VBLANK_OUT);
         }
     }

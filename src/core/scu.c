@@ -30,12 +30,17 @@ static void update(saturn_t *sat)
         sh2_set_irl(&sat->master, 0, 0);
 }
 
-static void update_slave(saturn_t *sat)
+/* The slave's HBlank-IN and VBlank-IN are levels, not latched requests:
+ * IRL 6 for as long as vertical blanking lasts, IRL 2 during horizontal
+ * blanking outside it, nothing in the active part of a line. A handler
+ * that returns while the blank still lasts is entered again, and a
+ * request the slave had masked is gone once the blank ends (Saturn
+ * technical bulletin #28, 2.3). */
+void scu_slave_irq(saturn_t *sat)
 {
-    u8 p = sat->scu.slave_pending;
-    if (p & 2)      sh2_set_irl(&sat->slave, 6, 0x43); /* VBLANK IN */
-    else if (p & 1) sh2_set_irl(&sat->slave, 2, 0x41); /* HBLANK IN */
-    else            sh2_set_irl(&sat->slave, 0, 0);
+    if (sat->vdp2.vblank)      sh2_set_irl(&sat->slave, 6, 0x43); /* VBLANK IN */
+    else if (sat->vdp2.hblank) sh2_set_irl(&sat->slave, 2, 0x41); /* HBLANK IN */
+    else                       sh2_set_irl(&sat->slave, 0, 0);
 }
 
 void scu_raise(saturn_t *sat, int source)
@@ -44,20 +49,13 @@ void scu_raise(saturn_t *sat, int source)
     update(sat);
 }
 
-void scu_slave_irq(saturn_t *sat, unsigned bit)
-{
-    sat->scu.slave_pending |= (u8)(1u << bit);
-    update_slave(sat);
-}
-
 void scu_irq_ack(saturn_t *sat, sh2_t *cpu)
 {
     scu_t *s = &sat->scu;
 
-    if (cpu == &sat->slave) {
-        s->slave_pending &= (u8)((s->slave_pending & 2) ? ~2u : ~1u);
-        update_slave(sat);
-    } else if (s->irq_bit >= 0) {
+    if (cpu == &sat->slave)
+        return; /* levels: they drop when the blank ends */
+    if (s->irq_bit >= 0) {
         s->ist &= ~(1u << s->irq_bit);
         update(sat);
     }
