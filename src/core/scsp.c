@@ -132,7 +132,9 @@ static void slot_envelope(const scsp_t *s, int n, scsp_slot_t *sl)
     case 0: {
         u32 mul = attack_mul[eg_rate(s, n, r08 & 31)];
         u32 cut = mul ? (u32)(((u64)sl->eg * mul) >> 16) + 16 : 0;
-        if (cut >= sl->eg) { sl->eg = 0; sl->eg_state = 1; }
+        /* with LPSLNK the attack ends only at the loop start: a level at
+         * its top waits there (ST-077, LPSLNK) */
+        if (cut >= sl->eg) { sl->eg = 0; if (!(r0a & 0x4000)) sl->eg_state = 1; }
         else sl->eg -= cut;
         break;
     }
@@ -209,11 +211,14 @@ static void slot_run(saturn_t *sat, int n, s32 *left, s32 *right)
     s32 b = slot_wave(sat, ctl, start, sl->reverse ? (pos ? pos - 1 : 0) : pos + 1);
     s32 v = a + (((b - a) * (s32)frac) >> 14);
 
-    /* level: envelope, total level, send level and pan, all in 6/64 dB steps */
+    /* level: envelope, total level, send level and pan, all in 6/64 dB
+     * steps; SDIR sends the sample out without envelope or total level */
     u32 eg = sl->eg_state == 0 && (slot_reg(s, n, 0x08) & 0x20) ? 0 : sl->eg >> 16;
     u32 disdl = out >> 13, pan = (out >> 8) & 31;
     u32 imxl = slot_reg(s, n, 0x14) & 7;
-    v = apply_att(v, eg + (slot_reg(s, n, 0x0C) & 0xFF) * 4);
+    u32 r0c = slot_reg(s, n, 0x0C);
+    if (!(r0c & 0x100))
+        v = apply_att(v, eg + (r0c & 0xFF) * 4);
     output(s, v, disdl, pan, left, right);
     if (imxl) /* effect send into one of the DSP inputs */
         s->mixs[(slot_reg(s, n, 0x14) >> 3) & 15] += (v << 4) >> (7 - imxl);
@@ -245,6 +250,10 @@ static void slot_run(saturn_t *sat, int n, s32 *left, s32 *right)
             else sl->phase = (u64)lea << 18;
         }
     }
+    /* LPSLNK: reaching the loop start ends the attack, at whatever
+     * level it got to */
+    if (sl->eg_state == 0 && (slot_reg(s, n, 0x0A) & 0x4000) && (u32)(sl->phase >> 18) >= lsa)
+        sl->eg_state = 1;
     slot_envelope(s, n, sl);
 }
 

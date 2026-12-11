@@ -2448,6 +2448,52 @@ static void test_scsp_loop_whole(void)
     saturn_destroy(sat);
 }
 
+/* LPSLNK ties the end of the attack to the loop start (ST-077): a fast
+ * attack waits at the top until the sample gets there, a slow one ends
+ * there at whatever level it reached. */
+static void test_scsp_lpslnk(void)
+{
+    saturn_t *sat = idle_machine();
+    if (!sat) { fails++; puts("FAIL: saturn_create"); return; }
+
+    saturn_write(sat, 0x05B00002, 0x6000, 2);           /* SA */
+    saturn_write(sat, 0x05B00004, 3000, 2);             /* LSA */
+    saturn_write(sat, 0x05B00006, 4000, 2);             /* LEA */
+    saturn_write(sat, 0x05B00008, 0x001F, 2);           /* fastest attack */
+    saturn_write(sat, 0x05B0000A, 0x4000, 2);           /* LPSLNK */
+    saturn_write(sat, 0x05B00010, 0x0000, 2);           /* one sample per sample */
+    saturn_write(sat, 0x05B00000, 0x1820, 2);           /* KYONEX, KYONB, loop */
+    scsp_tick(sat, 1708 * 4);
+    CHECK_EQ(sat->scsp.slot[0].eg_state, 0);            /* at the top, waiting */
+    CHECK_EQ(sat->scsp.slot[0].eg, 0);
+    for (int i = 0; i < 2000 && (sat->scsp.slot[0].phase >> 18) < 3000; i++)
+        scsp_tick(sat, 1708);
+    scsp_tick(sat, 1708);
+    CHECK_EQ(sat->scsp.slot[0].eg_state >= 1, 1);       /* decay from the loop start */
+
+    /* without it the attack ends at the top */
+    saturn_write(sat, 0x05B00000, 0x1000, 2);           /* key off */
+    for (int i = 0; i < 200 && sat->scsp.slot[0].on; i++)
+        scsp_tick(sat, 1708 * 16);
+    saturn_write(sat, 0x05B0000A, 0x0000, 2);
+    saturn_write(sat, 0x05B00000, 0x1820, 2);
+    scsp_tick(sat, 1708 * 4);
+    CHECK_EQ(sat->scsp.slot[0].eg_state >= 1, 1);
+
+    /* a slow attack and a near loop start: decay starts before the top */
+    saturn_write(sat, 0x05B00000, 0x1000, 2);
+    for (int i = 0; i < 200 && sat->scsp.slot[0].on; i++)
+        scsp_tick(sat, 1708 * 16);
+    saturn_write(sat, 0x05B00004, 4, 2);                /* LSA */
+    saturn_write(sat, 0x05B00008, 0x0004, 2);           /* slow attack */
+    saturn_write(sat, 0x05B0000A, 0x4000, 2);
+    saturn_write(sat, 0x05B00000, 0x1820, 2);
+    scsp_tick(sat, 1708 * 4);
+    CHECK_EQ(sat->scsp.slot[0].eg_state >= 1, 1);
+    CHECK_EQ(sat->scsp.slot[0].eg > 0, 1);
+    saturn_destroy(sat);
+}
+
 static void test_sound_hole(void)
 {
     saturn_t *sat = idle_machine();
@@ -3287,6 +3333,7 @@ int main(void)
     test_vdp1_manual_long();
     test_sound_hole();
     test_scsp_loop_whole();
+    test_scsp_lpslnk();
     test_vdp1_endless();
     test_vdp1_manual();
     test_vdp1_hires();
