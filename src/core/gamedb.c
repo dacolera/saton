@@ -7,16 +7,24 @@
 static const game_profile_t profiles[] = {
     /* The King of Fighters '95 (Europe): came with a ROM cartridge that
      * holds part of the game, and stops without it. */
-    { "MK-81088", NULL, -1, "the game's ROM cartridge", false },
+    { "MK-81088", NULL, -1, "the game's ROM cartridge", false, false },
     /* Ultraman: Hikari no Kyojin Densetsu: came with a ROM cartridge of
      * data, and stops without it. */
-    { "T-13308G", NULL, -1, "the game's ROM cartridge", false },
+    { "T-13308G", NULL, -1, "the game's ROM cartridge", false, false },
     /* Die Hard Trilogy: the slave waits for bit 2 of a word at 0x025E7FFE,
      * in the cartridge area, while the master copies TVSTAT to 0x25E7FFFE
      * in VDP2 VRAM. With nothing in the slot the read is not zero and the
      * wait ends; a RAM cartridge reads back 0 and the game stops at the
      * title. It uses no cartridge. */
-    { "T-16103H", NULL, SAT_CART_NONE, NULL, false },
+    { "T-16103H", NULL, SAT_CART_NONE, NULL, false, false },
+    /* X-Men vs. Street Fighter: the main loop starts a DMA to the VDP1
+     * close to VBlank-OUT. The SGL's interrupt entry opens the CPU mask
+     * and only masks VBlank-OUT at the SCU two instructions later; when
+     * the DMA end handler waits for the bus until the transfer is done,
+     * VBlank-OUT comes in between, and its handler waits for a busy mark
+     * only the interrupted one clears. How close the two come turns on
+     * timing the emulator does not have exactly. Workaround. */
+    { "T-1226G", NULL, -1, NULL, true, true },
 };
 
 /* Copies a field of the header without the spaces at its end. */

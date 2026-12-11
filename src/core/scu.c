@@ -99,21 +99,65 @@ static void dma_copy(saturn_t *sat, u32 *src_p, u32 *dst_p, u32 count, u32 read_
     *dst_p = dst;
 }
 
-/* The copy itself is done at once, but the end interrupt comes a little
- * later. Programs start a transfer and only then mark it busy, counting on
- * the interrupt to clear the mark; an end that arrives before the next
- * instruction leaves the mark set for good. The delay is short and fixed:
- * one that grows with the size of the transfer leaves other programs
- * waiting on an end that comes too late for them. The value itself is not
- * measured: X-Men vs. Street Fighter starts a transfer just before VBlank-OUT
- * and only gets past its title when the end is taken after that interrupt,
- * which 48 gives and 32 does not; the real time depends on the size and on
- * the bus, which is not modelled yet. */
+/* ---- DMA time ---------------------------------------------------------
+ *
+ * The copy itself is done at once, and the time it takes on the console is
+ * spent after it. A transfer moves long words, each one read and then
+ * written, the read of the next overlapping the write of this one, so a
+ * long word costs what the slower of its two sides costs. Estimated
+ * master cycles per long word for each side: high work RAM is SDRAM read
+ * in bursts, the VDPs take a word per cycle or so, the sound chip and the
+ * A bus are slow. None of these figures is in the manuals.
+ *
+ * While a transfer uses high work RAM the SCU holds the CPUs' bus for its
+ * whole length (the SCU manual and its final specifications have the CPU
+ * wait while the SCU holds the bus): a CPU running from its cache goes
+ * on, its first access past the cache waits for the end (see bus_free_at).
+ * Between the A and B buses the CPUs go on.
+ *
+ * The end interrupt does not follow that length: it comes a short fixed
+ * time after the start. Programs start a transfer and only then mark it
+ * busy, counting on the interrupt to clear the mark, so it must not come
+ * before the next instruction. An end that waits for the whole length
+ * left Dragon Master Silk, which sends some 140 KB to the VDP1 every
+ * frame, behind on the loads it does in step with the frame. 48 is not
+ * measured. */
 #define DMA_END_CYCLES 48
 
-static void dma_finish(saturn_t *sat, int level)
+static unsigned side_cycles(u32 addr, bool write)
 {
+    addr &= 0x07FFFFFF;
+    if (addr >= 0x06000000)             return write ? 1 : 2;  /* high work RAM */
+    if (addr >= 0x05C00000)             return 2;              /* VDP1, VDP2 */
+    if (addr >= 0x05A00000)             return 26;             /* sound */
+    if (addr >= 0x05800000)             return 16;             /* CD block */
+    return 10;                                                 /* the rest of the A bus */
+}
+
+static unsigned long_cycles(u32 src, u32 dst)
+{
+    unsigned r = side_cycles(src, false), w = side_cycles(dst, true);
+    return r > w ? r : w;
+}
+
+static bool is_high_ram(u32 addr)
+{
+    return (addr & 0x07FFFFFF) >= 0x06000000;
+}
+
+static void dma_finish(saturn_t *sat, int level, u64 cycles, bool hold)
+{
+    u32 t = cycles > 0x10000000 ? 0x10000000 : (u32)cycles;
+
     sat->scu.dma_end[level] = DMA_END_CYCLES;
+    if (hold && !sat->dma_no_bus_hold) {
+        sh2_t *cpu[2] = { &sat->master, &sat->slave };
+        for (int i = 0; i < 2; i++)
+            if (cpu[i]->bus_free_at < cpu[i]->cycles + t) {
+                cpu[i]->bus_free_at = cpu[i]->cycles + t;
+                cpu[i]->bus_touched = false; /* the write that started it was done first */
+            }
+    }
 }
 
 void scu_tick(saturn_t *sat, int cycles)
@@ -148,6 +192,8 @@ static void dma_run(saturn_t *sat, int level)
     u32 read_add = (r[3] & 0x100) ? 4 : 0;
     u32 write_code = r[3] & 7;
     u32 write_add = write_code ? (1u << write_code) : 0;
+    u64 cycles = 0;
+    bool hold = false;
 
     if (r[5] & 0x01000000) {
         /* Indirect mode: the write address register points to a table of
@@ -163,8 +209,12 @@ static void dma_run(saturn_t *sat, int level)
             u32 dst = saturn_read(sat, table + 4, 4) & 0x07FFFFFF;
             u32 last = saturn_read(sat, table + 8, 4);
             u32 src = last & 0x07FFFFFF;
+            u32 n_bytes = count ? count : 0x100000;
 
-            dma_copy(sat, &src, &dst, count ? count : 0x100000, read_add, write_add);
+            cycles += 3ull * side_cycles(table, false);  /* the three long words of the entry */
+            cycles += (u64)((n_bytes + 3) / 4) * long_cycles(src, dst);
+            hold = hold || is_high_ram(src) || is_high_ram(dst) || is_high_ram(table);
+            dma_copy(sat, &src, &dst, n_bytes, read_add, write_add);
             if (last & 0x80000000) {
                 table += 12;
                 break;
@@ -174,13 +224,16 @@ static void dma_run(saturn_t *sat, int level)
     } else {
         u32 src = r[0] & 0x07FFFFFF, dst = r[1] & 0x07FFFFFF;
         u32 count = r[2] & size_mask;
+        u32 n_bytes = count ? count : size_mask + 1;
 
-        dma_copy(sat, &src, &dst, count ? count : size_mask + 1, read_add, write_add);
+        cycles = (u64)((n_bytes + 3) / 4) * long_cycles(src, dst);
+        hold = is_high_ram(src) || is_high_ram(dst);
+        dma_copy(sat, &src, &dst, n_bytes, read_add, write_add);
         if (r[5] & 0x00010000) r[0] = src;   /* read address update */
         if (r[5] & 0x00000100) r[1] = dst;   /* write address update */
     }
     r[4] &= ~1u;
-    dma_finish(sat, level);
+    dma_finish(sat, level, cycles, hold);
 }
 
 /* Levels started by the same factor run highest first: level 2 has the
