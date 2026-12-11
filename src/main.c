@@ -312,8 +312,8 @@ int main(int argc, char **argv)
         return 1;
     }
     saturn_reset(sat);
-    if (profile && profile->dma_no_bus_hold)
-        sat->dma_no_bus_hold = true;
+    if (profile && profile->dma_end_off_blank)
+        sat->dma_end_off_blank = true;
 
     /* The backup RAM lives on between runs when playing in a window, or
      * when a file is named. Runs that only make pictures start from an

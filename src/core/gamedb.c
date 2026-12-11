@@ -17,13 +17,14 @@ static const game_profile_t profiles[] = {
      * wait ends; a RAM cartridge reads back 0 and the game stops at the
      * title. It uses no cartridge. */
     { "T-16103H", NULL, SAT_CART_NONE, NULL, false, false },
-    /* X-Men vs. Street Fighter: the main loop starts a DMA to the VDP1
-     * close to VBlank-OUT. The SGL's interrupt entry opens the CPU mask
-     * and only masks VBlank-OUT at the SCU two instructions later; when
-     * the DMA end handler waits for the bus until the transfer is done,
-     * VBlank-OUT comes in between, and its handler waits for a busy mark
-     * only the interrupted one clears. How close the two come turns on
-     * timing the emulator does not have exactly. Workaround. */
+    /* X-Men vs. Street Fighter: the main loop sends small DMAs to the
+     * VDP1 all through heavy frames. When the end of one is taken in the
+     * last few dozen cycles before VBlank-IN or VBlank-OUT, the blank
+     * interrupt cuts into the SGL's entry code before the end handler
+     * runs, and the blank handler starts a DMA of its own and waits for
+     * the busy mark only that end handler clears. On the console the main
+     * loop is done well before the blank; here it can run late. A late end
+     * is taken inside the blank handler's wait instead. Workaround. */
     { "T-1226G", NULL, -1, NULL, true, true },
 };
 
