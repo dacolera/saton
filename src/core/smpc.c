@@ -12,8 +12,13 @@ enum {
     CMD_RESENAB = 0x19, CMD_RESDISA = 0x1A
 };
 
-/* How long a command takes, in master CPU cycles. Rough figures. */
-#define DELAY_DEFAULT 1000
+/* How long a command takes, in master CPU cycles. The manual gives only
+ * minimums: 30 us for most commands, 40 for CDON, CDOFF and SETSMEM, 70
+ * for SETTIME. The console is slower than that: with 35 us Pachi-Slot
+ * Hisshou-hou 4, Hissatsu!, Gekka no Kishi and Popoitto Hebereke stop at
+ * boot, waiting on a command that ends before they look; 50 us lets
+ * them all through. */
+#define DELAY_DEFAULT 1432 /* 50 us */
 #define DELAY_INTBACK 2500
 #define SETTLE_AFTER_VBLANK_IN 8580 /* 300 us */
 
