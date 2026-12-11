@@ -1115,6 +1115,16 @@ static void test_scu_timer1(void)
     vdp2_tick(sat, 40);
     CHECK_EQ(sat->scu.ist & 0x18, 0x18);       /* timer 0 and timer 1 */
 
+    /* the slave's blank interrupts are levels: IRL 2 through HBlank, gone
+     * when the line ends, and accepting it does not drop it */
+    v->line = 10; v->line_cycles = 0; v->hblank = false; v->vblank = false;
+    vdp2_tick(sat, hb);
+    CHECK_EQ(sat->slave.irl_level, 2);
+    scu_irq_ack(sat, &sat->slave);
+    CHECK_EQ(sat->slave.irl_level, 2);
+    vdp2_tick(sat, v->cycles_per_line - hb);
+    CHECK_EQ(sat->slave.irl_level, 0);
+
     /* disabled: nothing */
     saturn_write(sat, 0x25FE0098, 0, 4);
     v->line = 5; v->line_cycles = 0; v->hblank = false;

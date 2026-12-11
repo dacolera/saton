@@ -57,7 +57,6 @@ typedef struct scu {
     u32 reg[0x34];         /* 0x00-0xCC, one entry per 32-bit register */
     u32 ims, ist;
     int irq_bit;           /* source currently on the master's IRL lines, -1 = none */
-    u8  slave_pending;     /* bit 0 HBLANK, bit 1 VBLANK */
     s32 dma_end[3];        /* master cycles until each level's end interrupt, 0 = none */
     s32 t1_left;           /* cycles until timer 1 reaches 0, 0 = not counting */
     bool t0_matched;       /* timer 0 matched at the last HBlank-IN */
@@ -298,7 +297,7 @@ void scu_write(saturn_t *sat, u32 addr, u32 value, unsigned size);
 void scu_raise(saturn_t *sat, int source);
 void scu_irq_ack(saturn_t *sat, sh2_t *cpu);
 void scu_dma_trigger(saturn_t *sat, int factor);
-void scu_slave_irq(saturn_t *sat, unsigned bit);
+void scu_slave_irq(saturn_t *sat); /* the slave's IRL after a change of blanking */
 void scu_dsp_run(saturn_t *sat, int instructions);
 void scu_tick(saturn_t *sat, int cycles);
 int  scu_next_event(const saturn_t *sat);
