@@ -30,6 +30,13 @@ enum {
     IO_BCR1  = 0x1E0
 };
 
+/* A division takes 39 cycles from the write that starts it, 6 when it
+ * overflows; an access to the unit before then waits for the end (SH7604
+ * manual, 10.3 and 10.4.1). The result is set at once and the time kept
+ * in divu_done. */
+#define DIVU_CYCLES          39
+#define DIVU_OVERFLOW_CYCLES 6
+
 static void divu_run(sh2_t *s)
 {
     s64 dividend = (s64)(((u64)s->dvdnth << 32) | s->dvdntl);
@@ -40,15 +47,30 @@ static void divu_run(sh2_t *s)
         if (q >= INT32_MIN && q <= INT32_MAX) {
             s->dvdnt = s->dvdntl = (u32)q;
             s->dvdnth = (u32)(dividend % divisor);
+            s->divu_done = s->cycles + DIVU_CYCLES;
             return;
         }
     }
-    /* Overflow or division by zero. The quotient saturates; the exact
-     * contents of DVDNTH after an overflow are not modelled yet. */
+    /* Overflow or division by zero. With the overflow interrupt off the
+     * quotient saturates; with it on the registers keep what the first
+     * steps left in them (table 10.2), which is not modelled: they keep
+     * the dividend. DVDNTH after an overflow is not modelled either. */
     s->dvcr |= 1;
     s->irq_stale = true;
+    s->divu_done = s->cycles + DIVU_OVERFLOW_CYCLES;
+    if (s->dvcr & 2)
+        return;
     bool neg = divisor == 0 ? dividend < 0 : (dividend < 0) != (divisor < 0);
     s->dvdnt = s->dvdntl = neg ? 0x80000000u : 0x7FFFFFFFu;
+}
+
+/* An access to the unit while it divides waits for the end. */
+static inline void divu_wait(sh2_t *s)
+{
+    if (s->cycles < s->divu_done) {
+        s->fill_stall += (u32)(s->divu_done - s->cycles);
+        s->divu_done = 0; /* paid once, not again for each byte */
+    }
 }
 
 static u32 divu_read(const sh2_t *s, unsigned idx)
@@ -87,8 +109,10 @@ enum { SMR_CA = 0x80, SMR_CHR = 0x40, SMR_PE = 0x20, SCR_TE = 0x20, SCR_CKE1 = 0
 
 static u8 onchip_read8(sh2_t *s, unsigned off)
 {
-    if (off >= IO_DIVU && off < IO_DIVU_END)
+    if (off >= IO_DIVU && off < IO_DIVU_END) {
+        divu_wait(s);
         return (u8)(divu_read(s, (off >> 2) & 7) >> (8 * (3 - (off & 3))));
+    }
 
     bool ocrb = (s->io[IO_TOCR] & 0x10) != 0;
     switch (off) {
@@ -264,6 +288,7 @@ static void onchip_write(sh2_t *s, unsigned off, u32 v, unsigned size)
     s->irq_stale = true; /* priorities, enables, flags: any of them may be in this */
     if (off >= IO_DIVU && off < IO_DIVU_END) {
         unsigned idx = (off >> 2) & 7;
+        divu_wait(s);
         if (size < 4) { /* partial write: merge into the 32-bit register */
             unsigned shift = 8 * (4 - size - (off & 3));
             u32 mask = (size == 2 ? 0xFFFFu : 0xFFu) << shift;
@@ -1348,6 +1373,7 @@ void sh2_reset(sh2_t *s)
     s->idle.countdown = -1;
     s->irl_level = s->irl_vector = 0;
     s->dvsr = s->dvdnt = s->dvcr = s->vcrdiv = s->dvdnth = s->dvdntl = 0;
+    s->divu_done = 0;
     s->irq_stale = true;
     s->io[IO_BRR] = s->io[IO_TDR] = 0xFF;
     s->io[IO_SSR] = SSR_TDRE | SSR_TEND;
