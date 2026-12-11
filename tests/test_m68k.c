@@ -265,6 +265,16 @@ static void test_scsp(void)
     CHECK_EQ(saturn_read(sat, 0x25B00420, 2) & 0x20, 0x20);
     saturn_write(sat, 0x25B0041E, 0, 2);
 
+    /* KYONEX is a trigger and is not kept: a byte written later into the
+     * other half of the same word must not key the slots again */
+    saturn_write(sat, 0x25B00020, 0x1800, 2);  /* slot 1: KYONB, KYONEX */
+    CHECK_EQ(sat->scsp.slot[1].on, true);
+    CHECK_EQ(saturn_read(sat, 0x25B00020, 2) & 0x1000, 0);
+    saturn_write(sat, 0x25B00000, 0x08, 1);    /* slot 0: KYONB only */
+    saturn_write(sat, 0x25B00021, 0x00, 1);    /* low byte of slot 1's word */
+    CHECK_EQ(sat->scsp.slot[0].on, false);
+    saturn_write(sat, 0x25B00000, 0x1000, 2);  /* everything off again */
+
     /* the 68000 runs from sound RAM and can interrupt the main CPU */
     saturn_write(sat, 0x25A00000, 0x00001000, 4);
     saturn_write(sat, 0x25A00004, 0x00000400, 4);
