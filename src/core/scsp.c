@@ -428,8 +428,6 @@ static u32 read16(saturn_t *sat, u32 off)
         return (u16)s->efreg[(off - 0xEC0) / 2];
     if (off == 0xEE0 || off == 0xEE2)
         return (u16)s->exts[(off - 0xEE0) / 2];
-    if (off < 0x400 && !(off & 0x1F))
-        return stored(s, off) & ~0x1000u; /* KYONEX reads back as zero */
     return stored(s, off);
 }
 
@@ -483,8 +481,13 @@ static void write16(saturn_t *sat, u32 off, u32 v)
         update_irq(sat);
     if (off >= 0x800 && off < 0xC00 && v && (int)((off - 0x800) / 8) >= s->dsp_steps)
         s->dsp_steps = (int)((off - 0x800) / 8) + 1; /* the program got longer */
-    if (off < 0x400 && !(off & 0x1F) && (v & 0x1000))
-        key_on_execute(sat); /* KYONEX: every slot takes its KYONB now */
+    if (off < 0x400 && !(off & 0x1F) && (v & 0x1000)) {
+        /* KYONEX is a trigger, written and never held: kept in the
+         * register, a byte write to the other half of the word would
+         * carry it again and key every slot a second time. */
+        be_write(&s->reg[off], v & ~0x1000u, 2);
+        key_on_execute(sat); /* every slot takes its KYONB now */
+    }
     if (off == 0x416 && (v & 0x1000))
         dma_run(sat);
 }
