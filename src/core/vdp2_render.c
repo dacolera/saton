@@ -1271,7 +1271,14 @@ void vdp2_render_line(saturn_t *sat, int line)
                     u32 per = ((sc >> 1) & 1) + ((sc >> 2) & 1) + ((sc >> 3) & 1);
                     addr += ((u32)lline >> ((sc >> 4) & 3)) * per * 4;
                     if (sc & 2) { xf += be_read(&sat->vdp2_vram[addr & VRAM_MASK & ~3u], 4) & 0x07FFFF00; addr += 4; }
-                    if (sc & 4) { yf = L->scy + (be_read(&sat->vdp2_vram[addr & VRAM_MASK & ~3u], 4) & 0x07FFFF00); addr += 4; }
+                    if (sc & 4) {
+                        /* with an interval the lines after the one read go
+                         * on from its Y by the vertical increment (ST-058,
+                         * line scroll interval) */
+                        u32 since = (u32)lline & ((1u << ((sc >> 4) & 3)) - 1);
+                        yf = L->scy + (be_read(&sat->vdp2_vram[addr & VRAM_MASK & ~3u], 4) & 0x07FFFF00) + since * L->zmy;
+                        addr += 4;
+                    }
                     if (sc & 8) zmx = be_read(&sat->vdp2_vram[addr & VRAM_MASK & ~3u], 4) & 0x0007FF00;
                 }
                 if ((sc & 1) && !mosaic) {
