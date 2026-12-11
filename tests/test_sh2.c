@@ -1209,7 +1209,10 @@ static void test_scu_and_timing(void)
     /* line and frame counters */
     spin(sat, 1708 * 10 + 20);
     CHECK_EQ(sat->vdp2.line, 10);
+    CHECK_EQ(saturn_read(sat, 0x05F8000A, 2), 20);       /* the line in bits 9 to 1 */
+    saturn_write(sat, 0x05F80000, 0x0004, 2);              /* exclusive monitor: all ten bits */
     CHECK_EQ(saturn_read(sat, 0x05F8000A, 2), 10);
+    saturn_write(sat, 0x05F80000, 0x0000, 2);
     /* double density interlace: the line moved up, bit 0 set in the even field */
     saturn_write(sat, 0x05F80000, 0x00C0, 2);
     sat->vdp2.odd = false;
