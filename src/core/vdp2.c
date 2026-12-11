@@ -176,6 +176,24 @@ void vdp2_set_clock(saturn_t *sat, bool mode352)
     sat->vdp2.cycles_per_line = mode352 ? 1820 : 1708;
 }
 
+/* SCU timer 0 against its counter: zeroed at VBlank-OUT, one more at
+ * each HBlank-IN after, so T0C 0 fires at VBlank-OUT itself and 263 still
+ * fires (SCU final specifications, No.30). On the console VBlank-OUT
+ * comes as the count moves onto the last line, so that line's HBlank-IN
+ * is the first one after it; here VBlank-OUT is still at the start of
+ * line 0, which leaves every match one line later than on the console.
+ * Moving it changes when the slave is first signalled, which Guardian
+ * Heroes is sensitive to, and waits for the timing of the CPUs. */
+static void timer0_compare(saturn_t *sat)
+{
+    sat->scu.t0_matched = (sat->scu.reg[0x98 / 4] & 1) &&
+                          sat->scu.t0_count == (sat->scu.reg[0x90 / 4] & 0x3FF);
+    if (sat->scu.t0_matched) {
+        scu_raise(sat, SCU_INT_TIMER0);
+        scu_dma_trigger(sat, SCU_DMA_TIMER0);
+    }
+}
+
 void vdp2_tick(saturn_t *sat, int cycles)
 {
     vdp2_t *v = &sat->vdp2;
@@ -202,13 +220,10 @@ void vdp2_tick(saturn_t *sat, int cycles)
         scu_raise(sat, SCU_INT_HBLANK_IN);
         scu_slave_irq(sat);
         scu_dma_trigger(sat, SCU_DMA_HBLANK_IN);
-        /* SCU timer 0 counts lines */
+        /* SCU timer 0 counts HBlank-INs since VBlank-OUT */
         bool timers = sat->scu.reg[0x98 / 4] & 1;
-        sat->scu.t0_matched = timers && (u32)v->line == (sat->scu.reg[0x90 / 4] & 0x3FF);
-        if (sat->scu.t0_matched) {
-            scu_raise(sat, SCU_INT_TIMER0);
-            scu_dma_trigger(sat, SCU_DMA_TIMER0);
-        }
+        sat->scu.t0_count = (u16)((sat->scu.t0_count + 1) & 0x3FF);
+        timer0_compare(sat);
         /* timer 1 starts again unless still counting (a T1S longer than
          * the line, or 0, which counts 512, fires every other line) */
         if (!timers)
@@ -246,6 +261,8 @@ void vdp2_tick(saturn_t *sat, int cycles)
             vdp1_frame_start(sat);
             scu_raise(sat, SCU_INT_VBLANK_OUT);
             scu_slave_irq(sat);
+            sat->scu.t0_count = 0;
+            timer0_compare(sat);
             scu_dma_trigger(sat, SCU_DMA_VBLANK_OUT);
         }
     }

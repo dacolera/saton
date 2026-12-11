@@ -1110,10 +1110,26 @@ static void test_scu_timer1(void)
     sat->scu.ist = 0;
     vdp2_tick(sat, v->cycles_per_line);        /* through line 3's HBlank-IN and on */
     CHECK_EQ(sat->scu.ist & 0x10, 0);
-    v->line = 5; v->line_cycles = 0; v->hblank = false; sat->scu.t1_left = 0;
+    sat->scu.t0_count = 4;                     /* the next HBlank-IN is the 5th */
+    v->line_cycles = 0; v->hblank = false; sat->scu.t1_left = 0;
     vdp2_tick(sat, hb);
     vdp2_tick(sat, 40);
     CHECK_EQ(sat->scu.ist & 0x18, 0x18);       /* timer 0 and timer 1 */
+
+    /* timer 0 counts from VBlank-OUT: T0C 0 fires there, T0C 1 at the
+     * first HBlank-IN after it */
+    saturn_write(sat, 0x25FE0098, 0x001, 4);
+    saturn_write(sat, 0x25FE0090, 0, 4);
+    v->line = 262; v->line_cycles = 0; v->hblank = true; v->vblank = true;
+    sat->scu.ist = 0;
+    vdp2_tick(sat, v->cycles_per_line);        /* onto line 0 */
+    CHECK_EQ(v->line, 0);
+    CHECK_EQ(v->vblank, false);
+    CHECK_EQ(sat->scu.ist & 0x0A, 0x0A);       /* VBlank-OUT and timer 0 */
+    saturn_write(sat, 0x25FE0090, 1, 4);
+    sat->scu.ist = 0;
+    vdp2_tick(sat, hb);
+    CHECK_EQ(sat->scu.ist & 0x08, 0x08);       /* the first HBlank-IN after it */
 
     /* the slave's blank interrupts are levels: IRL 2 through HBlank, gone
      * when the line ends, and accepting it does not drop it */
