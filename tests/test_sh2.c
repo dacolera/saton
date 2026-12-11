@@ -622,6 +622,23 @@ static void test_onchip(void)
     sh2_mem_write(&cpu, 0xFFFFFF04, 5, 4);
     CHECK_EQ(sh2_mem_read(&cpu, 0xFFFFFF08, 4) & 1, 1);
     CHECK_EQ(sh2_mem_read(&cpu, 0xFFFFFF04, 4), 0x7FFFFFFF);
+    /* with the overflow interrupt on the quotient does not saturate */
+    sh2_mem_write(&cpu, 0xFFFFFF08, 2, 4);      /* OVFIE, OVF cleared */
+    sh2_mem_write(&cpu, 0xFFFFFF04, 5, 4);
+    CHECK_EQ(sh2_mem_read(&cpu, 0xFFFFFF08, 4), 3);
+    CHECK_EQ(sh2_mem_read(&cpu, 0xFFFFFF04, 4) == 0x7FFFFFFF, 0);
+    sh2_mem_write(&cpu, 0xFFFFFF08, 0, 4);
+    /* an access while the unit divides waits for the end, 39 cycles from
+     * the write that started it */
+    sh2_mem_write(&cpu, 0xFFFFFF00, 7, 4);
+    cpu.fill_stall = 0;
+    sh2_mem_write(&cpu, 0xFFFFFF04, 100, 4);
+    cpu.cycles += 10;
+    CHECK_EQ(sh2_mem_read(&cpu, 0xFFFFFF04, 4), 14);
+    CHECK_EQ(cpu.fill_stall, 29);
+    CHECK_EQ(sh2_mem_read(&cpu, 0xFFFFFF14, 4), 14); /* paid once */
+    CHECK_EQ(cpu.fill_stall, 29);
+    cpu.fill_stall = 0;
 
     /* SCI: clearing TDRE with the transmitter on sends the byte. TDRE
      * comes back at once (EGWord sends from the slave and waits for it),

@@ -49,6 +49,7 @@ typedef struct sh2 {
     u8   in_capture;  /* interrupts deep inside the FRT input capture interrupt, 0 = not in it */
     u64  cycles;
     u32  fill_stall;  /* cycles spent waiting on the bus, not yet counted */
+    u64  divu_done;   /* the cycle the division unit finishes */
     u32  bus_hold;    /* cycles still to wait for the bus, held by an SCU DMA */
     u64  bus_free_at; /* the cycle the SCU lets go of the bus */
     bool bus_touched; /* the instruction went past the cache */
