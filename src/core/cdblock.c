@@ -145,7 +145,8 @@ static void put_word(cdblock_t *cd, u16 v)
         cd->xfer_bytes++;
         if (++cd->xfer_offset >= (u32)cd->put_size) {
             cd->xfer_offset = 0;
-            cd->xfer_index++;
+            if (++cd->xfer_index == cd->xfer_count)
+                cd->hirq |= HIRQ_EHST;
         }
     }
 }
@@ -695,7 +696,12 @@ static void execute(saturn_t *sat)
             cd->xfer_bytes = 0;
             cd->xfer_delete = cmd == 0x63;
             report(cd, cd->status);
-            hirq |= HIRQ_DRDY | HIRQ_EHST;
+            /* EHST is the end of the command, which is the end of the
+             * transfer (ST-162, host I/O end): it comes with the last word
+             * read, or with End data transfer */
+            hirq |= HIRQ_DRDY;
+            if (cd->xfer_count == 0)
+                hirq |= HIRQ_EHST;
         } else {
             report(cd, ST_REJECT);
         }
@@ -890,7 +896,8 @@ static u8 xfer_byte(cdblock_t *cd)
         cd->xfer_bytes++;
         if (++cd->xfer_offset >= (u32)cd->get_size) {
             cd->xfer_offset = 0;
-            cd->xfer_index++;
+            if (++cd->xfer_index == cd->xfer_count)
+                cd->hirq |= HIRQ_EHST;
         }
         return v;
     }
