@@ -958,10 +958,12 @@ void vdp2_render_line(saturn_t *sat, int line)
 
     /* Double density interlace: each field shows every other line of a
      * picture with twice the lines. The scroll screens and the windows
-     * count lines of that picture; the sprite frame buffer, the back
-     * screen table and the line scroll table are read once per field
-     * line. Single density interlace repeats the same lines in both fields
-     * and needs nothing special. */
+     * count lines of that picture, and so do the tables with a word per
+     * line (back screen, line colour, line scroll, line windows), which
+     * hold the lines of both fields together (ST-058, 7.1 and 7.2); the
+     * sprite frame buffer is read once per field line. Single density
+     * interlace repeats the same lines in both fields and needs nothing
+     * special. */
     bool dense = (reg[R_TVMD] & 0xC0) == 0xC0;
     int row = dense ? line * 2 + (v->odd ? 1 : 0) : line; /* line of the whole picture */
 
@@ -980,7 +982,7 @@ void vdp2_render_line(saturn_t *sat, int line)
     /* back screen: one colour for the screen or one per line */
     u32 bk = (((u32)(reg[R_BKTAU] & 7) << 16) | reg[R_BKTAU + 1]) * 2;
     if (reg[R_BKTAU] & 0x8000)
-        bk += (u32)line * 2;
+        bk += (u32)row * 2;
     int bofs[3];
     color_offset(reg, 5, bofs);
     u32 back_raw = rgb555(be_read(&sat->vdp2_vram[bk & VRAM_MASK & ~1u], 2));
@@ -1250,7 +1252,7 @@ void vdp2_render_line(saturn_t *sat, int line)
             if (!L->on || !special_setup(sat, (unsigned)n, L->prio, prio, &sp))
                 continue;
             bool mosaic = (mz >> n) & 1;
-            int lline = mosaic ? mz_line : line, lrow = mosaic ? mz_row : row;
+            int lrow = mosaic ? mz_row : row;
             int bw = mosaic ? mzh : 1;
             u32 yf = L->scy + (u32)lrow * L->zmy;
             u32 xf = L->scx, zmx = L->zmx;
@@ -1269,13 +1271,13 @@ void vdp2_render_line(saturn_t *sat, int line)
                 if (sc & 0x0E) {
                     u32 addr = ((((u32)reg[R_LSTA0U + n * 2] & 7) << 16) | reg[R_LSTA0U + n * 2 + 1]) * 2;
                     u32 per = ((sc >> 1) & 1) + ((sc >> 2) & 1) + ((sc >> 3) & 1);
-                    addr += ((u32)lline >> ((sc >> 4) & 3)) * per * 4;
+                    addr += ((u32)lrow >> ((sc >> 4) & 3)) * per * 4;
                     if (sc & 2) { xf += be_read(&sat->vdp2_vram[addr & VRAM_MASK & ~3u], 4) & 0x07FFFF00; addr += 4; }
                     if (sc & 4) {
                         /* with an interval the lines after the one read go
                          * on from its Y by the vertical increment (ST-058,
                          * line scroll interval) */
-                        u32 since = (u32)lline & ((1u << ((sc >> 4) & 3)) - 1);
+                        u32 since = (u32)lrow & ((1u << ((sc >> 4) & 3)) - 1);
                         yf = L->scy + (be_read(&sat->vdp2_vram[addr & VRAM_MASK & ~3u], 4) & 0x07FFFF00) + since * L->zmy;
                         addr += 4;
                     }

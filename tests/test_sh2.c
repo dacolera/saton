@@ -1526,6 +1526,32 @@ static void vram32(saturn_t *sat, u32 addr, u32 v)
 
 /* RBG0: a bitmap seen through rotation parameters, a coefficient table,
  * and the switch to parameter B by the coefficient's top bit. */
+/* Double density interlace: a table with a word per line holds the
+ * lines of both fields together (ST-058, 7.2), so the back screen of
+ * field line n is entry 2n + field. */
+static void test_vdp2_dense_back(void)
+{
+    saturn_t *sat = idle_machine();
+    if (!sat) { fails++; puts("FAIL: saturn_create"); return; }
+    u32 *fb = sat->vdp2.fb;
+
+    saturn_write(sat, 0x05F80000, 0x80C0, 2);     /* TVMD: on, double density */
+    saturn_write(sat, 0x05F800AC, 0x8000, 2);     /* BKTAU: a colour per line */
+    saturn_write(sat, 0x05F800AE, 0x1000, 2);     /* BKTAL: VRAM 0x2000 */
+    saturn_write(sat, 0x05E02000, 0x7C00, 2);     /* entry 0: blue */
+    saturn_write(sat, 0x05E02002, 0x001F, 2);     /* entry 1: red */
+    saturn_write(sat, 0x05E02004, 0x03E0, 2);     /* entry 2: green */
+    sat->vdp2.odd = false;
+    vdp2_render_line(sat, 0);
+    CHECK_EQ(fb[0], 0x0000F8);
+    vdp2_render_line(sat, 1);
+    CHECK_EQ(fb[2 * VDP2_MAX_W], 0x00F800);
+    sat->vdp2.odd = true;
+    vdp2_render_line(sat, 0);
+    CHECK_EQ(fb[VDP2_MAX_W], 0xF80000);
+    saturn_destroy(sat);
+}
+
 static void test_vdp2_rotation(void)
 {
     saturn_t *sat = idle_machine();
@@ -3352,6 +3378,7 @@ int main(void)
     test_scu_and_timing();
     test_scu_timer1();
     test_vdp2_render();
+    test_vdp2_dense_back();
     test_vdp2_rotation();
     test_vdp2_line_colour();
     test_vdp2_special();
