@@ -2494,6 +2494,37 @@ static void test_scsp_lpslnk(void)
     saturn_destroy(sat);
 }
 
+/* The sound timers count up and ask for their interrupt as they reach
+ * FF; writing TxCTL alone, the upper byte, does not start them again
+ * (ST-077, TIMA). */
+static void test_scsp_timer(void)
+{
+    saturn_t *sat = idle_machine();
+    if (!sat) { fails++; puts("FAIL: saturn_create"); return; }
+    scsp_t *s = &sat->scsp;
+
+    saturn_write(sat, 0x05B00418, 0x00FD, 2);           /* TACTL 0, TIMA FD */
+    s->scipd = 0;
+    for (int i = 0; i < 100000 && s->timer[0] == 0xFD; i++)
+        scsp_tick(sat, 16);
+    CHECK_EQ(s->timer[0], 0xFE);
+    CHECK_EQ(s->scipd & 0x40, 0);
+    for (int i = 0; i < 100000 && s->timer[0] == 0xFE; i++)
+        scsp_tick(sat, 16);
+    CHECK_EQ(s->timer[0], 0xFF);
+    CHECK_EQ(s->scipd & 0x40, 0x40);                    /* at FF */
+
+    saturn_write(sat, 0x05B00418, 0x00F0, 2);           /* TIMA F0 */
+    saturn_write(sat, 0x05B00418, 0x07, 1);             /* TACTL 7 only */
+    CHECK_EQ(s->timer[0], 0xF0);
+    CHECK_EQ(saturn_read(sat, 0x05B00418, 2) & 0x0700, 0x0700);
+    for (int i = 0; i < 100000 && s->timer[0] == 0xF0; i++)
+        scsp_tick(sat, 16);
+    saturn_write(sat, 0x05B00418, 0x07, 1);             /* again: no restart */
+    CHECK_EQ(s->timer[0], 0xF1);
+    saturn_destroy(sat);
+}
+
 static void test_sound_hole(void)
 {
     saturn_t *sat = idle_machine();
@@ -3334,6 +3365,7 @@ int main(void)
     test_sound_hole();
     test_scsp_loop_whole();
     test_scsp_lpslnk();
+    test_scsp_timer();
     test_vdp1_endless();
     test_vdp1_manual();
     test_vdp1_hires();

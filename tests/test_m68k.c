@@ -246,8 +246,8 @@ static void test_scsp(void)
     if (!sat) { fails++; puts("FAIL: saturn_create"); return; }
     saturn_reset(sat);
 
-    /* timer A, two samples from overflowing, wired to level 3 */
-    saturn_write(sat, 0x25B00418, 0x00FE, 2);
+    /* timer A, two samples from FF, wired to level 3 */
+    saturn_write(sat, 0x25B00418, 0x00FD, 2);
     saturn_write(sat, 0x25B0041E, 0x0040, 2); /* SCIEB */
     saturn_write(sat, 0x25B00424, 0x0040, 2); /* SCILV0 */
     saturn_write(sat, 0x25B00426, 0x0040, 2); /* SCILV1 */
