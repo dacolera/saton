@@ -1280,6 +1280,19 @@ static void test_scu_and_timing(void)
     spin(sat, 64);
     CHECK_EQ(sat->scu.ist & (1u << SCU_INT_DMA0_END), 1u << SCU_INT_DMA0_END);
 
+    /* a long one ends when its length is over: 16 KB from the A bus at
+     * 10 cycles a long word */
+    sat->scu.ist &= ~(1u << SCU_INT_DMA0_END);
+    saturn_write(sat, 0x05FE0000, 0x02000000, 4); /* D0R: cartridge */
+    saturn_write(sat, 0x05FE0004, 0x06010000, 4); /* D0W */
+    saturn_write(sat, 0x05FE0008, 0x4000, 4);     /* D0C */
+    saturn_write(sat, 0x05FE0010, 0x101, 4);
+    CHECK_EQ(sat->scu.dma_end[0] >= 40000, 1);
+    spin(sat, 20000);
+    CHECK_EQ(sat->scu.ist & (1u << SCU_INT_DMA0_END), 0);
+    spin(sat, 30000);
+    CHECK_EQ(sat->scu.ist & (1u << SCU_INT_DMA0_END), 1u << SCU_INT_DMA0_END);
+
     /* direct DMA into VDP2 VRAM (B-bus, 16-bit steps) */
     saturn_write(sat, 0x05FE0020, 0x06001000, 4); /* D1R */
     saturn_write(sat, 0x05FE0024, 0x05E00100, 4); /* D1W */
