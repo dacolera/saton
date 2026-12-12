@@ -125,12 +125,18 @@ static u8 onchip_read8(sh2_t *s, unsigned off)
         else if (!(s->io[off] & SSR_TEND) && s->cycles >= s->sci_tend_at)
             s->io[off] |= SSR_TEND;
         return s->io[off];
-    case IO_FRCH:  return (u8)(s->frc >> 8);
-    case IO_FRCL:  return (u8)s->frc;
+    /* FRC and FICR go through TEMP: reading the upper byte puts the lower
+     * one there, and the lower byte read is TEMP (SH7604 manual, FRT) */
+    case IO_FRCH:  s->frt_temp = (u8)s->frc; return (u8)(s->frc >> 8);
+    case IO_FRCL:  return s->frt_temp;
     case IO_OCRH:  return (u8)((ocrb ? s->ocrb : s->ocra) >> 8);
     case IO_OCRL:  return (u8)(ocrb ? s->ocrb : s->ocra);
-    case IO_FICRH: return (u8)(s->ficr >> 8);
-    case IO_FICRL: return (u8)s->ficr;
+    case IO_FICRH: s->frt_temp = (u8)s->ficr; return (u8)(s->ficr >> 8);
+    case IO_FICRL: return s->frt_temp;
+    case IO_WTCSR:
+        if (s->io[off] & 0x80)
+            s->wdt_ovf_read = true;
+        return s->io[off];
     default:       return s->io[off];
     }
 }
@@ -211,10 +217,11 @@ static void onchip_write8(sh2_t *s, unsigned off, u8 v)
         s->ftcsr_read &= (u8)~clear;
         break;
     }
-    case IO_FRCH:  s->frc = (u16)((s->frc & 0x00FF) | (v << 8)); break;
-    case IO_FRCL:  s->frc = (u16)((s->frc & 0xFF00) | v); break;
-    case IO_OCRH:  *ocr = (u16)((*ocr & 0x00FF) | (v << 8)); break;
-    case IO_OCRL:  *ocr = (u16)((*ocr & 0xFF00) | v); break;
+    /* the upper byte waits in TEMP; the lower byte writes both at once */
+    case IO_FRCH:  s->frt_temp = v; break;
+    case IO_FRCL:  s->frc = (u16)((s->frt_temp << 8) | v); break;
+    case IO_OCRH:  s->frt_temp = v; break;
+    case IO_OCRL:  *ocr = (u16)((s->frt_temp << 8) | v); break;
     case IO_FICRH: case IO_FICRL: break; /* read only */
     case IO_WTCSR: case IO_WTCNT: case IO_WTCSR + 2: case IO_RSTCSR:
         break; /* the watchdog takes word writes with a key only, see wdt_write */
@@ -415,7 +422,11 @@ static void wdt_write(sh2_t *s, unsigned off, u16 v)
 
     if (off == IO_WTCSR) {
         if (key == 0xA5) {
-            u8 ovf = s->io[IO_WTCSR] & lo & WTCSR_OVF;
+            /* OVF is cleared by writing 0 after reading it as 1 */
+            u8 ovf = s->io[IO_WTCSR] & WTCSR_OVF;
+            if (!(lo & WTCSR_OVF) && s->wdt_ovf_read)
+                ovf = 0;
+            s->wdt_ovf_read = false;
             /* stopping the timer drops OVF too, and with it the interval
              * interrupt: Actua Golf's handler only writes 0xA582 */
             if (!(lo & WTCSR_TME))
