@@ -76,6 +76,8 @@ typedef struct sh2 {
     u16 frc, ocra, ocrb, ficr;                     /* FRT */
     u32 frt_acc;
     u8  ftcsr_read;            /* FTCSR flags read as 1: only those can be cleared */
+    u8  frt_temp;              /* the FRT's byte buffer for its 16 bit registers */
+    bool wdt_ovf_read;         /* WTCSR read with OVF set: only then can it be cleared */
     u64 run_until;             /* cycle count at which sh2_run comes back */
     u64 executed;              /* instructions run so far */
     u64 interrupts;            /* interrupts taken so far */

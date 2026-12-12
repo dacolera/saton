@@ -708,6 +708,17 @@ static void test_onchip(void)
     sh2_mem_write(&cpu, 0xFFFFFE11, 0, 1);
     CHECK_EQ(sh2_mem_read(&cpu, 0xFFFFFE11, 1) & 0x02, 0);
 
+    /* bytes of FRC go through TEMP: the upper byte written alone waits,
+     * the lower one read comes from the upper byte's read */
+    sh2_mem_write(&cpu, 0xFFFFFE12, 0x1234, 2);
+    sh2_mem_write(&cpu, 0xFFFFFE12, 0x56, 1);
+    CHECK_EQ(cpu.frc, 0x1234);
+    sh2_mem_write(&cpu, 0xFFFFFE13, 0x78, 1);
+    CHECK_EQ(cpu.frc, 0x5678);
+    CHECK_EQ(sh2_mem_read(&cpu, 0xFFFFFE12, 1), 0x56);
+    cpu.frc = 0x5799;
+    CHECK_EQ(sh2_mem_read(&cpu, 0xFFFFFE13, 1), 0x78);
+
     /* input capture latches FRC */
     sh2_mem_write(&cpu, 0xFFFFFE12, 0x1234, 2);
     sh2_frt_input_capture(&cpu);
@@ -790,6 +801,9 @@ static void test_onchip(void)
     cpu.sr = 0;
     step(1);
     CHECK_EQ(cpu.pc, 0x1500);
+    cpu.wdt_ovf_read = false;
+    sh2_mem_write(&cpu, 0xFFFFFE80, 0xA520, 2);  /* not read as 1 since: kept */
+    CHECK_EQ(sh2_mem_read(&cpu, 0xFFFFFE80, 1) & 0x80, 0x80);
     sh2_mem_write(&cpu, 0xFFFFFE80, 0xA520, 2);  /* OVF cleared by writing 0 */
     CHECK_EQ(sh2_mem_read(&cpu, 0xFFFFFE80, 1) & 0x80, 0);
     sh2_mem_write(&cpu, 0xFFFFFE80, 0xA500, 2);  /* TME off: the count goes back to 0 */
