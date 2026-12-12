@@ -2422,6 +2422,20 @@ static void test_vdp1_budget(void)
         CHECK_EQ(sat->vdp1.fb[shown ^ 1][0], 0x55);
     }
 
+    /* an inverted area erases the one dot at its start */
+    memset(sat->vdp1.fb, 0x55, sizeof sat->vdp1.fb);
+    saturn_write(sat, 0x05D00008, 0x1005, 2);                 /* EWLR: 64,5 */
+    saturn_write(sat, 0x05D0000A, 0x1004, 2);                 /* EWRR: 64,4 */
+    saturn_write(sat, 0x05D00002, 2, 2);                      /* FBCR: erase */
+    vdp1_frame_change(sat);
+    shown = sat->vdp1.draw ^ 1;
+    saturn_write(sat, 0x05D00002, 3, 2);
+    vdp1_frame_change(sat);
+    CHECK_EQ(sat->vdp1.fb[shown][(5 * 512 + 64) * 2], 0);
+    CHECK_EQ(sat->vdp1.fb[shown][(5 * 512 + 65) * 2], 0x55);
+    saturn_write(sat, 0x05D00008, 0, 2);
+    saturn_write(sat, 0x05D0000A, 0x28DF, 2);
+
     /* a change made at once after VBlank-OUT erases first, as it would at
      * the change point: the buffer the change puts on screen is kept */
     memset(sat->vdp1.fb, 0x55, sizeof sat->vdp1.fb);
