@@ -115,13 +115,13 @@ static void dma_copy(saturn_t *sat, u32 *src_p, u32 *dst_p, u32 count, u32 read_
  * on, its first access past the cache waits for the end (see bus_free_at).
  * Between the A and B buses the CPUs go on.
  *
- * The end interrupt does not follow that length: it comes a short fixed
- * time after the start. Programs start a transfer and only then mark it
- * busy, counting on the interrupt to clear the mark, so it must not come
- * before the next instruction. An end that waits for the whole length
- * left Dragon Master Silk, which sends some 140 KB to the VDP1 every
- * frame, behind on the loads it does in step with the frame. 48 is not
- * measured. */
+ * The end interrupt comes when that length is over (the SCU manual has
+ * the end flagged when the transfer is done). Programs start a transfer
+ * and only then mark it busy, counting on the interrupt to clear the mark,
+ * so even the shortest one ends no sooner than DMA_END_CYCLES after the
+ * start, past the next instruction; 48 is not measured. Ide Yousuke
+ * Meijin no Shin Jissen Mahjong waits for each CD sector it sends to the
+ * VDP2 and loads more slowly for it, as it must on the console. */
 #define DMA_END_CYCLES 48
 
 static unsigned side_cycles(u32 addr, bool write)
@@ -149,7 +149,7 @@ static void dma_finish(saturn_t *sat, int level, u64 cycles, bool hold)
 {
     u32 t = cycles > 0x10000000 ? 0x10000000 : (u32)cycles;
 
-    sat->scu.dma_end[level] = DMA_END_CYCLES;
+    sat->scu.dma_end[level] = t > DMA_END_CYCLES ? (s32)t : DMA_END_CYCLES;
     if (hold) {
         sh2_t *cpu[2] = { &sat->master, &sat->slave };
         for (int i = 0; i < 2; i++)
