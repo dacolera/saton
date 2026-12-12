@@ -518,6 +518,12 @@ void scsp_write(saturn_t *sat, u32 addr, u32 value, unsigned size)
 {
     u32 off = addr & 0xFFE;
 
+    /* TxCTL alone, the upper byte of a timer register: the count goes on;
+     * it starts again only when TIMx itself is written */
+    if (size == 1 && !(addr & 1) && off >= REG_TIMA && off <= REG_TIMC) {
+        be_write(&sat->scsp.reg[off], (stored(&sat->scsp, off) & 0x00FF) | ((value & 0xFF) << 8), 2);
+        return;
+    }
     if (size == 1) {
         u32 w = stored(&sat->scsp, off);
         w = addr & 1 ? (w & 0xFF00) | (value & 0xFF) : (w & 0x00FF) | ((value & 0xFF) << 8);
@@ -540,7 +546,9 @@ static void sample(saturn_t *sat)
         if (++s->timer_div[t] < (1u << prescale))
             continue;
         s->timer_div[t] = 0;
-        if (++s->timer[t] == 0)
+        /* an up counter that asks for its interrupt as it reaches FF
+         * (ST-077, TIMA): (255 - TIMx) counts after it was set */
+        if (++s->timer[t] == 0xFF)
             raise(sat, INT_TIMER_A + t);
     }
     raise(sat, INT_SAMPLE);
