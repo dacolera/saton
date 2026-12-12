@@ -454,6 +454,15 @@ static void erase(saturn_t *sat, int which)
     int x1 = ((v->reg[R_EWRR] >> 9) & 0x7F) * 8, y1 = v->reg[R_EWRR] & 0x1FF;
     u8 *fb = v->fb[which];
 
+    /* an inverted area erases the one dot at its start (ST-013, 4.4). The
+     * manual also gives an erase in the vertical blanking only the time of
+     * the lines not shown, but cutting it there leaves the bottom of the
+     * screen unerased in games that show no such thing (Panzer Dragoon,
+     * Street Fighter Zero 3), so the whole area is erased. */
+    if (x1 <= x0 || y1 < y0) {
+        x1 = x0 + 1;
+        y1 = y0;
+    }
     if (x1 > FB_W) x1 = FB_W;
     if (y1 >= FB_H) y1 = FB_H - 1;
     /* in high resolution the same words are written, each one covering two
