@@ -1301,6 +1301,22 @@ static void test_scu_and_timing(void)
     spin(sat, 64);
     CHECK_EQ(sat->scu.ist & (1u << SCU_INT_DMA0_END), 1u << SCU_INT_DMA0_END);
 
+    /* the boot ROM and low work RAM are on the CPU bus, out of the SCU's
+     * reach: nothing is copied from or to them, and the transfer still ends */
+    saturn_write(sat, 0x00200000, 0x12345678, 4);   /* low work RAM */
+    saturn_write(sat, 0x05E00200, 0x0000, 2);
+    saturn_write(sat, 0x05FE0000, 0x00000000, 4);   /* D0R: boot ROM */
+    saturn_write(sat, 0x05FE0004, 0x05E00200, 4);
+    saturn_write(sat, 0x05FE0008, 16, 4);
+    saturn_write(sat, 0x05FE0010, 0x101, 4);
+    CHECK_EQ(saturn_read(sat, 0x05E00200, 2), 0);
+    saturn_write(sat, 0x05FE0000, 0x06001000, 4);
+    saturn_write(sat, 0x05FE0004, 0x00200000, 4);   /* D0W: low work RAM */
+    saturn_write(sat, 0x05FE0010, 0x101, 4);
+    CHECK_EQ(saturn_read(sat, 0x00200000, 4), 0x12345678);
+    spin(sat, 64);
+    CHECK_EQ(sat->scu.ist & (1u << SCU_INT_DMA0_END), 1u << SCU_INT_DMA0_END);
+
     /* a long one ends when its length is over: 16 KB from the A bus at
      * 10 cycles a long word */
     sat->scu.ist &= ~(1u << SCU_INT_DMA0_END);
