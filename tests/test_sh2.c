@@ -1375,6 +1375,7 @@ static void test_vdp2_render(void)
 
     /* NBG0 as a 256 colour bitmap */
     saturn_write(sat, 0x05F80028, 0x0012, 2);     /* CHCTLA: bitmap, 256 colours */
+    saturn_write(sat, 0x05F80010, 0x4444, 2);     /* CYCA0L: NBG0 dots from VRAM A0 */
     saturn_write(sat, 0x05F80020, 0x0001, 2);     /* BGON */
     saturn_write(sat, 0x05F800F8, 0x0001, 2);     /* PRINA */
     saturn_write(sat, 0x05F80078, 0x0001, 2);     /* zoom x = 1.0 */
@@ -1391,6 +1392,18 @@ static void test_vdp2_render(void)
     vdp2_render_line(sat, 1);
     CHECK_EQ(fb[VDP2_MAX_W + 0], 0xF80000);
     saturn_write(sat, 0x05F80070, 0, 2);
+
+    /* the bitmap moved to VRAM B0, where NBG0 has no slot: it reads zero
+     * (Aquazone shows a bitmap over all of VRAM with slots only in A0) */
+    saturn_write(sat, 0x05F8003C, 0x0002, 2);     /* MPOFN: bitmap at 0x40000 */
+    saturn_write(sat, 0x05E40000, 0x01, 1);
+    vdp2_render_line(sat, 0);
+    CHECK_EQ(fb[0], 0x0000F8);
+    saturn_write(sat, 0x05F80018, 0x4444, 2);     /* CYCB0L: NBG0 dots */
+    vdp2_render_line(sat, 0);
+    CHECK_EQ(fb[0], 0xF80000);
+    saturn_write(sat, 0x05F80018, 0, 2);
+    saturn_write(sat, 0x05F8003C, 0, 2);
 
     /* colour offset A on NBG0: subtract from red */
     saturn_write(sat, 0x05F80110, 0x0001, 2);     /* CLOFEN */
@@ -1410,10 +1423,10 @@ static void test_vdp2_render(void)
     saturn_write(sat, 0x05F00024, 0x03E0, 2);     /* CRAM 0x12: green */
     vdp2_render_line(sat, 0);                     /* no cycle slot for NBG2 yet */
     CHECK_EQ(fb[0], 0xF80000);                    /* its reads give 0: transparent */
-    saturn_write(sat, 0x05F80010, 0x2EEE, 2);     /* CYCA0L: NBG2 pattern names only */
+    saturn_write(sat, 0x05F80010, 0x24EE, 2);     /* CYCA0L: NBG2 pattern names, NBG0 dots */
     vdp2_render_line(sat, 0);
     CHECK_EQ(fb[0], 0xF80000);                    /* still no character read */
-    saturn_write(sat, 0x05F80010, 0x26EE, 2);     /* and its characters, A1 follows A0 */
+    saturn_write(sat, 0x05F80010, 0x264E, 2);     /* and its characters, A1 follows A0 */
     vdp2_render_line(sat, 0);
     CHECK_EQ(fb[0], 0x00F800);                    /* NBG2 wins over NBG0 */
     CHECK_EQ(fb[1], 0x0000F8);
@@ -1421,12 +1434,12 @@ static void test_vdp2_render(void)
     saturn_write(sat, 0x05F8000E, 0x0100, 2);     /* RAMCTL: VRAM A divided */
     vdp2_render_line(sat, 0);
     CHECK_EQ(fb[0], 0x00F800);                    /* both reads are in A0 */
-    saturn_write(sat, 0x05F80010, 0xEEEE, 2);     /* the slots move to A1 */
+    saturn_write(sat, 0x05F80010, 0xE4EE, 2);     /* NBG2 slots move to A1 */
     saturn_write(sat, 0x05F80014, 0x26EE, 2);
     vdp2_render_line(sat, 0);
     CHECK_EQ(fb[0], 0xF80000);                    /* A0 can no longer be read */
     saturn_write(sat, 0x05F8000E, 0x0000, 2);
-    saturn_write(sat, 0x05F80010, 0x26EE, 2);
+    saturn_write(sat, 0x05F80010, 0x264E, 2);
     saturn_write(sat, 0x05F80014, 0x0000, 2);
     saturn_write(sat, 0x05F800FA, 0x0000, 2);     /* priority 0 hides the layer */
     vdp2_render_line(sat, 0);
@@ -1725,6 +1738,7 @@ static void test_vdp2_line_colour(void)
     saturn_write(sat, 0x05F800AE, 0x1000, 2);     /* back screen at 0x2000: blue */
     saturn_write(sat, 0x05E02000, 0x7C00, 2);
     saturn_write(sat, 0x05F80028, 0x0012, 2);     /* NBG0: bitmap, 256 colours */
+    saturn_write(sat, 0x05F80010, 0x4444, 2);     /* CYCA0L: NBG0 dots */
     saturn_write(sat, 0x05F80020, 0x0001, 2);
     saturn_write(sat, 0x05F800F8, 0x0001, 2);
     saturn_write(sat, 0x05F80078, 0x0001, 2);
@@ -1782,6 +1796,7 @@ static void test_vdp2_special(void)
     saturn_write(sat, 0x05E02000, 0x7C00, 2);
     saturn_write(sat, 0x05F80028, 0x1212, 2);     /* NBG0, NBG1: bitmaps, 256 colours */
     saturn_write(sat, 0x05F8003C, 0x0010, 2);     /* NBG1 bitmap at 0x20000 */
+    saturn_write(sat, 0x05F80010, 0x4545, 2);     /* CYCA0L: NBG0 and NBG1 dots */
     saturn_write(sat, 0x05F80020, 0x0003, 2);
     saturn_write(sat, 0x05F800F8, 0x0302, 2);     /* NBG0 priority 2, NBG1 3 */
     saturn_write(sat, 0x05F80078, 0x0001, 2);     /* zoom 1 */
@@ -1884,6 +1899,7 @@ static void test_vdp2_mosaic(void)
     saturn_write(sat, 0x05F800AE, 0x1000, 2);     /* back screen at 0x2000: blue */
     saturn_write(sat, 0x05E02000, 0x7C00, 2);
     saturn_write(sat, 0x05F80028, 0x0012, 2);     /* NBG0: bitmap 512x256, 256 colours */
+    saturn_write(sat, 0x05F80010, 0x4444, 2);     /* CYCA0L: NBG0 dots */
     saturn_write(sat, 0x05F80020, 0x0001, 2);
     saturn_write(sat, 0x05F800F8, 0x0001, 2);
     saturn_write(sat, 0x05F80078, 0x0001, 2);
@@ -1927,6 +1943,7 @@ static void test_vdp2_extended_cc(void)
     saturn_write(sat, 0x05E02000, 0x7C00, 2);
     saturn_write(sat, 0x05F80028, 0x1212, 2);     /* NBG0, NBG1: bitmaps, 256 colours */
     saturn_write(sat, 0x05F8003C, 0x0010, 2);     /* NBG1 bitmap at 0x20000 */
+    saturn_write(sat, 0x05F80010, 0x4545, 2);     /* CYCA0L: NBG0 and NBG1 dots */
     saturn_write(sat, 0x05F80020, 0x0003, 2);
     saturn_write(sat, 0x05F800F8, 0x0203, 2);     /* NBG0 priority 3, NBG1 2 */
     saturn_write(sat, 0x05F80078, 0x0001, 2);
@@ -1996,6 +2013,7 @@ static void test_vdp2_scroll_window(void)
     saturn_write(sat, 0x05F800AE, 0x1000, 2);     /* back screen colour at 0x2000 */
     saturn_write(sat, 0x05E02000, 0x7C00, 2);     /* blue */
     saturn_write(sat, 0x05F80028, 0x0012, 2);     /* NBG0: bitmap, 256 colours */
+    saturn_write(sat, 0x05F80010, 0x4444, 2);     /* CYCA0L: NBG0 dots */
     saturn_write(sat, 0x05F80020, 0x0001, 2);
     saturn_write(sat, 0x05F800F8, 0x0001, 2);
     saturn_write(sat, 0x05F80078, 0x0001, 2);
@@ -2112,6 +2130,7 @@ static void test_vdp2_interlace(void)
     saturn_write(sat, 0x05F800AE, 0x1000, 2);     /* back screen colour at 0x2000 */
     saturn_write(sat, 0x05E02000, 0x7C00, 2);     /* blue */
     saturn_write(sat, 0x05F80028, 0x0012, 2);     /* NBG0: bitmap, 256 colours */
+    saturn_write(sat, 0x05F80010, 0x4444, 2);     /* CYCA0L: NBG0 dots */
     saturn_write(sat, 0x05F80020, 0x0001, 2);
     saturn_write(sat, 0x05F800F8, 0x0001, 2);
     saturn_write(sat, 0x05F80078, 0x0001, 2);
@@ -2161,6 +2180,7 @@ static void test_vdp2_colour_calculation(void)
     saturn_write(sat, 0x05F800AE, 0x1000, 2);     /* back screen colour at 0x2000 */
     saturn_write(sat, 0x05E02000, 0x7C00, 2);     /* blue */
     saturn_write(sat, 0x05F80028, 0x0012, 2);     /* NBG0: bitmap, 256 colours */
+    saturn_write(sat, 0x05F80010, 0x4444, 2);     /* CYCA0L: NBG0 dots */
     saturn_write(sat, 0x05F80020, 0x0001, 2);
     saturn_write(sat, 0x05F800F8, 0x0001, 2);
     saturn_write(sat, 0x05F80078, 0x0001, 2);
