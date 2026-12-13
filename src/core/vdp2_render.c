@@ -99,40 +99,43 @@ static inline bool fetch_dot(saturn_t *sat, const layer_t *L, u32 base, u32 inde
 {
     const u8 *vram = sat->vdp2_vram;
     u32 dot;
+    /* a bank the cycle pattern gives this screen no slot in reads zero */
+#define DENIED(a) ((L->cp_deny >> (((a) & VRAM_MASK) >> 17)) & 1)
 
     switch (L->depth) {
     case 0:
-        dot = vram[(base + (index >> 1)) & VRAM_MASK];
+        dot = DENIED(base + (index >> 1)) ? 0 : vram[(base + (index >> 1)) & VRAM_MASK];
         dot = (index & 1) ? (dot & 0xF) : (dot >> 4);
         if (!dot && !L->opaque) return false;
         *info = ((pal << 4) | dot) + L->cram_off;
         *rgb = cram_color(sat, *info);
         return true;
     case 1:
-        dot = vram[(base + index) & VRAM_MASK];
+        dot = DENIED(base + index) ? 0 : vram[(base + index) & VRAM_MASK];
         if (!dot && !L->opaque) return false;
         *info = (((pal & 0x70) << 4) | dot) + L->cram_off;
         *rgb = cram_color(sat, *info);
         return true;
     case 2:
-        dot = be_read(&vram[(base + index * 2) & VRAM_MASK & ~1u], 2) & 0x7FF;
+        dot = DENIED(base + index * 2) ? 0 : be_read(&vram[(base + index * 2) & VRAM_MASK & ~1u], 2) & 0x7FF;
         if (!dot && !L->opaque) return false;
         *info = dot + L->cram_off;
         *rgb = cram_color(sat, *info);
         return true;
     case 3:
-        dot = be_read(&vram[(base + index * 2) & VRAM_MASK & ~1u], 2);
+        dot = DENIED(base + index * 2) ? 0 : be_read(&vram[(base + index * 2) & VRAM_MASK & ~1u], 2);
         if (!(dot & 0x8000) && !L->opaque) return false;
         *info = DOT_RGB;
         *rgb = rgb555(dot);
         return true;
     default:
-        dot = be_read(&vram[(base + index * 4) & VRAM_MASK & ~3u], 4);
+        dot = DENIED(base + index * 4) ? 0 : be_read(&vram[(base + index * 4) & VRAM_MASK & ~3u], 4);
         if (!(dot & 0x80000000u) && !L->opaque) return false;
         *info = DOT_RGB;
         *rgb = ((dot & 0xFF) << 16) | (dot & 0xFF00) | ((dot >> 16) & 0xFF);
         return true;
     }
+#undef DENIED
 }
 
 /* Where the dots of one row of eight of a character are, as its pattern
@@ -396,8 +399,10 @@ static void setup_layer(saturn_t *sat, int n, layer_t *L)
         L->zmx = L->zmy = 0x10000;
     }
     color_offset(reg, (unsigned)n, L->ofs);
-    if (!L->bitmap) /* bitmaps stay drawn: films swap the pattern mid frame */
-        cycle_deny(reg, n, &L->pn_deny, &L->cp_deny);
+    /* bitmaps too: Aquazone shows a 1024x256 RGB bitmap over all of VRAM
+     * with slots only in VRAM A0, and the rest stays clear. The pattern is
+     * read for each line, so films that swap it mid frame still show. */
+    cycle_deny(reg, n, &L->pn_deny, &L->cp_deny);
 }
 
 /* ---- rotation scroll screen RBG0 ----------------------------------------
