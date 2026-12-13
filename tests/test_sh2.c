@@ -2347,6 +2347,12 @@ static void test_vdp2_interlace(void)
     saturn_write(sat, 0x05D00004, 2, 2);          /* PTMR: draw at frame change */
     saturn_write(sat, 0x05D00002, 0x000C, 2);     /* FBCR: DIE, odd lines */
     vdp1_frame_change(sat);
+    /* the change holds the VDP1 until the next HBlank-IN: nothing is read
+     * from the list before that */
+    CHECK_EQ(sat->vdp1.busy, 1);
+    CHECK_EQ(sat->vdp1.list_count, 0);
+    vdp1_tick(sat, sat->vdp2.cycles_per_line - 1);
+    CHECK_EQ(sat->vdp1.list_count, 0);
     draw_done(sat);
     CHECK_EQ(FB_PX(sat, sat->vdp1.draw, 1, 150), 0x801F);  /* lines 301 and 303 */
     CHECK_EQ(FB_PX(sat, sat->vdp1.draw, 1, 151), 0x801F);

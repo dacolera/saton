@@ -507,9 +507,14 @@ static void change_frame(saturn_t *sat)
      * each change; cleared at the change, it never came back. */
     v->edsr = (u16)((v->edsr & 2) | ((v->edsr >> 1) & 1));
     v->lopr = v->copr;
+    /* The change takes the VDP1 until the next HBlank-IN (ST-013 bars
+     * FBCR from the first HBlank-IN after VBlank-OUT to the next one), so
+     * the list it starts is read from there on. Aquazone asks for the
+     * change in its VBlank-OUT handler and only after the handler clears
+     * the flag that the end of an empty list sets. */
     if ((v->reg[R_PTMR] & 3) == 2) {
         draw_start(sat);
-        draw_run(sat);
+        v->spent = (u64)sat->vdp2.cycles_per_line;
     }
 }
 
