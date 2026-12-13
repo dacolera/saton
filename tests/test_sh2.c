@@ -1089,6 +1089,27 @@ static void test_smpc(void)
     CHECK_EQ(saturn_read(sat, 0x00100025, 1), 0xFF);
     CHECK_EQ(saturn_read(sat, 0x00100029, 1), 0xF0);
 
+    /* peripheral data alone asked for at once as the blanking starts: with
+     * the acquisition time optimized (OPE 0) the reply waits for
+     * VBlank-OUT, without it (OPE 1) it comes in the same blanking */
+    for (int ope = 0; ope < 2; ope++) {
+        while (sat->vdp2.vblank)
+            spin(sat, 16);
+        while (!sat->vdp2.vblank)
+            spin(sat, 16);
+        saturn_write(sat, 0x00100063, 1, 1);
+        saturn_write(sat, 0x00100001, 0, 1);
+        saturn_write(sat, 0x00100003, 0x08 | (ope << 1), 1);
+        saturn_write(sat, 0x0010001F, 0x10, 1);
+        spin(sat, 5000);
+        CHECK_EQ(sat->vdp2.vblank, true);
+        CHECK_EQ(saturn_read(sat, 0x00100063, 1), ope ? 0 : 1);
+        while (sat->vdp2.vblank)
+            spin(sat, 16);
+        spin(sat, 5000);
+        CHECK_EQ(saturn_read(sat, 0x00100063, 1), 0);
+    }
+
     /* slave on / off */
     CHECK_EQ(sat->slave_on, 0);
     saturn_write(sat, 0x0010001F, 0x02, 1);

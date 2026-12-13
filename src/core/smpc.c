@@ -232,18 +232,22 @@ void smpc_tick(saturn_t *sat, int cycles)
         int cmd = s->pending_cmd;
         /* the pads are read from VBlank-OUT on: a reply with peripheral
          * data only, asked for during the vertical blanking, waits for its
-         * end. NHL 98 asks at line 256 and takes the data only once
-         * VBlank-OUT has turned its handler on; given right away it was
-         * dropped, and the game asked for a controller in port 1. The
-         * first 300 us of the blanking are left out: no command is to be
-         * sent then, and Revolution X, which asks at once as the blanking
-         * starts, takes the data in the same handler. A status request
-         * goes on to the pads at once too: Batman Forever and others found
-         * no pad when its second part waited. */
+         * end. With the acquisition time optimized (IREG1 OPE = 0) the
+         * collection always starts at VBlank-OUT and is then moved to end
+         * near the next VBlank-IN (ST-169, peripheral data collection time
+         * optimization). NHL 98 asks that way 60 us into the blanking and
+         * takes the data only once VBlank-OUT has turned its handler on;
+         * given right away it was dropped and Start did nothing. Without
+         * the optimization the first 300 us of the blanking are left out:
+         * Revolution X asks then and takes the data in the same handler. A
+         * status request goes on to the pads at once too: Batman Forever
+         * and others found no pad when its second part waited. */
         const vdp2_t *v = &sat->vdp2;
         int into = (v->line - vdp2_active_lines(v)) * v->cycles_per_line + v->line_cycles;
         bool peripheral = s->ireg[0] == 0 && (s->ireg[1] & 0x08);
-        if (cmd == CMD_INTBACK && peripheral && v->vblank && into >= SETTLE_AFTER_VBLANK_IN) {
+        bool optimized = !(s->ireg[1] & 0x02);
+        if (cmd == CMD_INTBACK && peripheral && v->vblank
+            && (optimized || into >= SETTLE_AFTER_VBLANK_IN)) {
             s->timer = 0;
             return;
         }
