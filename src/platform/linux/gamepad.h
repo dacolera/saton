@@ -23,6 +23,7 @@ typedef struct {
     u8   keys[0x300 / 8];    /* pressed buttons, by key code */
     int  value[PAD_ABS], min[PAD_ABS], max[PAD_ABS], rest[PAD_ABS];
     bool has_abs[PAD_ABS];
+    bool live[PAD_ABS];      /* has sent an event since it was opened */
     bool has_tl2, has_tr2;   /* digital triggers: the analog ones are not used */
     bool swap_xy;            /* drivers that send the left face button as BTN_X */
 } pad_state_t;

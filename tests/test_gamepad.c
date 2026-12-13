@@ -23,6 +23,7 @@ static void make(pad_state_t *s, bool digital_triggers)
         s->min[i] = i < 4 ? 0 : -1;
         s->max[i] = i < 4 ? 255 : 1;
         s->rest[i] = s->value[i] = i < 2 ? 128 : 0;
+        s->live[i] = true;
     }
     s->has_tl2 = s->has_tr2 = digital_triggers;
 }
@@ -95,6 +96,17 @@ int main(void)
     CHECK_PAD(&s, 0xFFFF);
     pad_state_event(&s, EV_ABS, ABS_Z, 240);
     CHECK_PAD(&s, ~(1 << 3));
+
+    /* a wireless receiver whose controller is off reports the sticks at 0
+     * and the hat up: nothing counts until they send an event */
+    make(&s, true);
+    for (int i = 0; i < PAD_ABS; i++)
+        s.live[i] = false;
+    s.value[0] = s.value[1] = 0;
+    s.value[5] = -1;
+    CHECK_PAD(&s, 0xFFFF);
+    pad_state_event(&s, EV_ABS, ABS_X, 0);
+    CHECK_PAD(&s, ~(1 << 14));
 
     /* drivers that send the left face button as BTN_X (= BTN_NORTH) */
     make(&s, true);

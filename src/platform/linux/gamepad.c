@@ -70,15 +70,22 @@ void pad_state_event(pad_state_t *s, int type, int code, int value)
             s->keys[code >> 3] &= (u8)~(1 << (code & 7));
     } else if (type == EV_ABS) {
         for (int i = 0; i < PAD_ABS; i++)
-            if (abs_code[i] == code)
+            if (abs_code[i] == code) {
                 s->value[i] = value;
+                s->live[i] = true;
+            }
     }
 }
+
+/* Sticks and hats count only once they have sent an event: the receiver
+ * of a wireless controller that is switched off or asleep reports them at
+ * 0 and the hat up, which read as left and up held, and some games then
+ * ignore the other buttons (Sentimental Graffiti's menu). */
 
 /* -1, 0 or 1: a stick counts once it is half way out */
 static int stick(const pad_state_t *s, int i)
 {
-    if (!s->has_abs[i] || s->max[i] <= s->min[i])
+    if (!s->has_abs[i] || !s->live[i] || s->max[i] <= s->min[i])
         return 0;
     int centre = s->min[i] + (s->max[i] - s->min[i]) / 2, half = (s->max[i] - s->min[i]) / 4;
     return s->value[i] < centre - half ? -1 : s->value[i] > centre + half ? 1 : 0;
@@ -86,7 +93,7 @@ static int stick(const pad_state_t *s, int i)
 
 static int hat(const pad_state_t *s, int i)
 {
-    return !s->has_abs[i] ? 0 : s->value[i] < 0 ? -1 : s->value[i] > 0 ? 1 : 0;
+    return !s->has_abs[i] || !s->live[i] ? 0 : s->value[i] < 0 ? -1 : s->value[i] > 0 ? 1 : 0;
 }
 
 /* an analog trigger counts once it is half way from where it rests */
