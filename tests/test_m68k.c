@@ -357,6 +357,16 @@ static void test_scsp_slots(void)
     CHECK_EQ(sat->scsp.audio[0] % 500, 0);
     saturn_write(sat, 0x25B0000C, 0x0000, 2);
 
+    /* DAC18B: the output four times louder, clipped at 16 bits */
+    saturn_write(sat, 0x25B00400, 0x010F, 2);
+    run_samples(sat, 1);
+    CHECK_EQ(sat->scsp.audio[0] % 2000, 0);
+    CHECK_EQ(sat->scsp.audio[0] >= 16000, 1);
+    run_samples(sat, 8);
+    for (int i = 0; i < 8; i++)
+        CHECK_EQ(sat->scsp.audio[i * 2] >= 16000 || sat->scsp.audio[i * 2] == 0 || sat->scsp.audio[i * 2] == 32767, 1);
+    saturn_write(sat, 0x25B00400, 0x000F, 2);
+
     /* panned all the way to one side */
     saturn_write(sat, 0x25B00016, 0xFF00, 2);
     run_samples(sat, 1);
