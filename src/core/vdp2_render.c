@@ -256,13 +256,9 @@ static inline bool layer_pixel(saturn_t *sat, const layer_t *L, u32 x, u32 y, ce
                                u32 *info)
 {
     if (L->bitmap) {
-        /* the dot's place in the bitmap is y * width + x, wrapped at the
-         * bitmap's size: an X past the right edge goes on into the next
-         * row. Rockman X3 copies its movie frames 320 dots a line, one
-         * after the other, into a 512 wide bitmap and points each line at
-         * its first dot with line scroll. */
-        u32 i = ((y << L->bm_ws) + x) & ((1u << (L->bm_ws + L->bm_hs)) - 1);
-        if (!fetch_dot(sat, L, L->bm_base, i, L->bm_pal, rgb, info))
+        x &= (1u << L->bm_ws) - 1;
+        y &= (1u << L->bm_hs) - 1;
+        if (!fetch_dot(sat, L, L->bm_base, (y << L->bm_ws) + x, L->bm_pal, rgb, info))
             return false;
         *info |= L->bm_sp;
         return true;
@@ -320,6 +316,42 @@ static void cycle_deny(const u16 *reg, int n, u8 *pn, u8 *cp)
         if (!has_pn || rot) *pn |= (u8)(1u << b);
         if (!has_cp || rot) *cp |= (u8)(1u << b);
     }
+}
+
+/* Vertical cell scroll table reads: for each column of 8 dots one entry is
+ * read in each slot the cycle pattern of the table's bank gives NBG0 (code
+ * 0xC) or NBG1 (0xD), in slot order, and a screen keeps the last entry read
+ * in its own slots. The manual asks for one slot per screen, NBG0 first,
+ * which gives the alternating table of ST-058. Rockman X3 gives NBG0 two
+ * slots: a column steps over two entries and NBG0 takes the second, where
+ * the game keeps the offsets its movie needs. A slot reads only for a
+ * screen shown with cell scroll on: Soviet Strike leaves an NBG1 slot next
+ * to NBG0's with NBG1 off and a table of NBG0 entries alone. Returns false
+ * when the bank has no slot for screen n. */
+static bool vcs_slots(const u16 *reg, u32 addr, int n, int *step, u32 *off)
+{
+    const u16 ramctl = reg[R_RAMCTL];
+    const int slots = (reg[R_TVMD] & 2) ? 4 : 8;
+    int src = (int)((addr >> 17) & 3), count = 0, mine = -1;
+
+    if (src == 1 && !(ramctl & 0x100)) src = 0;
+    if (src == 3 && !(ramctl & 0x200)) src = 2;
+    for (int t = 0; t < slots; t++) {
+        unsigned code = (reg[R_CYCA0L + src * 2 + (t >> 2)] >> (12 - 4 * (t & 3))) & 0xF;
+        if (code != 0xC && code != 0xD)
+            continue;
+        unsigned m = code - 0xC;
+        if (!((reg[R_SCRCTL] >> (8 * m)) & 1) || !((reg[R_BGON] >> m) & 1))
+            continue;
+        if (m == (unsigned)n)
+            mine = count;
+        count++;
+    }
+    if (mine < 0)
+        return false;
+    *step = count * 4;
+    *off = (u32)mine * 4;
+    return true;
 }
 
 static void setup_layer(saturn_t *sat, int n, layer_t *L)
@@ -1294,8 +1326,11 @@ void vdp2_render_line(saturn_t *sat, int line)
                 }
                 if ((sc & 1) && !mosaic) {
                     u32 addr = ((((u32)reg[R_VCSTAU] & 7) << 16) | reg[R_VCSTAU + 1]) * 2;
+                    u32 off;
+                    if (vcs_slots(reg, addr, n, &vcs_step, &off))
+                        addr += off;
                     /* with both screens scrolling this way their entries alternate */
-                    if ((reg[R_SCRCTL] & 0x0101) == 0x0101) { vcs_step = 8; addr += (u32)n * 4; }
+                    else if ((reg[R_SCRCTL] & 0x0101) == 0x0101) { vcs_step = 8; addr += (u32)n * 4; }
                     vcs = &sat->vdp2_vram[addr & VRAM_MASK & ~3u];
                 }
             }
@@ -1314,14 +1349,8 @@ void vdp2_render_line(saturn_t *sat, int line)
                     rgb = brgb;
                     info = binfo;
                 } else {
-                    /* the column's offset moves the screen by whole
-                     * dots: its fraction does not carry into the line's
-                     * own. Rockman X3's movie keeps small fractions there
-                     * while line scroll places each line at a fractional
-                     * Y; added up they reached the next row of its bitmap
-                     * in some columns, which showed as stripes. */
                     if (vcs)
-                        y += be_read(vcs + (x >> 3) * vcs_step, 4) & 0x07FF0000;
+                        y += be_read(vcs + (x >> 3) * vcs_step, 4) & 0x07FFFF00;
                     ok = layer_pixel(sat, L, xf >> 16, y >> 16, &cell, &rgb, &info);
                 }
                 if (blur_me) {

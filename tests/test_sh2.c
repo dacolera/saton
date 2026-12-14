@@ -1429,28 +1429,23 @@ static void test_vdp2_render(void)
     vdp2_render_line(sat, 1);
     CHECK_EQ(fb[VDP2_MAX_W + 0], 0xF80000);
     saturn_write(sat, 0x05F80070, 0, 2);
-    /* past the right edge the dots go on in the next row (Rockman X3
-     * keeps its movie 320 dots a line, one line after the other) */
-    saturn_write(sat, 0x05F80070, 507, 2);        /* scroll x = 507 */
-    vdp2_render_line(sat, 0);
-    CHECK_EQ(fb[10], 0xF80000);                   /* dot 517 of row 0 is (5,1) */
-    CHECK_EQ(fb[5], 0x0000F8);
-    saturn_write(sat, 0x05F80070, 0, 2);
 
-    /* vertical cell scroll moves by whole dots: its fraction added to the
-     * screen's does not reach the next row (Rockman X3's movie) */
+    /* vertical cell scroll: each column reads one table entry per slot
+     * the cycle pattern of the table's bank gives the screen, and the
+     * screen keeps the last; two NBG0 slots step over two entries a
+     * column and take the second (Rockman X3's movie) */
     saturn_write(sat, 0x05F8009A, 0x0001, 2);     /* SCRCTL: NBG0 cell scroll */
     saturn_write(sat, 0x05F8009E, 0x2000, 2);     /* table at VRAM 0x4000 */
-    saturn_write(sat, 0x05E04002, 0xC000, 2);     /* first column: 0.75 */
-    saturn_write(sat, 0x05F80076, 0x4000, 2);     /* scroll y = 0.25 */
+    saturn_write(sat, 0x05E04004, 0x0001, 2);     /* second entry: 1.0 */
+    saturn_write(sat, 0x05F80012, 0xCFFF, 2);     /* CYCA0U: one NBG0 table slot */
     vdp2_render_line(sat, 0);
-    CHECK_EQ(fb[5], 0x0000F8);                    /* still row 0, not (5,1) */
-    saturn_write(sat, 0x05E04000, 0x0001, 2);     /* first column: 1.75 */
+    CHECK_EQ(fb[0], 0xF80000);                    /* first entry, 0: row 0 */
+    saturn_write(sat, 0x05F80012, 0xCCFF, 2);     /* two slots */
     vdp2_render_line(sat, 0);
-    CHECK_EQ(fb[5], 0xF80000);                    /* a whole dot down: row 1 */
-    saturn_write(sat, 0x05E04000, 0, 2);
-    saturn_write(sat, 0x05E04002, 0, 2);
-    saturn_write(sat, 0x05F80076, 0, 2);
+    CHECK_EQ(fb[0], 0x0000F8);                    /* second entry, 1: row 1 */
+    CHECK_EQ(fb[5], 0xF80000);
+    saturn_write(sat, 0x05F80012, 0, 2);
+    saturn_write(sat, 0x05E04004, 0, 2);
     saturn_write(sat, 0x05F8009A, 0, 2);
 
     /* the bitmap moved to VRAM B0, where NBG0 has no slot: it reads zero
