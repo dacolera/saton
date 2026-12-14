@@ -578,7 +578,10 @@ static u32 cache_peek(sh2_t *s, u32 addr, unsigned size)
 
     if (way >= 0)
         return be_read(cache_data(s, addr, way) + (addr & 15), size);
-    return be_read(s->bus.rpage[(addr >> 19) & 0xFF] + (addr & 0x7FFFF), size);
+    const u8 *page = s->bus.rpage[(addr >> 19) & 0xFF];
+    if (!page)
+        return 0;
+    return be_read(page + (addr & 0x7FFFF), size);
 }
 
 /* The instructions from pc for len bytes being fetched, line by line. */
