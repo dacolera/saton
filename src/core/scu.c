@@ -419,6 +419,7 @@ static void dsp_dma(saturn_t *sat, u32 op)
 
     if (!(op & 0x1000)) { /* external bus -> DSP */
         u32 addr = d->ra0 << 2;
+        u32 step = add ? (1u << add) : 0;
         for (u32 i = 0; i < count; i++) {
             u32 v = saturn_read(sat, addr & 0x07FFFFFF, 4);
             if (sel < 4) {
@@ -427,7 +428,7 @@ static void dsp_dma(saturn_t *sat, u32 op)
             } else if (sel == 4) {
                 d->program[(u8)i] = v;
             }
-            if (add) addr += 4;
+            addr += step < 4 && step ? 4 : step;
         }
         if (!hold) d->ra0 = addr >> 2;
     } else if (sel < 4) { /* DSP -> external bus */
