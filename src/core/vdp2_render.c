@@ -295,7 +295,7 @@ static inline u32 apply_offset(u32 rgb, const int ofs[3])
  * there is zero. An undivided VRAM A or B follows the pattern of its first
  * half, high resolution has only the first four slots, and banks holding
  * rotation data are not read by the normal screens. */
-static void cycle_deny(const u16 *reg, int n, u8 *pn, u8 *cp)
+static void cycle_deny(const u16 *reg, int n, int depth, u8 *pn, u8 *cp)
 {
     const u16 ramctl = reg[R_RAMCTL], bgon = reg[R_BGON];
     const int slots = (reg[R_TVMD] & 2) ? 4 : 8;
@@ -305,12 +305,17 @@ static void cycle_deny(const u16 *reg, int n, u8 *pn, u8 *cp)
         int src = b;
         if (b == 1 && !(ramctl & 0x100)) src = 0;
         if (b == 3 && !(ramctl & 0x200)) src = 2;
-        bool has_pn = false, has_cp = false;
+        /* character pattern reads a depth needs in a bank: 1 slot for 16
+         * colours, 2 for 256, 4 for 2048 and RGB555, 8 for RGB888 */
+        static const int need[5] = { 1, 2, 4, 4, 8 };
+        bool has_pn = false;
+        int cp_slots = 0;
         for (int t = 0; t < slots; t++) {
             unsigned code = (reg[R_CYCA0L + src * 2 + (t >> 2)] >> (12 - 4 * (t & 3))) & 0xF;
             has_pn |= code == (unsigned)n;
-            has_cp |= code == (unsigned)n + 4;
+            cp_slots += code == (unsigned)n + 4;
         }
+        bool has_cp = cp_slots >= need[depth > 4 || depth < 0 ? 0 : depth];
         bool rot = ((bgon & 0x10) && ((ramctl >> (2 * src)) & 3))
                 || ((bgon & 0x30) == 0x30 && b >= 2);
         if (!has_pn || rot) *pn |= (u8)(1u << b);
@@ -438,7 +443,7 @@ static void setup_layer(saturn_t *sat, int n, layer_t *L)
     /* bitmaps too: Aquazone shows a 1024x256 RGB bitmap over all of VRAM
      * with slots only in VRAM A0, and the rest stays clear. The pattern is
      * read for each line, so films that swap it mid frame still show. */
-    cycle_deny(reg, n, &L->pn_deny, &L->cp_deny);
+    cycle_deny(reg, n, L->depth, &L->pn_deny, &L->cp_deny);
 }
 
 /* ---- rotation scroll screen RBG0 ----------------------------------------
