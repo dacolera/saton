@@ -404,6 +404,91 @@ static void test_scsp_slots(void)
     saturn_destroy(sat);
 }
 
+/* Sets up slot n to play a 16 bit loop of eight samples at addr at its
+ * natural rate, instant attack, full level, centre (send 0 keeps it out
+ * of the mix). */
+static void slot_setup(saturn_t *sat, int n, u32 addr, u32 send)
+{
+    u32 r = 0x25B00000 + (u32)n * 0x20;
+    saturn_write(sat, r + 0x02, addr, 2);
+    saturn_write(sat, r + 0x04, 0, 2);
+    saturn_write(sat, r + 0x06, 8, 2);
+    saturn_write(sat, r + 0x08, 0x001F, 2);
+    saturn_write(sat, r + 0x0A, 0x3C1F, 2);
+    saturn_write(sat, r + 0x16, send, 2);
+}
+
+static void test_scsp_fm_lfo(void)
+{
+    saturn_t *sat = saturn_create();
+    if (!sat) { fails++; puts("FAIL: saturn_create"); return; }
+    saturn_reset(sat);
+    saturn_write(sat, 0x25B00400, 0x000F, 2);
+    for (unsigned i = 0; i < 64; i++) {
+        saturn_write(sat, 0x25A01000 + i * 2, i * 100, 2); /* ramp */
+        saturn_write(sat, 0x25A02000 + i * 2, 0x0800, 2);  /* constant 2048 */
+        saturn_write(sat, 0x25A03000 + i * 2, 0x4000, 2);  /* constant 16384 */
+    }
+
+    /* the sound stack: each slot's last two outputs, unless STWINH */
+    slot_setup(sat, 0, 0x1000, 0xE000);
+    saturn_write(sat, 0x25B00006, 40, 2);
+    saturn_write(sat, 0x25B0002C, 0x0200, 2); /* slot 1: STWINH */
+    saturn_write(sat, 0x25B00602, 0x1234, 2);
+    saturn_write(sat, 0x25B00642, 0x1234, 2);
+    saturn_write(sat, 0x25B00000, 0x1820, 2);
+    run_samples(sat, 6);
+    u32 x = saturn_read(sat, 0x25B00600, 2), y = saturn_read(sat, 0x25B00640, 2);
+    CHECK_EQ((x == 400 && y == 500) || (x == 500 && y == 400), 1);
+    CHECK_EQ(saturn_read(sat, 0x25B00602, 2), 0x1234);
+    CHECK_EQ(saturn_read(sat, 0x25B00642, 2), 0x1234);
+    saturn_write(sat, 0x25B0002C, 0x0000, 2);
+    run_samples(sat, 1);
+    CHECK_EQ(saturn_read(sat, 0x25B00602, 2) == 0 || saturn_read(sat, 0x25B00642, 2) == 0, 1);
+    saturn_write(sat, 0x25B00000, 0x1000, 2); /* all off */
+    run_samples(sat, 400);
+
+    /* FM: slot 0 stacks 2048 without being heard; slot 1 reads the ramp
+     * shifted by 2048 * 2^MDL / 32768 = 2 samples (MDL 5) */
+    slot_setup(sat, 0, 0x2000, 0x0000);
+    slot_setup(sat, 1, 0x1000, 0xE000);
+    saturn_write(sat, 0x25B00026, 40, 2);
+    saturn_write(sat, 0x25B0002E, 0x5000 | 0x1F << 6 | 0x3F, 2); /* MDL 5, slot 0 latest and past */
+    saturn_write(sat, 0x25B00000, 0x0820, 2);
+    saturn_write(sat, 0x25B00020, 0x1820, 2);
+    run_samples(sat, 12);
+    for (int k = 2; k < 12; k++)
+        CHECK_EQ(sat->scsp.audio[k * 2], (k + 2) * 100);
+    saturn_write(sat, 0x25B0002E, 0x0000, 2);
+    saturn_write(sat, 0x25B00020, 0x0020, 2);
+    saturn_write(sat, 0x25B00000, 0x1000, 2);
+    run_samples(sat, 400);
+
+    /* vibrato: an LFO held at its start sits at the bottom of the swing,
+     * 494 cents down with PLFOS 7, so 100 samples go about 75 on */
+    slot_setup(sat, 2, 0x1000, 0x0000);
+    saturn_write(sat, 0x25B00046, 0x7FFF, 2);
+    saturn_write(sat, 0x25B00052, 0x80E0, 2); /* LFORE, sawtooth, PLFOS 7 */
+    saturn_write(sat, 0x25B00040, 0x1820, 2);
+    run_samples(sat, 100);
+    u32 at = (u32)(sat->scsp.slot[2].phase >> 18);
+    CHECK_EQ(at >= 74 && at <= 76, 1);
+    saturn_write(sat, 0x25B00040, 0x1000, 2);
+    run_samples(sat, 400);
+
+    /* tremolo: a square wave at 172.3 Hz with ALFOS 7 is 24 dB down for
+     * the second half of each turn (about 128 samples in) */
+    slot_setup(sat, 3, 0x3000, 0xE000);
+    saturn_write(sat, 0x25B00072, 0x8000, 2); /* hold the LFO at its start */
+    saturn_write(sat, 0x25B00072, 0x7C0F, 2); /* LFOF 1F, square, ALFOS 7 */
+    saturn_write(sat, 0x25B00060, 0x1820, 2);
+    run_samples(sat, 150);
+    CHECK_EQ(sat->scsp.audio[10 * 2], 16384);
+    CHECK_EQ(sat->scsp.audio[140 * 2] > 900 && sat->scsp.audio[140 * 2] < 1200, 1);
+
+    saturn_destroy(sat);
+}
+
 static void test_scsp_dsp(void)
 {
     static const int expect[10] = { 0, 500, 1000, 1500, 2000, 2500, 3000, 3500, 2000, 2500 };
@@ -463,6 +548,7 @@ int main(void)
     test_exceptions();
     test_scsp();
     test_scsp_slots();
+    test_scsp_fm_lfo();
     test_scsp_dsp();
 
     printf("%d checks, %d failures\n", checks, fails);

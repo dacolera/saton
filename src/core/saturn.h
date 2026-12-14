@@ -177,12 +177,15 @@ typedef struct scsp_slot {
     int  eg_state;         /* 0 attack, 1 decay 1, 2 decay 2, 3 release */
     u32  eg;               /* attenuation, 10.16 fixed point, 0 = loudest */
     u64  phase;            /* sample position, 18 fractional bits */
+    u32  lfo;              /* LFO position, one turn in 32 bits */
+    u8   lfo_noise;        /* noise wave value, new each 1/256 of a turn */
 } scsp_slot_t;
 
 /* SCSP: registers, timers, interrupts and the 32 PCM slots. */
 typedef struct scsp {
     scsp_slot_t slot[32];
     u32  noise;
+    u32  sous_gen;         /* which half of the sound stack this sample writes */
 
     /* effect DSP */
     s32  mixs[16];         /* slot sends into the DSP, 20 bit */
