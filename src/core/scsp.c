@@ -492,6 +492,13 @@ static void mix_sample(saturn_t *sat)
                 output(s, s->efreg[n], (out >> 5) & 7, out & 31, &left, &right);
         }
     }
+    /* DAC18B sends 18 bit words to a converter that takes 16: the
+     * console's then plays the sound four times louder, clipped
+     * (Virtua Fighter 2 sets it, and plays its CD music 16 dB down) */
+    if (be_read(&s->reg[0x400], 2) & 0x0100) {
+        left *= 4;
+        right *= 4;
+    }
     if (s->audio_len < SCSP_AUDIO_MAX) {
         s->audio[s->audio_len * 2]     = (s16)(left  > 32767 ? 32767 : left  < -32768 ? -32768 : left);
         s->audio[s->audio_len * 2 + 1] = (s16)(right > 32767 ? 32767 : right < -32768 ? -32768 : right);
