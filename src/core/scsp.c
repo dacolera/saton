@@ -8,7 +8,11 @@
  * The effect DSP runs its 128 step program once per sample on the slots'
  * effect sends and its outputs are mixed back in.
  *
- * Not done yet: FM between slots, the LFOs, DMA and MIDI. Envelope times follow the shape of the chip's rate table
+ * Each slot also has an LFO for vibrato and tremolo, and can shift where
+ * it reads by what other slots (or itself) played: the sound stack keeps
+ * the last two outputs of every slot for that frequency modulation.
+ *
+ * Not done yet: DMA and MIDI. Envelope times follow the shape of the chip's rate table
  * (halving every four rate steps) rather than its exact step pattern. */
 #include "saturn.h"
 
@@ -60,6 +64,19 @@ static void update_irq(saturn_t *sat)
 static u16 gain_tab[64];            /* 2^(-i/64), 1.0 = 4096 */
 static u32 decay_step[64];          /* attenuation added per sample */
 static u32 attack_mul[64];          /* fraction of the level removed per sample, 16.16 */
+static u32 lfo_step[32];            /* LFO turn per sample, a full turn = 2^32 */
+static u32 pitch_lfo_mul[8][256];   /* pitch factor by PLFOS and wave value, 16.16 */
+
+/* e^x for the small arguments the pitch LFO needs */
+static double exp_small(double x)
+{
+    double sum = 1.0, term = 1.0;
+    for (int k = 1; k < 16; k++) {
+        term *= x / k;
+        sum += term;
+    }
+    return sum;
+}
 
 static void build_tables(void)
 {
@@ -83,6 +100,20 @@ static void build_tables(void)
         decay_step[r] = (u32)((double)EG_MAX / decay_samples);
         attack_mul[r] = r >= 62 || mul > 65536.0 ? 65536 : (u32)mul;
     }
+
+    /* LFO frequencies in Hz by LFOF, and the pitch swing in cents at the
+     * wave's peak by PLFOS (ST-077, tables 4.21 and 4.24) */
+    static const double lfo_hz[32] = {
+        0.17, 0.19, 0.23, 0.27, 0.34, 0.39, 0.45, 0.55, 0.68, 0.78, 0.92, 1.10, 1.39, 1.60, 1.87, 2.27,
+        2.87, 3.31, 3.92, 4.79, 6.15, 7.18, 8.6, 10.8, 14.4, 17.2, 21.5, 28.7, 43.1, 57.4, 86.1, 172.3 };
+    static const double cents[8] = { 0, 7, 13.5, 27, 55, 112, 230, 494 };
+    for (int f = 0; f < 32; f++)
+        lfo_step[f] = (u32)(lfo_hz[f] * 4294967296.0 / 44100.0);
+    for (int d = 0; d < 8; d++)
+        for (int v = 0; v < 256; v++) {
+            double octaves = cents[d] * (double)(s8)v / 128.0 / 1200.0;
+            pitch_lfo_mul[d][v] = (u32)(65536.0 * exp_small(octaves * 0.69314718056) + 0.5);
+        }
 }
 
 static u32 slot_reg(const scsp_t *s, int n, u32 off) { return be_read(&s->reg[(u32)n * 0x20 + off], 2); }
@@ -194,6 +225,17 @@ static void output(const scsp_t *s, s32 v, u32 level, u32 pan, s32 *left, s32 *r
     *right += apply_att(v, att + (pan & 0x10 ? side : 0));
 }
 
+/* LFO wave value 0-255 at a position 0-255 */
+static u32 lfo_wave(const scsp_slot_t *sl, u32 wave, u32 pos)
+{
+    switch (wave) {
+    case 0:  return pos;                                     /* sawtooth */
+    case 1:  return pos < 128 ? 0 : 255;                     /* square */
+    case 2:  return pos < 128 ? pos * 2 : 511 - pos * 2;     /* triangle */
+    default: return sl->lfo_noise;                           /* noise */
+    }
+}
+
 /* Advances one slot by one output sample and adds it to the mix. */
 static void slot_run(saturn_t *sat, int n, s32 *left, s32 *right)
 {
@@ -202,7 +244,7 @@ static void slot_run(saturn_t *sat, int n, s32 *left, s32 *right)
     u32 ctl = slot_reg(s, n, 0x00), pitch = slot_reg(s, n, 0x10), out = slot_reg(s, n, 0x16);
     u32 start = ((ctl & 15) << 16) | slot_reg(s, n, 0x02);
     u32 lsa = slot_reg(s, n, 0x04), lea = slot_reg(s, n, 0x06);
-    u32 pos = (u32)(sl->phase >> 18), frac = (u32)(sl->phase >> 4) & 0x3FFF;
+    u32 pos, frac;
     int oct = (int)((pitch >> 11) & 15);
     /* FNS is the fraction under a leading one. Bit 10, which the manual
      * leaves out, turns that leading one off: voices streamed at a
@@ -210,25 +252,62 @@ static void slot_run(saturn_t *sat, int n, s32 *left, s32 *right)
      * 10), which plays at 11025 Hz, not 33075. */
     u64 inc = (u64)((pitch & 0x7FF) ^ 0x400) << 8;
 
+    /* LFO: sawtooth, square, triangle or noise, 256 steps a turn. The
+     * pitch side is the same wave with its top bit turned over, so it
+     * swings both ways around the note. */
+    u32 lfo_reg = slot_reg(s, n, 0x12);
+    if (lfo_reg & 0x8000) { /* LFORE holds it at the start */
+        sl->lfo = 0;
+    } else {
+        u32 was = sl->lfo >> 24;
+        sl->lfo += lfo_step[(lfo_reg >> 10) & 31];
+        if (sl->lfo >> 24 != was) {
+            s->noise = (s->noise >> 1) | (((s->noise ^ (s->noise >> 3)) & 1) << 16);
+            sl->lfo_noise = (u8)s->noise;
+        }
+    }
+    u32 lpos = sl->lfo >> 24;
+    u32 alfo = lfo_wave(sl, (lfo_reg >> 3) & 3, lpos);
+    u32 plfo = lfo_wave(sl, (lfo_reg >> 8) & 3, lpos) ^ 0x80;
+
+    /* FM: the average of two sound stack entries, scaled by MDL, moves
+     * where the sample is read (by up to 2^MDL samples at full scale) */
+    u32 sp = (s->sous_gen * 32 + (u32)n) & 63;
+    u32 fm = slot_reg(s, n, 0x0E), mdl = fm >> 12;
+    s64 read = (s64)sl->phase;
+    if (mdl > 4) {
+        s32 x = (s16)stored(s, 0x600 + ((sp + ((fm >> 6) & 63)) & 63) * 2);
+        s32 y = (s16)stored(s, 0x600 + ((sp + (fm & 63)) & 63) * 2);
+        read += (s64)((x + y) >> 1) * ((s64)1 << (mdl + 3));
+    }
+    pos = (u32)(read >> 18);
+    frac = (u32)(read >> 4) & 0x3FFF;
+
     /* the sample, linearly interpolated */
     s32 a = slot_wave(sat, ctl, start, pos);
     s32 b = slot_wave(sat, ctl, start, sl->reverse ? (pos ? pos - 1 : 0) : pos + 1);
     s32 v = a + (((b - a) * (s32)frac) >> 14);
 
-    /* level: envelope, total level, send level and pan, all in 6/64 dB
-     * steps; SDIR sends the sample out without envelope or total level */
+    /* level: envelope, LFO tremolo, total level, send level and pan, all
+     * in 6/64 dB steps (ALFOS 7 swings 24 dB); SDIR sends the sample out
+     * without envelope or total level */
     u32 eg = sl->eg_state == 0 && (slot_reg(s, n, 0x08) & 0x20) ? 0 : sl->eg >> 16;
+    u32 alfos = lfo_reg & 7;
     u32 disdl = out >> 13, pan = (out >> 8) & 31;
     u32 imxl = slot_reg(s, n, 0x14) & 7;
     u32 r0c = slot_reg(s, n, 0x0C);
     if (!(r0c & 0x100))
-        v = apply_att(v, eg + (r0c & 0xFF) * 4);
+        v = apply_att(v, eg + (r0c & 0xFF) * 4 + (alfos ? alfo >> (7 - alfos) : 0));
+    if (!(r0c & 0x200)) /* STWINH keeps it off the sound stack */
+        be_write(&s->reg[0x600 + sp * 2], (u32)(v > 32767 ? 32767 : v < -32768 ? -32768 : v) & 0xFFFF, 2);
     output(s, v, disdl, pan, left, right);
     if (imxl) /* effect send into one of the DSP inputs */
         s->mixs[(slot_reg(s, n, 0x14) >> 3) & 15] += (v << 4) >> (7 - imxl);
 
     /* next position */
     if (oct & 8) inc >>= 16 - oct; else inc <<= oct;
+    if (lfo_reg & 0xE0) /* PLFOS: vibrato */
+        inc = (inc * pitch_lfo_mul[(lfo_reg >> 5) & 7][plfo]) >> 16;
     if (!sl->reverse) {
         sl->phase = (sl->phase + inc) & ((1ull << 34) - 1); /* a 16 bit sample counter */
         pos = (u32)(sl->phase >> 18);
@@ -376,9 +455,13 @@ static void mix_sample(saturn_t *sat)
     s32 left = 0, right = 0;
 
     memset(s->mixs, 0, sizeof s->mixs);
-    for (int n = 0; n < 32; n++)
+    for (int n = 0; n < 32; n++) {
         if (s->slot[n].on)
             slot_run(sat, n, &left, &right);
+        else if (!(slot_reg(s, n, 0x0C) & 0x200)) /* a silent slot stacks a zero */
+            be_write(&s->reg[0x600 + ((s->sous_gen * 32 + (u32)n) & 63) * 2], 0, 2);
+    }
+    s->sous_gen ^= 1;
 
     /* The external input is the CD drive's audio. Its two channels go to
      * the output through the effect send level and pan of slots 16 and 17,
