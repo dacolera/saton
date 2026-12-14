@@ -333,7 +333,7 @@ static void slot_run(saturn_t *sat, int n, s32 *left, s32 *right)
                 else if (lea < lsa) sl->phase = (u64)lsa << 18;
             }
             break;
-        case 2: if (pos >= lsa) { sl->reverse = true; sl->phase = (u64)lea << 18; } break;
+        case 2: if (pos >= lea) { sl->reverse = true; sl->phase = (u64)lea << 18; } break;
         default: if (pos >= lea) { sl->reverse = true; sl->phase = (u64)lea << 18; } break;
         }
     } else {
