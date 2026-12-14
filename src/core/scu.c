@@ -23,6 +23,13 @@ static void update(saturn_t *sat)
         if ((pending >> bit) & 1 && (best < 0 || int_level[bit] > int_level[best]))
             best = bit;
 
+    /* external interrupt 0 from the A-bus: level 7, vector 0x50, masked
+     * by IMS bit 15 */
+    if (((s->ist >> 16) & 1) && !(s->ims & 0x8000) && (best < 0 || int_level[best] < 7)) {
+        s->irq_bit = 16;
+        sh2_set_irl(&sat->master, 7, 0x50);
+        return;
+    }
     s->irq_bit = best;
     if (best >= 0)
         sh2_set_irl(&sat->master, int_level[best], 0x40u + (unsigned)best);

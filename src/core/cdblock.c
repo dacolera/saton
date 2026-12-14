@@ -203,6 +203,15 @@ static bool filter_pass(const cd_filter_t *f, const cd_sector_t *s)
 }
 
 /* Reads the sector under the pickup and routes it through the filters. */
+/* The CD block's interrupt line to the SCU, external interrupt 0 of the
+ * A-bus: raised while a HIRQ bit the mask lets through is set. */
+static void cdblock_update_irq(saturn_t *sat)
+{
+    cdblock_t *cd = &sat->cd;
+    if (cd->hirq & cd->hirq_mask)
+        scu_raise(sat, 16);
+}
+
 static void play_sector(saturn_t *sat)
 {
     cdblock_t *cd = &sat->cd;
@@ -277,6 +286,7 @@ static void play_sector(saturn_t *sat)
         if (cd->file_play)
             cd->hirq |= HIRQ_EFLS;
     }
+    cdblock_update_irq(sat);
 }
 
 /* ---- file system (ISO 9660) --------------------------------------------------- */
@@ -873,6 +883,7 @@ static void execute(saturn_t *sat)
     }
 
     cd->hirq |= hirq;
+    cdblock_update_irq(sat);
 }
 
 /* ---- data transfer ------------------------------------------------------------------- */
@@ -955,7 +966,7 @@ void cdblock_write(saturn_t *sat, u32 addr, u32 value, unsigned size)
 
     switch (a & 0x3C) {
     case 0x08: cd->hirq &= (u16)value; break;
-    case 0x0C: cd->hirq_mask = (u16)value; break;
+    case 0x0C: cd->hirq_mask = (u16)value; cdblock_update_irq(sat); break;
     case 0x18: cd->cr[0] = (u16)value; cd->host_busy = true; break; /* a command is being written */
     case 0x1C: cd->cr[1] = (u16)value; break;
     case 0x20: cd->cr[2] = (u16)value; break;
@@ -1009,6 +1020,7 @@ void cdblock_tick(saturn_t *sat, int cycles)
     else if (!cd->host_busy)
         report(cd, cd->status | ST_PERIODIC);
     cd->hirq |= HIRQ_SCDQ;
+    cdblock_update_irq(sat);
 }
 
 void cdblock_reset(saturn_t *sat)
