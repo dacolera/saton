@@ -145,6 +145,7 @@ static void key_on_execute(saturn_t *sat)
 
         if (want && (!sl->on || sl->eg_state == 3)) {
             sl->on = true;
+            sl->stopped = false;
             sl->reverse = false;
             sl->phase = 0;
             sl->eg_state = 0;
@@ -180,7 +181,9 @@ static void slot_envelope(const scsp_t *s, int n, scsp_slot_t *sl)
         sl->eg += decay_step[eg_rate(s, n, r0a & 31)];
         break;
     }
-    if (sl->eg >= EG_MAX) { sl->eg = EG_MAX; sl->on = false; }
+    /* only a release that dies away frees the slot: one still keyed on
+     * stays so, silent, and a later KYONEX does not start it again */
+    if (sl->eg >= EG_MAX) { sl->eg = EG_MAX; if (sl->eg_state == 3) sl->on = false; }
 }
 
 static s32 slot_wave(saturn_t *sat, u32 ctl, u32 start, u32 pos)
@@ -286,7 +289,7 @@ static void slot_run(saturn_t *sat, int n, s32 *left, s32 *right)
     /* the sample, linearly interpolated */
     s32 a = slot_wave(sat, ctl, start, pos);
     s32 b = slot_wave(sat, ctl, start, sl->reverse ? (pos ? pos - 1 : 0) : pos + 1);
-    s32 v = a + (((b - a) * (s32)frac) >> 14);
+    s32 v = sl->stopped ? 0 : a + (((b - a) * (s32)frac) >> 14);
 
     /* level: envelope, LFO tremolo, total level, send level and pan, all
      * in 6/64 dB steps (ALFOS 7 swings 24 dB); SDIR sends the sample out
@@ -308,11 +311,19 @@ static void slot_run(saturn_t *sat, int n, s32 *left, s32 *right)
     if (oct & 8) inc >>= 16 - oct; else inc <<= oct;
     if (lfo_reg & 0xE0) /* PLFOS: vibrato */
         inc = (inc * pitch_lfo_mul[(lfo_reg >> 5) & 7][plfo]) >> 16;
-    if (!sl->reverse) {
+    if (sl->stopped) {
+        /* nothing more to read */
+    } else if (!sl->reverse) {
         sl->phase = (sl->phase + inc) & ((1ull << 34) - 1); /* a 16 bit sample counter */
         pos = (u32)(sl->phase >> 18);
         switch ((ctl >> 5) & 3) {
-        case 0: if (pos >= lea) sl->on = false; break;
+        case 0: /* loop off: the reading stops at the end, the envelope and
+                 * the key stay as they are until a key off (ST-077, LPCTL).
+                 * Ending the slot there let the next KYONEX, from any slot,
+                 * start it again: Sega Rally's menu sounds played over and
+                 * over. */
+            if (pos >= lea) sl->stopped = true;
+            break;
         case 1: /* back by the loop's length: with the end on the start
                  * that is nothing, and the counter runs on through all
                  * 65536 samples. Streamed sound plays a 128K ring of 16

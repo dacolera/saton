@@ -393,11 +393,12 @@ static void test_scsp_slots(void)
     CHECK_EQ(sat->scsp.slot[0].on, 0);
     CHECK_EQ(sat->scsp.audio[399 * 2], 0);
 
-    /* without a loop the slot ends at the loop end address */
+    /* without a loop the reading stops at the loop end address; the
+     * slot itself waits for its key off */
     saturn_write(sat, 0x25B00010, 0x0000, 2);
     saturn_write(sat, 0x25B00000, 0x1800, 2);
     run_samples(sat, 20);
-    CHECK_EQ(sat->scsp.slot[0].on, 0);
+    CHECK_EQ(sat->scsp.slot[0].stopped, 1);
     CHECK_EQ(sat->scsp.audio[7 * 2], 7000);
     CHECK_EQ(sat->scsp.audio[8 * 2], 0);
 

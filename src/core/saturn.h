@@ -174,6 +174,7 @@ typedef struct cdblock {
 
 typedef struct scsp_slot {
     bool on, reverse;
+    bool stopped;          /* loop off and past its end: reads no more, keeps its envelope */
     int  eg_state;         /* 0 attack, 1 decay 1, 2 decay 2, 3 release */
     u32  eg;               /* attenuation, 10.16 fixed point, 0 = loudest */
     u64  phase;            /* sample position, 18 fractional bits */
