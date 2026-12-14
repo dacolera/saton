@@ -525,12 +525,19 @@ void vdp1_frame_change(saturn_t *sat)
 
     vdp2_flush(sat); /* the frame buffer on display is about to change */
     bool automatic = !(v->reg[R_FBCR] & 2);
+    /* VBE goes only with FCM and FCT set (ST-013, 4.2): erase and change.
+     * For as long as it is on, every blanking erases and changes, with or
+     * without a new FBCR write. Panzer Dragoon sets it at VBlank-IN of each
+     * frame and clears it again after VBlank-OUT, writing FBCR only now and
+     * then; changing only on the writes left its subtitles on every other
+     * frame. */
+    bool vbe = blank_erase(v);
 
-    if (v->erase_pending || blank_erase(v))
+    if (v->erase_pending || vbe)
         erase(sat, v->draw ^ 1);
     v->vbe_latched = false;
 
-    if (automatic || v->manual_change)
+    if (automatic || v->manual_change || vbe)
         change_frame(sat);
     v->erase_pending = automatic || v->manual_erase;
     v->manual_change = v->manual_erase = false;
