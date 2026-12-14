@@ -91,6 +91,7 @@ typedef struct vdp1 {
     bool manual_change, manual_erase;
     bool erase_pending;    /* the buffer on screen is erased when it leaves it */
     bool vbe_latched;      /* VBE was set at VBlank-OUT: the blanking erases */
+    bool changed_early;    /* a manual change was done after VBlank-OUT, before the change point */
     u16  edsr, copr, lopr;
     int  local_x, local_y;
     int  sys_x, sys_y;                 /* system clipping, lower right */

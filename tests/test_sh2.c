@@ -2536,6 +2536,20 @@ static void test_vdp1_budget(void)
     vdp1_frame_change(sat);
     CHECK_EQ(sat->vdp1.fb[shown ^ 1][0], 0x55);               /* the new picture stays */
 
+    /* and with VBE still set at the change point there is no second
+     * change in the same blanking (All-Star Baseball '97) */
+    saturn_write(sat, 0x05D00000, 8, 2);                      /* TVMR: VBE */
+    saturn_write(sat, 0x05D00002, 3, 2);                      /* FBCR: change */
+    sat->vdp2.line = last;
+    vdp1_vblank_out(sat);
+    int drawing = sat->vdp1.draw ^ 1;
+    saturn_write(sat, 0x05D00004, 1, 2);                      /* PTMR: draw now */
+    CHECK_EQ(sat->vdp1.draw, drawing);
+    draw_done(sat);
+    vdp1_frame_change(sat);
+    CHECK_EQ(sat->vdp1.draw, drawing);
+    saturn_write(sat, 0x05D00000, 0, 2);
+
     saturn_destroy(sat);
 }
 
@@ -2910,6 +2924,23 @@ static void test_vdp1_manual(void)
     CHECK_EQ(FB_PX(sat, shown, 70, 70), 0);
     draw_done(sat);
     vdp1_frame_change(sat);                    /* and no second change */
+    CHECK_EQ(sat->vdp1.draw, shown);
+
+    /* VBE alone, the change asked for some frames before: erase and
+     * change still go together, every frame VBE is on (Panzer Dragoon) */
+    shown = sat->vdp1.draw ^ 1;
+    be_write(&sat->vdp1.fb[shown][(80 * 512 + 80) * 2], 0x2222, 2);
+    be_write(&sat->vdp1.fb[shown ^ 1][(80 * 512 + 80) * 2], 0x3333, 2);
+    saturn_write(sat, 0x05D00000, 8, 2);       /* VBE, from VBlank-IN */
+    vdp1_vblank_out(sat);
+    vdp1_frame_change(sat);
+    draw_done(sat);
+    CHECK_EQ(sat->vdp1.draw, shown);           /* the erased one is drawn on */
+    CHECK_EQ(FB_PX(sat, shown, 80, 80), 0);
+    CHECK_EQ(FB_PX(sat, shown ^ 1, 80, 80), 0x3333); /* the drawn one is shown */
+    saturn_write(sat, 0x05D00000, 0, 2);
+    vdp1_vblank_out(sat);
+    vdp1_frame_change(sat);                    /* VBE off, no request: nothing */
     CHECK_EQ(sat->vdp1.draw, shown);
 
     saturn_destroy(sat);
