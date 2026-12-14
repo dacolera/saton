@@ -74,6 +74,42 @@ static bool texel(const cmd_t *c, int u, int v, u16 *pix)
     }
 }
 
+/* End codes, when enabled: the texels of a texture row before its first
+ * end code are drawn, those between the first and the second are not, and
+ * the second ends the row. Returns the first texel of row v not drawn for
+ * this reason, or the row's width. */
+static int row_end(const cmd_t *c, int v)
+{
+    const saturn_t *sat = c->sat;
+    const u8 *vram = sat->vdp1_vram;
+    int seen = 0, first = c->w;
+
+    if (!c->textured || (c->pmod & 0x80))
+        return c->w;
+    for (int u = 0; u < c->w; u++) {
+        bool end;
+        switch ((c->pmod >> 3) & 7) {
+        case 0: case 1: {
+            u32 dot = vram[(c->src + (u32)v * (u32)(c->w / 2) + (u32)(u / 2)) & VRAM_MASK];
+            dot = (u & 1) ? (dot & 0xF) : (dot >> 4);
+            end = dot == 0xF;
+            break;
+        }
+        case 2: case 3: case 4:
+            end = vram[(c->src + (u32)v * (u32)c->w + (u32)u) & VRAM_MASK] == 0xFF;
+            break;
+        default:
+            end = vr16(sat, c->src + ((u32)v * (u32)c->w + (u32)u) * 2) == 0x7FFF;
+            break;
+        }
+        if (end && ++seen == 1)
+            first = u;
+        if (seen >= 2)
+            break;
+    }
+    return first;
+}
+
 static inline int clamp5(int v)
 {
     return v < 0 ? 0 : v > 31 ? 31 : v;
@@ -162,11 +198,14 @@ static void draw_rect(const cmd_t *c, int x0, int y0, int dw, int dh, bool xflip
         int y = y0 + j;
         int tv = j * c->h / dh;
         if (yflip) tv = c->h - 1 - tv;
+        int end = row_end(c, tv);
         for (int i = ilo; i <= ihi; i++) {
             int x = x0 + i;
             int tu = i * c->w / dw;
             if (xflip) tu = c->w - 1 - tu;
             u16 pix;
+            if (tu > end)
+                continue;
             if (texel(c, tu, tv, &pix))
                 plot(c, x, y, pix, i * 256 / dw, j * 256 / dh);
         }
@@ -216,6 +255,7 @@ static void draw_line(const cmd_t *c, int x0, int y0, int x1, int y1, int tv, in
         px = n ? x0 + (dx * (lo - 1) + (dx >= 0 ? n / 2 : -n / 2)) / n : x0;
         py = n ? y0 + (dy * (lo - 1) + (dy >= 0 ? n / 2 : -n / 2)) / n : y0;
     }
+    int end = row_end(c, tv);
     for (int j = lo; j <= hi; j++) {
         int x = n ? x0 + (dx * j + (dx >= 0 ? n / 2 : -n / 2)) / n : x0;
         int y = n ? y0 + (dy * j + (dy >= 0 ? n / 2 : -n / 2)) / n : y0;
@@ -224,6 +264,11 @@ static void draw_line(const cmd_t *c, int x0, int y0, int x1, int y1, int tv, in
         u16 pix;
 
         if (xflip) tu = c->w - 1 - tu;
+        if (c->textured && tu > end) {
+            px = x;
+            py = y;
+            continue;
+        }
         if (texel(c, tu, tv, &pix)) {
             /* a diagonal step gets one more pixel so no holes are left */
             if (j && x != px && y != py)
