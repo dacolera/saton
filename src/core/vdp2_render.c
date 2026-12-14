@@ -718,9 +718,16 @@ static bool setup_rbg0(saturn_t *sat, int line, int width, rot_t *R, layer_t *L)
 
     R->mode = reg[R_RPMD] & 3;
     R->hshift = width > 352 ? 1 : 0;
+    /* vertical mosaic on RBG0: every line of a block uses the parameters
+     * of the block's top line */
+    int m_line = line;
+    if ((reg[R_MZCTL] >> 4) & 1) {
+        int v_mosaic = (int)(reg[R_MZCTL] >> 12) + 1;
+        m_line = (line / v_mosaic) * v_mosaic;
+    }
     for (int n = 0; n < 2; n++)
         if (R->mode != (n ? 0 : 1))
-            setup_rparam(sat, n, line, &R->p[n], L);
+            setup_rparam(sat, n, m_line, &R->p[n], L);
     return true;
 }
 
