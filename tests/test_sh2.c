@@ -1429,6 +1429,13 @@ static void test_vdp2_render(void)
     vdp2_render_line(sat, 1);
     CHECK_EQ(fb[VDP2_MAX_W + 0], 0xF80000);
     saturn_write(sat, 0x05F80070, 0, 2);
+    /* past the right edge the dots go on in the next row (Rockman X3
+     * keeps its movie 320 dots a line, one line after the other) */
+    saturn_write(sat, 0x05F80070, 507, 2);        /* scroll x = 507 */
+    vdp2_render_line(sat, 0);
+    CHECK_EQ(fb[10], 0xF80000);                   /* dot 517 of row 0 is (5,1) */
+    CHECK_EQ(fb[5], 0x0000F8);
+    saturn_write(sat, 0x05F80070, 0, 2);
 
     /* the bitmap moved to VRAM B0, where NBG0 has no slot: it reads zero
      * (Aquazone shows a bitmap over all of VRAM with slots only in A0) */

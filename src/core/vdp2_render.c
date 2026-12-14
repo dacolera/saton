@@ -256,9 +256,13 @@ static inline bool layer_pixel(saturn_t *sat, const layer_t *L, u32 x, u32 y, ce
                                u32 *info)
 {
     if (L->bitmap) {
-        x &= (1u << L->bm_ws) - 1;
-        y &= (1u << L->bm_hs) - 1;
-        if (!fetch_dot(sat, L, L->bm_base, (y << L->bm_ws) + x, L->bm_pal, rgb, info))
+        /* the dot's place in the bitmap is y * width + x, wrapped at the
+         * bitmap's size: an X past the right edge goes on into the next
+         * row. Rockman X3 copies its movie frames 320 dots a line, one
+         * after the other, into a 512 wide bitmap and points each line at
+         * its first dot with line scroll. */
+        u32 i = ((y << L->bm_ws) + x) & ((1u << (L->bm_ws + L->bm_hs)) - 1);
+        if (!fetch_dot(sat, L, L->bm_base, i, L->bm_pal, rgb, info))
             return false;
         *info |= L->bm_sp;
         return true;
