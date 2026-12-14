@@ -3217,13 +3217,13 @@ static void test_cdblock(void)
     CHECK_EQ(sat->cd.part_count[0], 3);
     /* copy one sector to partition 5, then move it back */
     saturn_write(sat, 0x05890008, 0, 2);
-    cd_command(sat, 0x6605, 0, 0x0000, 1);
+    cd_command(sat, 0x6505, 0, 0x0000, 1);
     CHECK_EQ(saturn_read(sat, 0x05890008, 2) & 0x100, 0x100); /* ECPY */
     CHECK_EQ(sat->cd.part_count[5], 1);
     CHECK_EQ(sat->cd.part_count[0], 3);
     CHECK_EQ(sat->cd.free_blocks, 196);
     CHECK_EQ(sat->cd.block[sat->cd.part[5][0]].fad, sat->cd.block[sat->cd.part[0][0]].fad);
-    cd_command(sat, 0x6500, 0, 0x0500, 1);
+    cd_command(sat, 0x6600, 0, 0x0500, 1);
     CHECK_EQ(sat->cd.part_count[5], 0);
     CHECK_EQ(sat->cd.part_count[0], 4);
     CHECK_EQ(sat->cd.free_blocks, 196);

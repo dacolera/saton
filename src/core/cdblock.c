@@ -766,7 +766,7 @@ static void execute(saturn_t *sat)
         break;
     }
 
-    case 0x65: case 0x66: { /* move / copy sector data to another partition */
+    case 0x65: case 0x66: { /* copy / move sector data to another partition */
         unsigned dst = c1 & 0xFF;
         int first = 0, count = 0;
         if (part >= CD_PARTITIONS || dst >= CD_PARTITIONS) {
@@ -778,13 +778,13 @@ static void execute(saturn_t *sat)
             break;
         }
         sector_range(cd, (int)part, c2, c4, &first, &count);
-        if (cmd == 0x66 && cd->free_blocks < count) {
+        if (cmd == 0x65 && cd->free_blocks < count) {
             report(cd, ST_REJECT);
             break;
         }
         for (int i = 0; i < count; i++) {
             int b = cd->part[part][first + i];
-            if (cmd == 0x66) { /* a copy takes a block of its own */
+            if (cmd == 0x65) { /* a copy takes a block of its own */
                 int src = b;
                 b = 0;
                 while (cd->block_used[b]) b++;
@@ -794,7 +794,7 @@ static void execute(saturn_t *sat)
             }
             cd->part[dst][cd->part_count[dst]++] = (u8)b;
         }
-        if (cmd == 0x65) { /* the blocks themselves change partition */
+        if (cmd == 0x66) { /* the blocks themselves change partition */
             int n = cd->part_count[part];
             memmove(&cd->part[part][first], &cd->part[part][first + count], (size_t)(n - first - count));
             cd->part_count[part] -= count;
