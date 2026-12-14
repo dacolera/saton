@@ -2565,10 +2565,21 @@ static void test_scsp_loop_whole(void)
     scsp_tick(sat, 1708 * 2);
     CHECK_EQ((sat->scsp.slot[0].phase >> 18) < 0x100, 1); /* wrapped */
 
-    /* no loop: an end of 0 stops the slot at once */
+    /* no loop: an end of 0 stops the reading at once; the slot stays
+     * keyed on, so a KYONEX for another slot does not start it again
+     * (Sega Rally); a key off and a key on do */
     saturn_write(sat, 0x05B00000, 0x1800, 2);
     scsp_tick(sat, 1708);
-    CHECK_EQ(sat->scsp.slot[0].on, 0);
+    CHECK_EQ(sat->scsp.slot[0].stopped, 1);
+    u64 at = sat->scsp.slot[0].phase;
+    saturn_write(sat, 0x05B00020, 0x1000, 2);           /* KYONEX from slot 1 */
+    scsp_tick(sat, 1708);
+    CHECK_EQ(sat->scsp.slot[0].stopped, 1);
+    CHECK_EQ(sat->scsp.slot[0].phase, at);
+    saturn_write(sat, 0x05B00000, 0x1000, 2);           /* key off */
+    saturn_write(sat, 0x05B00000, 0x1800, 2);           /* key on */
+    CHECK_EQ(sat->scsp.slot[0].stopped, 0);
+    CHECK_EQ(sat->scsp.slot[0].phase, 0);
     saturn_destroy(sat);
 }
 
