@@ -1437,6 +1437,22 @@ static void test_vdp2_render(void)
     CHECK_EQ(fb[5], 0x0000F8);
     saturn_write(sat, 0x05F80070, 0, 2);
 
+    /* vertical cell scroll moves by whole dots: its fraction added to the
+     * screen's does not reach the next row (Rockman X3's movie) */
+    saturn_write(sat, 0x05F8009A, 0x0001, 2);     /* SCRCTL: NBG0 cell scroll */
+    saturn_write(sat, 0x05F8009E, 0x2000, 2);     /* table at VRAM 0x4000 */
+    saturn_write(sat, 0x05E04002, 0xC000, 2);     /* first column: 0.75 */
+    saturn_write(sat, 0x05F80076, 0x4000, 2);     /* scroll y = 0.25 */
+    vdp2_render_line(sat, 0);
+    CHECK_EQ(fb[5], 0x0000F8);                    /* still row 0, not (5,1) */
+    saturn_write(sat, 0x05E04000, 0x0001, 2);     /* first column: 1.75 */
+    vdp2_render_line(sat, 0);
+    CHECK_EQ(fb[5], 0xF80000);                    /* a whole dot down: row 1 */
+    saturn_write(sat, 0x05E04000, 0, 2);
+    saturn_write(sat, 0x05E04002, 0, 2);
+    saturn_write(sat, 0x05F80076, 0, 2);
+    saturn_write(sat, 0x05F8009A, 0, 2);
+
     /* the bitmap moved to VRAM B0, where NBG0 has no slot: it reads zero
      * (Aquazone shows a bitmap over all of VRAM with slots only in A0) */
     saturn_write(sat, 0x05F8003C, 0x0002, 2);     /* MPOFN: bitmap at 0x40000 */

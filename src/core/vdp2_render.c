@@ -1314,8 +1314,14 @@ void vdp2_render_line(saturn_t *sat, int line)
                     rgb = brgb;
                     info = binfo;
                 } else {
+                    /* the column's offset moves the screen by whole
+                     * dots: its fraction does not carry into the line's
+                     * own. Rockman X3's movie keeps small fractions there
+                     * while line scroll places each line at a fractional
+                     * Y; added up they reached the next row of its bitmap
+                     * in some columns, which showed as stripes. */
                     if (vcs)
-                        y += be_read(vcs + (x >> 3) * vcs_step, 4) & 0x07FFFF00;
+                        y += be_read(vcs + (x >> 3) * vcs_step, 4) & 0x07FF0000;
                     ok = layer_pixel(sat, L, xf >> 16, y >> 16, &cell, &rgb, &info);
                 }
                 if (blur_me) {
