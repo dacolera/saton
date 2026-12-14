@@ -140,6 +140,18 @@ static unsigned long_cycles(u32 src, u32 dst)
     return r > w ? r : w;
 }
 
+/* The SCU reaches the A bus, the B bus and high work RAM only. What lies
+ * below 0x02000000 (boot ROM, SMPC, backup RAM, low work RAM) is on the
+ * CPU bus, out of its reach (SCU-DMA cannot use low work RAM: technical
+ * bulletins, ST-210 No. 04). A transfer from or to there is not made:
+ * World Cup '98 France starts one from address 0 with a byte count of 0,
+ * which copied a megabyte of boot ROM over the whole VDP2 VRAM and showed
+ * through its first screens. */
+static bool scu_reaches(u32 addr)
+{
+    return (addr & 0x07FFFFFF) >= 0x02000000;
+}
+
 static bool is_high_ram(u32 addr)
 {
     return (addr & 0x07FFFFFF) >= 0x06000000;
@@ -222,7 +234,8 @@ static void dma_run(saturn_t *sat, int level)
             cycles += 3ull * side_cycles(table, false);  /* the three long words of the entry */
             cycles += (u64)((n_bytes + 3) / 4) * long_cycles(src, dst);
             hold = hold || is_high_ram(src) || is_high_ram(dst) || is_high_ram(table);
-            dma_copy(sat, &src, &dst, n_bytes, read_add, write_add);
+            if (scu_reaches(src) && scu_reaches(dst))
+                dma_copy(sat, &src, &dst, n_bytes, read_add, write_add);
             if (last & 0x80000000) {
                 table += 12;
                 break;
@@ -236,7 +249,10 @@ static void dma_run(saturn_t *sat, int level)
 
         cycles = (u64)((n_bytes + 3) / 4) * long_cycles(src, dst);
         hold = is_high_ram(src) || is_high_ram(dst);
-        dma_copy(sat, &src, &dst, n_bytes, read_add, write_add);
+        if (scu_reaches(src) && scu_reaches(dst))
+            dma_copy(sat, &src, &dst, n_bytes, read_add, write_add);
+        else
+            cycles = 0;
         if (r[5] & 0x00010000) r[0] = src;   /* read address update */
         if (r[5] & 0x00000100) r[1] = dst;   /* write address update */
     }
