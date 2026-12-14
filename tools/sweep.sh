@@ -17,9 +17,10 @@
 #   disc, result, frame reached, wall seconds, anomaly or detail
 # results: ok, anomaly (illegal instruction, CPU outside memory, no
 # interrupts), hang (no frame finished for a minute), crash (the emulator
-# died), black (the last picture is black), frozen (unchanged for the
-# last 30 seconds or more), needs (whatever happened, the game needs
-# hardware the emulator does not have, such as its ROM cartridge).
+# died), black (the last picture is black and has not changed for 10
+# seconds or more), frozen (unchanged for the last 30 seconds or more),
+# needs (whatever happened, the game needs hardware the emulator does not
+# have, such as its ROM cartridge).
 set -u
 
 SATON="${SWEEP_SATON:-$(cd "$(dirname "$0")/.." && pwd)/build/saton}"
@@ -68,7 +69,10 @@ if [ "${1:-}" = "--one" ]; then
     done
     if [ "$result" = ok ]; then
         still=$(printf '%s' "$json" | grep -o '"still_frames": [0-9]*' | grep -o '[0-9]*$')
-        if printf '%s' "$json" | grep -q '"black": true'; then
+        # black only when it stays black: a game going round a loop of
+        # logo, title and a dark fade in step with the presses (Strikers
+        # 1945) is caught on the fade by every picture
+        if printf '%s' "$json" | grep -q '"black": true' && [ "${still:-0}" -ge 600 ]; then
             result=black
         elif [ "${still:-0}" -ge 1800 ]; then
             result=frozen detail="picture unchanged for $((still / 60)) seconds"
