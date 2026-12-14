@@ -537,8 +537,13 @@ void vdp1_frame_change(saturn_t *sat)
         erase(sat, v->draw ^ 1);
     v->vbe_latched = false;
 
-    if (automatic || v->manual_change || vbe)
+    /* one change per blanking: a manual change already done after
+     * VBlank-OUT is the one VBE asks for (All-Star Baseball '97 writes
+     * VBE and the change request in the last line; a second change
+     * showed the buffer it was about to draw) */
+    if (automatic || v->manual_change || (vbe && !v->changed_early))
         change_frame(sat);
+    v->changed_early = false;
     v->erase_pending = automatic || v->manual_erase;
     v->manual_change = v->manual_erase = false;
 }
@@ -557,6 +562,7 @@ static void change_now(saturn_t *sat)
     v->vbe_latched = false;
     change_frame(sat);
     v->manual_change = false;
+    v->changed_early = true;
 }
 
 static u16 reg_read(saturn_t *sat, unsigned idx)

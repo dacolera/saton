@@ -2536,6 +2536,20 @@ static void test_vdp1_budget(void)
     vdp1_frame_change(sat);
     CHECK_EQ(sat->vdp1.fb[shown ^ 1][0], 0x55);               /* the new picture stays */
 
+    /* and with VBE still set at the change point there is no second
+     * change in the same blanking (All-Star Baseball '97) */
+    saturn_write(sat, 0x05D00000, 8, 2);                      /* TVMR: VBE */
+    saturn_write(sat, 0x05D00002, 3, 2);                      /* FBCR: change */
+    sat->vdp2.line = last;
+    vdp1_vblank_out(sat);
+    int drawing = sat->vdp1.draw ^ 1;
+    saturn_write(sat, 0x05D00004, 1, 2);                      /* PTMR: draw now */
+    CHECK_EQ(sat->vdp1.draw, drawing);
+    draw_done(sat);
+    vdp1_frame_change(sat);
+    CHECK_EQ(sat->vdp1.draw, drawing);
+    saturn_write(sat, 0x05D00000, 0, 2);
+
     saturn_destroy(sat);
 }
 
