@@ -204,7 +204,11 @@ static void slot_run(saturn_t *sat, int n, s32 *left, s32 *right)
     u32 lsa = slot_reg(s, n, 0x04), lea = slot_reg(s, n, 0x06);
     u32 pos = (u32)(sl->phase >> 18), frac = (u32)(sl->phase >> 4) & 0x3FFF;
     int oct = (int)((pitch >> 11) & 15);
-    u64 inc = (u64)(0x400 + (pitch & 0x3FF)) << 8;
+    /* FNS is the fraction under a leading one. Bit 10, which the manual
+     * leaves out, turns that leading one off: voices streamed at a
+     * quarter of the output rate use 0x7E00 (OCT -1, FNS 0x200 with bit
+     * 10), which plays at 11025 Hz, not 33075. */
+    u64 inc = (u64)((pitch & 0x7FF) ^ 0x400) << 8;
 
     /* the sample, linearly interpolated */
     s32 a = slot_wave(sat, ctl, start, pos);

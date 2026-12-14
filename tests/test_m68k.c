@@ -373,6 +373,18 @@ static void test_scsp_slots(void)
     run_samples(sat, 4);
     CHECK_EQ((sat->scsp.audio[0] % 1000 == 500) || (sat->scsp.audio[2] % 1000 == 500), 1);
 
+    /* bit 10 of the pitch drops the leading one of FNS: 0x7E00 (octave
+     * down, FNS 0x200) moves a quarter sample per output sample */
+    saturn_write(sat, 0x25B00010, 0x7E00, 2);
+    sat->scsp.slot[0].phase = 0;
+    run_samples(sat, 8);
+    CHECK_EQ((u32)(sat->scsp.slot[0].phase >> 16), 8);
+    saturn_write(sat, 0x25B00010, 0x7A00, 2); /* without it: three quarters */
+    sat->scsp.slot[0].phase = 0;
+    run_samples(sat, 8);
+    CHECK_EQ((u32)(sat->scsp.slot[0].phase >> 16), 24);
+    saturn_write(sat, 0x25B00010, 0x7800, 2);
+
     /* key off: the release runs out and the slot stops */
     saturn_write(sat, 0x25B00000, 0x1020, 2);
     CHECK_EQ(sat->scsp.slot[0].on, 1);
