@@ -31,7 +31,7 @@ Angelique Special (Japan)	NTSC-J	Funciona	JP 1.01		#170
 Angelique Special 2 (Japan)	NTSC-J	Funciona	JP 1.01		#170
 Another Memories (Japan)	NTSC-J	Funciona	JP 1.01		#170
 Aqua-world - Umi Monogatari (Japan)	NTSC-J	Funciona	JP 1.01		#170
-Aquazone - Desktop Life (Japan)	NTSC-J	Tela preta	JP 1.01	Tela preta no fim do teste.	#170
+Aquazone - Desktop Life (Japan)	NTSC-J	Tela preta	JP 1.01	Tela preta do começo ao fim, conferida à mão.	#170
 Arcade Gears Vol. 1 - Pu-Li-Ru-La (Japan)	NTSC-J	Funciona	JP 1.01		#170
 Arcade Gears Vol. 2 - Gun Frontier (Japan)	NTSC-J	Funciona	JP 1.01		#170
 Arcade Gears Vol. 3 - Wonder 3 (Japan)	NTSC-J	Funciona	JP 1.01		#170
@@ -70,7 +70,7 @@ Bio Hazard (Japan)	NTSC-J	Funciona	JP 1.01		#170
 Bishoujo Hanafuda Kikou - Michinoku Hitou Koi Monogatari Special (Japan)	NTSC-J	Funciona	JP 1.01		#170
 Bishoujo Senshi Sailor Moon SuperS - Various Emotion (Japan)	NTSC-J	Funciona	JP 1.01		#170
 Black Dawn (USA)	NTSC-U	Trava	JP 1.01	SH-2 master executou instrução inválida em FFFFFFFF.	#170
-Black-Matrix (Japan)	NTSC-J	Tela preta	JP 1.01	Tela preta no fim do teste.	#170
+Black-Matrix (Japan)	NTSC-J	Funciona	JP 1.01	O teste automático acaba numa tela escura; título, menus e jogo conferidos à mão.	#170
 BlackFire (USA) (2S)	NTSC-U	Imagem parada	JP 1.01	Imagem igual por 125 s no fim do teste (em geral um menu esperando o jogador).	#170
 Blam! Machinehead (Europe)	PAL	Funciona	JP 1.01		#170
 Blast Chamber (USA)	NTSC-U	Funciona	JP 1.01		#170
@@ -107,8 +107,8 @@ Capcom Generation - Dai-5-shuu Kakutouka-tachi (Japan)	NTSC-J	Funciona	JP 1.01		
 Casper (USA)	NTSC-U	Funciona	JP 1.01		#170
 Cat the Ripper - 13Ninme no Tanteishi (Japan)	NTSC-J	Imagem parada	JP 1.01	Imagem igual por 70 s no fim do teste (em geral um menu esperando o jogador).	#170
 Center Ring Boxing (USA)	NTSC-U	Funciona	JP 1.01		#170
-Chaos Control (Europe) (En,Fr,De)	PAL	Tela preta	JP 1.01	Tela preta no fim do teste.	#170
-Chaos Control Remix (Japan)	NTSC-J	Tela preta	JP 1.01	Tela preta no fim do teste.	#170
+Chaos Control (Europe) (En,Fr,De)	PAL	Funciona	JP 1.01	A primeira tela pede o idioma; depois alterna título e demonstração. Jogo conferido à mão.	#170
+Chaos Control Remix (Japan)	NTSC-J	Funciona	JP 1.01	O teste automático acaba numa tela escura; título, menus e jogo conferidos à mão.	#170
 Chibi Maruko-chan no Taisen Puzzle-dama (Japan)	NTSC-J	Imagem parada	JP 1.01	Imagem igual por 117 s no fim do teste (em geral um menu esperando o jogador).	#170
 Choro Q Park (Japan)	NTSC-J	Funciona	JP 1.01		#170
 Chou Aniki - Kyuukyoku... Otoko no Gyakushuu (Japan)	NTSC-J	Funciona	JP 1.01		#170
@@ -209,7 +209,7 @@ Dragon Ball Z - La Grande Legende des Boules de Cristal (France, Spain)	PAL	Func
 Dragon Ball Z - Shinbutouden (Japan)	NTSC-J	Funciona	JP 1.01		#170
 Dragon Force (USA)	NTSC-U	Funciona	JP 1.01		#170
 Dragon Force II - Kami Sarishi Daichi ni (Japan)	NTSC-J	Funciona	JP 1.01		#170
-Dragon Master Silk (Japan)	NTSC-J	Tela preta	JP 1.01	Tela preta no fim do teste.	#170
+Dragon Master Silk (Japan)	NTSC-J	Funciona	JP 1.01	O teste automático acaba numa tela escura; título, menus e jogo conferidos à mão.	#170
 Dragon's Dream (Japan)	NTSC-J	Imagem parada	JP 1.01	Imagem igual por 165 s no fim do teste (em geral um menu esperando o jogador).	#170
 DragonHeart - Fire & Steel (USA)	NTSC-U	Funciona	JP 1.01		#170
 Dream Generation - Koi ka Shigoto ka!... (Japan)	NTSC-J	Funciona	JP 1.01		#170
@@ -218,7 +218,7 @@ Drift King Shutokou Battle '97 - Tsuchiya Keiichi & Bandou Masaaki (Japan)	NTSC-
 Druid - Yami e no Tsuisekisha (Japan)	NTSC-J	Funciona	JP 1.01		#170
 Duke Nukem 3D (USA)	NTSC-U	Funciona	JP 1.01		#170
 Dungeon Master Nexus (Japan)	NTSC-J	Funciona	JP 1.01		#170
-DX Nippon Tokkyuu Ryokou Game - Let's Travel in Japan (Japan)	NTSC-J	Tela preta	JP 1.01	Tela preta no fim do teste.	#170
+DX Nippon Tokkyuu Ryokou Game - Let's Travel in Japan (Japan)	NTSC-J	Funciona	JP 1.01	O teste automático acaba numa tela escura; título, menus e jogo conferidos à mão.	#170
 Earthworm Jim 2 (USA)	NTSC-U	Funciona	JP 1.01		#170
 Eberouge Special - Koi to Mahou no Gakuen Seikatsu (Japan)	NTSC-J	Imagem parada	JP 1.01	Imagem igual por 64 s no fim do teste (em geral um menu esperando o jogador).	#170
 EGWord Ver 2.00 (Japan)	NTSC-J	Funciona	JP 1.01		#170
@@ -370,7 +370,7 @@ Hyper Duel (Japan)	NTSC-J	Funciona	JP 1.01		#170
 Hyper Golf, The - Devil's Course (Japan)	NTSC-J	Funciona	JP 1.01		#170
 Hyper Reverthion (Japan) (2M)	NTSC-J	Funciona	JP 1.01		#170
 Hyper Securities S (Japan)	NTSC-J	Imagem parada	JP 1.01	Imagem igual por 34 s no fim do teste (em geral um menu esperando o jogador).	#170
-Ide Yousuke Meijin no Shin Jissen Mahjong (Japan) (2M)	NTSC-J	Tela preta	JP 1.01	Tela preta no fim do teste.	#170
+Ide Yousuke Meijin no Shin Jissen Mahjong (Japan) (2M)	NTSC-J	Funciona	JP 1.01	O teste automático vê só tela preta, mas na janela o jogo chega ao título e funciona; conferido à mão.	#170
 Idol Janshi Suchie-Pai Remix (Japan)	NTSC-J	Funciona	JP 1.01		#170
 Idol Janshi Suchie-Pai Special (Japan)	NTSC-J	Funciona	JP 1.01		#170
 Idol Mahjong - Final Romance 2 (Japan)	NTSC-J	Imagem parada	JP 1.01	Imagem igual por 124 s no fim do teste (em geral um menu esperando o jogador).	#170
@@ -522,7 +522,7 @@ MechWarrior 2 (Japan)	NTSC-J	Funciona	JP 1.01		#170
 MechWarrior 2 - 31st Century Combat - Arcade Combat Edition (USA)	NTSC-U	Funciona	JP 1.01		#170
 MediaROMancer - DA - Daisuke Asakura (Japan)	NTSC-J	Imagem parada	JP 1.01	Imagem igual por 165 s no fim do teste (em geral um menu esperando o jogador).	#170
 Mega Man 8 (USA)	NTSC-U	Funciona	JP 1.01	Vídeos sem listras nem imagem duplicada desde o #170.	#170
-Mega Man X3 (Europe)	PAL	Tela preta	JP 1.01	Tela preta no fim do teste.	#170
+Mega Man X3 (Europe)	PAL	Funciona	JP 1.01	O teste automático vê só tela preta, mas na janela o jogo chega ao título e funciona; conferido à mão.	#170
 Mega Man X4 (USA)	NTSC-U	Funciona	JP 1.01	Vídeos sem listras nem imagem duplicada desde o #170.	#170
 MeltyLancer - Ginga Shoujo Keisatsu 2086 (Japan)	NTSC-J	Funciona	JP 1.01		#170
 Message Navi (Japan)	NTSC-J	Funciona	JP 1.01		#170
@@ -542,10 +542,10 @@ Mobile Suit Gundam Side Story III - Sabakareshi Mono (Japan)	NTSC-J	Funciona	JP 
 Moero!! Pro Yakyuu '95 - Double Header (Japan)	NTSC-J	Funciona	JP 1.01		#170
 Mogitate SegaSaturn - Special Movie (Japan) (2M)	NTSC-J	Funciona	JP 1.01		#170
 Mogitate SegaSaturn Vol. 2 (Japan)	NTSC-J	Funciona	JP 1.01		#170
-Mogitate SegaSaturn Vol. 3 (Japan)	NTSC-J	Tela preta	JP 1.01	Tela preta no fim do teste.	#170
-Mogitate SegaSaturn Vol. 4 (Japan)	NTSC-J	Tela preta	JP 1.01	Tela preta no fim do teste.	#170
+Mogitate SegaSaturn Vol. 3 (Japan)	NTSC-J	Funciona	JP 1.01	O teste automático vê só tela preta, mas na janela o jogo chega ao título e funciona; conferido à mão.	#170
+Mogitate SegaSaturn Vol. 4 (Japan)	NTSC-J	Funciona	JP 1.01	O teste automático vê só tela preta, mas na janela o jogo chega ao título e funciona; conferido à mão.	#170
 Mogitate SegaSaturn Vol. 5 (Japan)	NTSC-J	Funciona	JP 1.01		#170
-Mogitate SegaSaturn Vol. 6 (Japan)	NTSC-J	Tela preta	JP 1.01	Tela preta no fim do teste.	#170
+Mogitate SegaSaturn Vol. 6 (Japan)	NTSC-J	Funciona	JP 1.01	O teste automático vê só tela preta, mas na janela o jogo chega ao título e funciona; conferido à mão.	#170
 Momotarou Douchuuki (Japan) (Rev A) (11M)	NTSC-J	Funciona	JP 1.01		#170
 Monster Slider (Japan)	NTSC-J	Funciona	JP 1.01		#170
 Mortal Kombat II (USA)	NTSC-U	Funciona	JP 1.01		#170
@@ -613,7 +613,7 @@ Pachi-Slot Kanzen Kouryaku Uni-Colle '97 - Universal Collection (Japan)	NTSC-J	I
 Pachinko Hall - Shinsou Daikaiten (Japan)	NTSC-J	Funciona	JP 1.01		#170
 Pad Nifty (Japan)	NTSC-J	Imagem parada	JP 1.01	Imagem igual por 164 s no fim do teste (em geral um menu esperando o jogador).	#170
 Pandemonium! (USA)	NTSC-U	Funciona	JP 1.01		#170
-Paneltia Story - Koeln no Daibouken (Japan)	NTSC-J	Tela preta	JP 1.01	Tela preta no fim do teste.	#170
+Paneltia Story - Koeln no Daibouken (Japan)	NTSC-J	Funciona	JP 1.01	A abertura é um céu estrelado e imagens narradas; Start entra no jogo. Conferido à mão.	#170
 Panic-chan (Japan) (Rev A) (10M)	NTSC-J	Funciona	JP 1.01		#170
 Panzer Dragoon (USA) (1S)	NTSC-U	Funciona	JP 1.01		#170
 Panzer Dragoon II Zwei (USA)	NTSC-U	Funciona	JP 1.01		#170
@@ -632,7 +632,7 @@ Planet Joker (Japan)	NTSC-J	Funciona	JP 1.01		#170
 Pocket Fighter (Japan)	NTSC-J	Funciona	JP 1.01		#170
 Popoitto Hebereke (Japan)	NTSC-J	Funciona	JP 1.01		#170
 Powerslave (USA)	NTSC-U	Funciona	JP 1.01		#170
-Preview Sega Saturn Vol. 1 (Europe)	PAL	Tela preta	JP 1.01	Tela preta no fim do teste.	#170
+Preview Sega Saturn Vol. 1 (Europe)	PAL	Trava	JP 1.01	Menu e vídeos funcionam, mas toda demo jogável volta para a tela da BIOS.	#170
 PriKura (Princess Kurara) Daisakusen (Japan)	NTSC-J	Funciona	JP 1.01		#170
 Primal Rage (USA)	NTSC-U	Funciona	JP 1.01		#170
 Prime Selection Vol. 1 (Japan)	NTSC-J	Funciona	JP 1.01		#170
@@ -704,7 +704,7 @@ Sanguozhi IV (Taiwan)	NTSC-J	Imagem parada	JP 1.01	Imagem igual por 114 s no fim
 Sanguozhi V (Taiwan)	NTSC-J	Imagem parada	JP 1.01	Imagem igual por 100 s no fim do teste (em geral um menu esperando o jogador).	#170
 Sanguozhi Yingjiezhuan (Taiwan)	NTSC-J	Imagem parada	JP 1.01	Imagem igual por 113 s no fim do teste (em geral um menu esperando o jogador).	#170
 Sankyo Fever - Jikki Simulation S (Japan)	NTSC-J	Funciona	JP 1.01		#170
-SatMag Sono CD (Japan)	NTSC-J	Tela preta	JP 1.01	Tela preta no fim do teste.	#170
+SatMag Sono CD (Japan)	NTSC-J	Trava	JP 1.01	As demos jogáveis voltam para a tela da BIOS, que diz que o disco não é compatível.	#170
 Saturn Bomberman (USA) (1S)	NTSC-U	Funciona	JP 1.01		#170
 Saturn Bomberman Fight!! (Japan)	NTSC-J	Funciona	JP 1.01		#170
 Saturn CG Selection Vol. 1 (Japan) (Rev A)	NTSC-J	Funciona	JP 1.01		#170
@@ -730,7 +730,7 @@ Seikai Risshiden - Yoi Kuni, Yoi Seiji (Japan)	NTSC-J	Funciona	JP 1.01		#170
 Seireki 1999 - Pharaoh no Fukkatsu (Japan)	NTSC-J	Funciona	JP 1.01		#170
 Sekai no Shasou kara - I Swiss-hen - Alps Tozantetsudou no Tabi (Japan)	NTSC-J	Funciona	JP 1.01		#170
 Senryaku Shougi (Japan)	NTSC-J	Imagem parada	JP 1.01	Imagem igual por 129 s no fim do teste (em geral um menu esperando o jogador).	#170
-Sentimental Graffiti - First Window (Japan)	NTSC-J	Tela preta	JP 1.01	Tela preta no fim do teste.	#170
+Sentimental Graffiti - First Window (Japan)	NTSC-J	Funciona	JP 1.01	O teste automático acaba numa tela escura; título, menus e jogo conferidos à mão.	#170
 Sento Monogatari Sono I (Japan)	NTSC-J	Funciona	JP 1.01		#170
 Sexy Parodius (Japan)	NTSC-J	Funciona	JP 1.01		#170
 Shadows of the Tusk (Japan)	NTSC-J	Funciona	JP 1.01		#170
@@ -828,7 +828,7 @@ Street Fighter Zero 2 (Japan)	NTSC-J	Funciona	JP 1.01		#170
 Street Fighter Zero 3 (Japan)	NTSC-J	Funciona	JP 1.01		#170
 Street Racer (Europe)	PAL	Funciona	JP 1.01		#170
 Striker 96 (USA)	NTSC-U	Funciona	JP 1.01		#170
-Strikers 1945 (Japan)	NTSC-J	Tela preta	JP 1.01	Tela preta no fim do teste.	#170
+Strikers 1945 (Japan)	NTSC-J	Funciona	JP 1.01	O teste automático vê só tela preta, mas na janela o jogo chega ao título e funciona; conferido à mão.	#170
 Strikers 1945 II (Japan)	NTSC-J	Funciona	JP 1.01		#170
 Sugoventure - Dragon Master Silk Gaiden (Japan)	NTSC-J	Funciona	JP 1.01		#170
 Suiko Enbu (Japan)	NTSC-J	Funciona	JP 1.01		#170
@@ -1006,7 +1006,7 @@ Yumimi Mix Remix (Japan)	NTSC-J	Funciona	JP 1.01		#170
 Yuukyuu Gensoukyoku (Japan)	NTSC-J	Funciona	JP 1.01		#170
 Yuukyuu Gensoukyoku 2nd Album (Japan)	NTSC-J	Imagem parada	JP 1.01	Imagem igual por 149 s no fim do teste (em geral um menu esperando o jogador).	#170
 Yuukyuu Gensoukyoku Ensemble 2 (Japan)	NTSC-J	Funciona	JP 1.01		#170
-Yuukyuu no Kobako Official Collection (Japan)	NTSC-J	Tela preta	JP 1.01	Tela preta no fim do teste.	#170
+Yuukyuu no Kobako Official Collection (Japan)	NTSC-J	Funciona	JP 1.01	O teste automático acaba numa tela escura; título, menus e jogo conferidos à mão.	#170
 Yuushun - Classic Road (Japan)	NTSC-J	Funciona	JP 1.01		#170
 Z (Europe)	PAL	Funciona	JP 1.01		#170
 Zanma Chou Ougi - Valhollian (Japan)	NTSC-J	Funciona	JP 1.01		#170
