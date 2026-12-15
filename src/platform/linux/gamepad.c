@@ -132,6 +132,35 @@ u16 pad_state_bits(const pad_state_t *s)
     return (u16)~down;
 }
 
+/* 0 to 255 over a stick's range, 128 in the middle and when it is not there */
+static u8 stick_value(const pad_state_t *s, int i)
+{
+    if (!s->has_abs[i] || !s->live[i] || s->max[i] <= s->min[i])
+        return 128;
+    long v = (long)(s->value[i] - s->min[i]) * 255 / (s->max[i] - s->min[i]);
+    return (u8)(v < 0 ? 0 : v > 255 ? 255 : v);
+}
+
+/* 0 at rest to 255 fully in; a digital trigger is one or the other */
+static u8 trigger_value(const pad_state_t *s, int i, int button)
+{
+    if (key(s, button))
+        return 255;
+    if (!s->has_abs[i] || s->max[i] <= s->rest[i])
+        return 0;
+    long v = (long)(s->value[i] - s->rest[i]) * 255 / (s->max[i] - s->rest[i]);
+    return (u8)(v < 0 ? 0 : v > 255 ? 255 : v);
+}
+
+/* the multi-controller's analog mode: stick X and Y, then R and L */
+void pad_state_analog(const pad_state_t *s, u8 out[4])
+{
+    out[0] = stick_value(s, AX);
+    out[1] = stick_value(s, AY);
+    out[2] = trigger_value(s, ARZ, BTN_TR2);
+    out[3] = trigger_value(s, AZ, BTN_TL2);
+}
+
 /* ---- devices -------------------------------------------------------------- */
 
 static double now_s(void)
@@ -318,10 +347,15 @@ void gamepads_close(gamepads_t *g)
     free(g);
 }
 
-u16 gamepads_poll(gamepads_t *g)
+int gamepads_poll(gamepads_t *g, u16 *all, u16 pad[2], u8 analog[2][4])
 {
+    *all = pad[0] = pad[1] = 0xFFFF;
+    for (int p = 0; p < 2; p++) {
+        analog[p][0] = analog[p][1] = 128;
+        analog[p][2] = analog[p][3] = 0;
+    }
     if (!g)
-        return 0xFFFF;
+        return 0;
     /* take what the thread found; trylock, so the frame never waits */
     if (g->threaded && !pthread_mutex_trylock(&g->lock)) {
         while (g->nfound && g->count < MAX_PADS)
@@ -329,7 +363,6 @@ u16 gamepads_poll(gamepads_t *g)
         pthread_mutex_unlock(&g->lock);
     }
 
-    u16 pad = 0xFFFF;
     for (int i = 0; i < g->count; i++) {
         pad_dev_t *d = &g->dev[i];
         struct input_event ev[64];
@@ -355,7 +388,12 @@ u16 gamepads_poll(gamepads_t *g)
             drop(g, i--);
             continue;
         }
-        pad &= pad_state_bits(&d->s);
+        u16 bits = pad_state_bits(&d->s);
+        *all &= bits;
+        if (i < 2) {
+            pad[i] = bits;
+            pad_state_analog(&d->s, analog[i]);
+        }
     }
     bool combo = false;
     for (int i = 0; i < g->count; i++)
@@ -369,7 +407,7 @@ u16 gamepads_poll(gamepads_t *g)
         else if (t - g->combo_since >= 1.0)
             g->quit = true;
     }
-    return pad;
+    return g->count;
 }
 
 bool gamepads_quit(const gamepads_t *g)

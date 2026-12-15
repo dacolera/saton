@@ -329,6 +329,7 @@ saturn_t *saturn_create(void)
     sh2_init(&sat->master, &bus, false);
     sh2_init(&sat->slave, &bus, true);
     scsp_init(sat); /* a state may be loaded without a reset first */
+    sat->smpc.dev[1] = SMPC_DEV_NONE;
     return sat;
 }
 

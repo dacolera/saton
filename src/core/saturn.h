@@ -22,6 +22,9 @@ enum {
     SCU_DMA_TIMER1, SCU_DMA_SOUND_REQ, SCU_DMA_SPRITE_END, SCU_DMA_DIRECT
 };
 
+/* what a controller port has on it */
+enum { SMPC_DEV_PAD, SMPC_DEV_NONE, SMPC_DEV_ANALOG };
+
 typedef struct smpc {
     u8   ireg[7], oreg[32];
     u8   comreg, sr, sf;
@@ -34,7 +37,13 @@ typedef struct smpc {
     bool first_peripheral;
     int  pending_cmd;      /* -1 when idle */
     s64  timer;
-    u16  pad1;             /* port 1 digital pad, active low */
+    u16  pad1;             /* port 1 buttons, active low */
+    u16  pad2;             /* port 2 buttons, active low */
+    u8   dev[2];           /* SMPC_DEV_*: a pad (default on port 1), nothing
+                            * (default on port 2) or a multi-controller in
+                            * analog mode */
+    u8   analog[2][4];     /* analog mode: stick X, Y (128 centred), R and L
+                            * triggers (0 at rest) */
 } smpc_t;
 
 /* SCU DSP: a small fixed point processor used for geometry maths */

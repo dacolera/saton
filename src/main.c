@@ -43,6 +43,11 @@ static void usage(void)
         "               20 to 250 (default 60); more is safer on a busy machine\n"
         "  --pad F:HEX  from video frame F on, pad 1 reads HEX (active low, FFFF = idle);\n"
         "               may be given several times, in frame order\n"
+        "  --port1 TYPE what port 1 has: pad (default) or 3d, the 3D Control Pad in analog\n"
+        "               mode (stick and triggers from the first controller's)\n"
+        "  --port2 TYPE what port 2 has: none (default), pad or 3d; with one, the first\n"
+        "               controller plays on port 1 and the second on port 2, otherwise every\n"
+        "               controller plays on port 1\n"
         "  --ppm FILE   save the last complete frame as a PPM image\n"
         "  --state FILE start from a save state (made in control mode with save)\n"
         "  --wav FILE   record the sound output (44.1 kHz, 16 bit, stereo)\n"
@@ -212,6 +217,7 @@ int main(int argc, char **argv)
     }
     const char *bios = NULL, *bin = NULL, *ppm = NULL, *disc = NULL, *wav = NULL, *cd_rom = NULL;
     u64 steps = 1000000, frames = 0, trace_after = 0;
+    u8 port_dev[2] = { SMPC_DEV_PAD, SMPC_DEV_NONE };
     unsigned region = 0;
     int cart = SAT_CART_RAM4M;
     bool cart_given = false;
@@ -264,6 +270,14 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "--fullscreen")) use_window = fullscreen = true;
         else if (!strcmp(argv[i], "--stall-exit") && i + 1 < argc) stall_exit = atoi(argv[++i]);
         else if (!strcmp(argv[i], "--autoplay")) autoplay = true;
+        else if ((!strcmp(argv[i], "--port1") || !strcmp(argv[i], "--port2")) && i + 1 < argc) {
+            int n = argv[i][6] - '1';
+            const char *t = argv[++i];
+            if (!strcmp(t, "pad"))                port_dev[n] = SMPC_DEV_PAD;
+            else if (!strcmp(t, "3d"))            port_dev[n] = SMPC_DEV_ANALOG;
+            else if (!strcmp(t, "none") && n)     port_dev[n] = SMPC_DEV_NONE;
+            else { fprintf(stderr, "--port%d: unknown type %s\n", n + 1, t); return 1; }
+        }
         else if (!strcmp(argv[i], "--volume") && i + 1 < argc) volume = atoi(argv[++i]);
         else if (!strcmp(argv[i], "--backup") && i + 1 < argc) backup_arg = argv[++i];
         else if (!strcmp(argv[i], "--no-backup")) no_backup = true;
@@ -505,12 +519,20 @@ int main(int argc, char **argv)
         while (script_pos < nscript && script[script_pos].frame <= shown)
             sat->smpc.pad1 = script_pad = script[script_pos++].pad;
         /* the keyboard works together with a scripted pad (active low) */
-        u16 keys = 0xFFFF;
+        hal_input_t in = { .keys = 0xFFFF, .all = 0xFFFF, .pad = { 0xFFFF, 0xFFFF },
+                           .analog = { { 128, 128, 0, 0 }, { 128, 128, 0, 0 } } };
         if (win) {
             hal_video_present(win, sat->vdp2.out, VDP2_MAX_W, sat->vdp2.out_w, sat->vdp2.out_h);
-            if (!hal_input_poll(win, &keys))
+            if (!hal_input_poll(win, &in))
                 break;
         }
+        /* with something on port 2 the controllers split between the ports,
+         * otherwise they all play on port 1 with the keyboard */
+        bool two = port_dev[1] != SMPC_DEV_NONE;
+        u16 keys = (u16)(in.keys & (two ? in.pad[0] : in.all));
+        memcpy(sat->smpc.dev, port_dev, sizeof port_dev);
+        memcpy(sat->smpc.analog, in.analog, sizeof in.analog);
+        sat->smpc.pad2 = two ? in.pad[1] : 0xFFFF;
         sat->smpc.pad1 = (u16)(keys & script_pad);
         if (autoplay) {
             u64 still = shown - stall_since;
@@ -541,8 +563,11 @@ int main(int argc, char **argv)
             while (control_paused(ctl) && !control_quit(ctl) && !hal_quit_requested()) {
                 if (win) {
                     hal_video_present(win, sat->vdp2.out, VDP2_MAX_W, sat->vdp2.out_w, sat->vdp2.out_h);
-                    if (!hal_input_poll(win, &keys))
+                    if (!hal_input_poll(win, &in))
                         goto window_closed;
+                    keys = (u16)(in.keys & (two ? in.pad[0] : in.all));
+                    sat->smpc.pad2 = two ? in.pad[1] : 0xFFFF;
+                    memcpy(sat->smpc.analog, in.analog, sizeof in.analog);
                 }
                 control_poll(ctl, sat, 15);
             }

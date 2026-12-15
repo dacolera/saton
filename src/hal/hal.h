@@ -101,9 +101,19 @@ void hal_video_present(hal_video_t *v, const uint32_t *fb, int stride, int width
  * was, in nanoseconds, 0 when it was on time. */
 int64_t hal_video_wait_frame(hal_video_t *v, long frame_ns);
 
-/* Handles pending events. Fills in the state of pad 1 (Saturn layout,
- * active low) and returns false once the user asked to quit. */
-bool hal_input_poll(hal_video_t *v, uint16_t *pad);
+/* What the player holds, buttons in the Saturn layout and active low. */
+typedef struct hal_input {
+    uint16_t keys;          /* the keyboard */
+    uint16_t all;           /* every controller together */
+    int      count;         /* controllers connected */
+    uint16_t pad[2];        /* the first two controllers apart */
+    uint8_t  analog[2][4];  /* and their stick X, Y (128 centred) and R, L
+                             * triggers (0 at rest) */
+} hal_input_t;
+
+/* Handles pending events, fills in the input and returns false once the
+ * user asked to quit. */
+bool hal_input_poll(hal_video_t *v, hal_input_t *in);
 
 /* Sound output: 16 bit, stereo, at the rate the device plays at, so that
  * nothing between here and the speaker converts it again. The front end

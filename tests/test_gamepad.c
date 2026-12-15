@@ -117,6 +117,26 @@ int main(void)
     press(&s, BTN_WEST, 1);
     CHECK_PAD(&s, ~(1 << 5));
 
+    /* the 3D Control Pad's analog mode: stick X and Y, R and L triggers */
+    u8 a[4];
+#define CHECK_ANALOG(x, y, r, l) do { pad_state_analog(&s, a); checks++; \
+        if (a[0] != (x) || a[1] != (y) || a[2] != (r) || a[3] != (l)) { failures++; \
+            printf("FAIL %s:%d: analog %u %u %u %u\n", __FILE__, __LINE__, a[0], a[1], a[2], a[3]); } \
+    } while (0)
+    make(&s, false);
+    CHECK_ANALOG(128, 128, 0, 0);
+    pad_state_event(&s, EV_ABS, ABS_X, 0);
+    pad_state_event(&s, EV_ABS, ABS_Y, 255);
+    pad_state_event(&s, EV_ABS, ABS_RZ, 255);
+    pad_state_event(&s, EV_ABS, ABS_Z, 51);
+    CHECK_ANALOG(0, 255, 255, 51);
+    /* a stick that never moved stays centred; a digital trigger is all in */
+    make(&s, true);
+    s.live[0] = false;
+    s.value[0] = 0;
+    press(&s, BTN_TL2, 1);
+    CHECK_ANALOG(128, 128, 0, 255);
+
     printf("%d checks, %d failures\n", checks, failures);
     return failures != 0;
 }
