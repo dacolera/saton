@@ -49,6 +49,8 @@ typedef struct cdlle {
 
     cdlle_drive_t drive;
 
+    u16  byte_word;         /* the word a byte read of the data port took */
+    bool byte_left;         /* its low byte is still to come */
     u64  data_at;           /* when the detected sector's data starts to flow */
     bool data_pending;
     s64  owed;              /* SH-1 cycles to run (negative: ran ahead) */

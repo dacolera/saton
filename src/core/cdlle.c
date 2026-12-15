@@ -118,6 +118,7 @@ static void ygr_write(cdlle_t *c, unsigned off, u16 v)
         return;
     case 0x02:
         c->trctl = v & 0xF;
+        c->byte_left = false;
         if (v & 2) {
             c->fifo_n = 0;
             c->fifo_r = 0;
@@ -719,6 +720,16 @@ u32 cdlle_host_read(cdlle_t *c, u32 addr, unsigned size)
         u16 v = host_read16(c, off);
         return (u32)v << 16 | v;
     }
+    if (size == 1 && (off & 0x3C) == 0 && !(c->trctl & 1)) {
+        /* bytes from the data port come one at a time out of each word */
+        if (c->byte_left) {
+            c->byte_left = false;
+            return (u8)c->byte_word;
+        }
+        c->byte_word = host_read16(c, 0);
+        c->byte_left = true;
+        return (u8)(c->byte_word >> 8);
+    }
     u16 v = host_read16(c, off & ~1u);
     return size == 1 ? (off & 1 ? (u8)v : (u8)(v >> 8)) : v;
 }
@@ -769,6 +780,7 @@ void cdlle_reset(cdlle_t *c)
     c->hirq = c->hirq_mask = 0;
     c->fifo_n = c->fifo_r = 0;
     c->sector_pos = c->sector_len = 0;
+    c->data_pending = c->byte_left = false;
     c->owed = 0;
     c->frac = 0;
     sh1_reset(&c->sh1);
