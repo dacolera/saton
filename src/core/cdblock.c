@@ -554,8 +554,14 @@ static void execute(saturn_t *sat)
         }
         cd->file_play = false;
         cd->buffer_full = false;
+        /* A play from where the drive stopped (no start position) seeks
+         * back to it first unless the drive is still playing, whatever
+         * bit 7 of the play mode says. Ninkuu resumes its music this way
+         * when the game is unpaused and waits until the status is no
+         * longer PLAY; going straight to PLAY, it waited for ever. */
+        bool resume = start == 0xFFFFFF && cd->status != ST_PLAY;
         cd->status = ST_PLAY;
-        if (start != 0xFFFFFF && !(c3 & 0x8000)) {
+        if ((start != 0xFFFFFF && !(c3 & 0x8000)) || resume) {
             cd->status = ST_SEEK;
             cd->seek_steps = SEEK_STEPS;
         }
