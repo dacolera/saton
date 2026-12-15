@@ -119,6 +119,11 @@ static u8 onchip_read8(sh2_t *s, unsigned off)
     case IO_FTCSR:
         s->ftcsr_read |= s->io[off] & 0x8E;
         return s->io[off];
+    case IO_DMAC + 0x0F:
+    case IO_DMAC + 0x1F:
+        if (s->io[off] & 2)
+            s->chcr_te_read |= (u8)(1u << ((off - IO_DMAC) >> 4));
+        return s->io[off];
     case IO_SSR:
         if (!(s->io[IO_SCR] & SCR_TE))   /* transmitter off: both set */
             s->io[off] |= SSR_TDRE | SSR_TEND;
@@ -215,6 +220,22 @@ static void onchip_write8(sh2_t *s, unsigned off, u8 v)
         u8 clear = (u8)(s->ftcsr_read & ~v & 0x8E);
         s->io[off] = (u8)((s->io[off] & 0x8E & ~clear) | (v & 0x01));
         s->ftcsr_read &= (u8)~clear;
+        break;
+    }
+    case IO_DMAC + 0x0F:
+    case IO_DMAC + 0x1F: {
+        /* TE goes to 0 only when written 0 after being read as 1, and
+         * while it is 1 setting DE starts nothing. Black Dawn sets up a
+         * channel, and a VBlank-IN handler that uses the same channel can
+         * come between the count and the control register: its transfer
+         * leaves TE set and the count at 0, and the control word written
+         * after it must not start a transfer of 16M units. */
+        unsigned ch = (off - IO_DMAC) >> 4;
+        u8 te = s->io[off] & 2;
+        if (!(v & 2) && ((s->chcr_te_read >> ch) & 1))
+            te = 0;
+        s->chcr_te_read &= (u8)~(1u << ch);
+        s->io[off] = (u8)((v & ~2u) | te);
         break;
     }
     /* the upper byte waits in TEMP; the lower byte writes both at once */
@@ -893,6 +914,7 @@ static void standby_exit(sh2_t *s)
     memset(&s->io[IO_DMAC + 0x0C], 0, 4); /* CHCR0 */
     memset(&s->io[IO_DMAC + 0x1C], 0, 4); /* CHCR1 */
     memset(&s->io[IO_DMAOR], 0, 4);
+    s->chcr_te_read = 0;
     s->irq_stale = true;
 }
 
