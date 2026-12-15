@@ -210,7 +210,7 @@ Dragon Ball Z - Shinbutouden (Japan)	NTSC-J	Funciona	JP 1.01		#183
 Dragon Force (USA)	NTSC-U	Funciona	JP 1.01		#183
 Dragon Force II - Kami Sarishi Daichi ni (Japan)	NTSC-J	Funciona	JP 1.01		#183
 Dragon Master Silk (Japan)	NTSC-J	Funciona	JP 1.01	O teste automático acaba numa tela escura; título, menus e jogo conferidos à mão.	#183
-Dragon's Dream (Japan)	NTSC-J	Imagem parada	JP 1.01	Imagem igual por 165 s no fim do teste, sem reagir a nenhum botão.	#183
+Dragon's Dream (Japan)	NTSC-J	Precisa de periférico	JP 1.01	Precisa do modem do Saturn (jogo online); para na tela que pede o modem (conferido na TV).	#183
 DragonHeart - Fire & Steel (USA)	NTSC-U	Funciona	JP 1.01		#183
 Dream Generation - Koi ka Shigoto ka!... (Japan)	NTSC-J	Funciona	JP 1.01		#183
 Dream Square - Hinagata Akiko (Japan) (2M)	NTSC-J	Funciona	JP 1.01	No fim do teste estava num menu que espera outra escolha além de Start e A.	#183
@@ -278,7 +278,7 @@ Galactic Attack (USA)	NTSC-U	Funciona	JP 1.01		#183
 Galaxy Fight (USA)	NTSC-U	Funciona	JP 1.01		#183
 Gale Racer (Japan) (En,Ja) (1A)	PAL	Funciona	JP 1.01		#183
 Gals Panic SS (Japan)	NTSC-J	Funciona	JP 1.01		#183
-Game Basic for SegaSaturn (Japan)	NTSC-J	Imagem parada	JP 1.01	Imagem igual por 164 s no fim do teste, sem reagir a nenhum botão.	#183
+Game Basic for SegaSaturn (Japan)	NTSC-J	Precisa de periférico	JP 1.01	Interpretador BASIC feito para o teclado do Saturn; abre em Ready e espera digitação (conferido na TV).	#183
 Game de Seishun (Japan) (Rev A)	NTSC-J	Funciona	JP 1.01		#183
 Game Nihonshi - Kakumeiji Oda Nobunaga (Japan)	NTSC-J	Funciona	JP 1.01		#183
 Game no Tatsujin (Japan) (Rev A)	NTSC-J	Funciona	JP 1.01	No fim do teste estava num menu que espera outra escolha além de Start e A.	#183
@@ -331,7 +331,7 @@ Gungriffon - The Eurasian Conflict (Japan)	NTSC-J	Funciona	JP 1.01		#183
 Gungriffon II (Japan)	NTSC-J	Funciona	JP 1.01		#183
 Gussun Oyoyo S (Japan)	NTSC-J	Funciona	JP 1.01		#183
 Gyuwambler Jiko Chuushinha - Tokyo Mahjongland (Japan)	NTSC-J	Funciona	JP 1.01	No fim do teste estava num menu que espera outra escolha além de Start e A.	#183
-Habitat II (Japan)	NTSC-J	Imagem parada	JP 1.01	Imagem igual por 165 s no fim do teste, sem reagir a nenhum botão.	#183
+Habitat II (Japan)	NTSC-J	Precisa de periférico	JP 1.01	Precisa do modem do Saturn (serviço online); para na tela que pede o modem (conferido na TV).	#183
 Hang On GP '96 (Europe)	PAL	Funciona	JP 1.01		#183
 Hang-On GP (USA)	NTSC-U	Funciona	JP 1.01		#183
 Hansha de Spark! (Japan)	NTSC-J	Funciona	JP 1.01		#183
@@ -427,7 +427,7 @@ Kidou Senshi Z Gundam - Kouhen Uchuu o Kakeru (Japan)	NTSC-J	Funciona	JP 1.01		#
 Kidou Senshi Z Gundam - Zenpen Zeta no Kodou (Japan)	NTSC-J	Funciona	JP 1.01		#183
 Kindaichi Shounen no Jikenbo - Hoshimitou Kanashimi no Fukushuuki (Japan)	NTSC-J	Funciona	JP 1.01		#183
 King of Boxing, The (Japan)	NTSC-J	Funciona	JP 1.01		#183
-King of Fighters '95, The (Europe)	PAL	Precisa de cartucho	JP 1.01	Precisa do cartucho ROM do jogo, que o emulador ainda não tem.	#183
+King of Fighters '95, The (Europe)	PAL	Precisa de periférico	JP 1.01	Precisa do cartucho ROM do jogo, que o emulador ainda não tem.	#183
 King of Fighters '96, The (Japan) (1M)	NTSC-J	Funciona	JP 1.01		#183
 King of Fighters '97, The (Japan)	NTSC-J	Funciona	JP 1.01		#183
 Kiss yori... (Japan)	NTSC-J	Funciona	JP 1.01		#183
@@ -520,7 +520,7 @@ Maximum Force (USA)	NTSC-U	Funciona	JP 1.01		#183
 Mechanical Violator Hakaider - Last Judgement (Japan)	NTSC-J	Funciona	JP 1.01		#183
 MechWarrior 2 (Japan)	NTSC-J	Funciona	JP 1.01		#183
 MechWarrior 2 - 31st Century Combat - Arcade Combat Edition (USA)	NTSC-U	Funciona	JP 1.01		#183
-MediaROMancer - DA - Daisuke Asakura (Japan)	NTSC-J	Imagem parada	JP 1.01	Imagem igual por 165 s no fim do teste, sem reagir a nenhum botão.	#183
+MediaROMancer - DA - Daisuke Asakura (Japan)	NTSC-J	Trava	JP 1.01	Fica preso no logo da Fun House esperando dados do CD (conferido na TV).	#183
 Mega Man 8 (USA)	NTSC-U	Funciona	JP 1.01	Vídeos sem listras nem imagem duplicada desde o #170.	#183
 Mega Man X3 (Europe)	PAL	Funciona	JP 1.01	O teste automático vê só tela preta, mas na janela o jogo chega ao título e funciona; conferido à mão.	#183
 Mega Man X4 (USA)	NTSC-U	Funciona	JP 1.01	Vídeos sem listras nem imagem duplicada desde o #170.	#183
@@ -588,7 +588,7 @@ Nihon Daihyou Team no Kantoku ni Naruu! Sekaihatsu Soccer RPG - Become the Coach
 Nihon Pro Mahjong Renmei Kounin - Doujou Yaburi (Japan)	NTSC-J	Funciona	JP 1.01		#183
 Nile-gawa no Yoake (Japan) (Rev A)	NTSC-J	Funciona	JP 1.01		#183
 Ninja Jajamaru-kun - Onigiri Ninpouchou Gold (Japan)	NTSC-J	Funciona	JP 1.01		#183
-Ninkuu - Tsuyokina Yatsura no Daigekitotsu! (Japan)	NTSC-J	Imagem parada	JP 1.01	Imagem igual por 119 s no fim do teste, sem reagir a nenhum botão.	#183
+Ninkuu - Tsuyokina Yatsura no Daigekitotsu! (Japan)	NTSC-J	Trava	JP 1.01	A primeira luta congela depois de alguns segundos (conferido na TV).	#183
 Ninpen Manmaru (Japan)	NTSC-J	Funciona	JP 1.01		#183
 Nissan Presents - Over Drivin' GT-R (Japan)	NTSC-J	Funciona	JP 1.01		#183
 No-appointment Gals Olympos (Japan)	NTSC-J	Funciona	JP 1.01		#183
@@ -609,9 +609,9 @@ Omakase! Savers (Japan)	NTSC-J	Funciona	JP 1.01		#183
 Ooedo Renaissance (Japan)	NTSC-J	Funciona	JP 1.01		#183
 Oracle no Houseki - Jewels of the Oracle (Japan) (En,Ja,Fr,De)	PAL	Funciona	JP 1.01		#183
 P.T.O. - Pacific Theater of Operations II (USA)	NTSC-U	Funciona	JP 1.01	No fim do teste estava num menu que espera outra escolha além de Start e A.	#183
-Pachi-Slot Kanzen Kouryaku Uni-Colle '97 - Universal Collection (Japan)	NTSC-J	Imagem parada	JP 1.01	Tela preta: o jogo espera uma interrupção que ele mesmo desligou; causa em análise.	#183
+Pachi-Slot Kanzen Kouryaku Uni-Colle '97 - Universal Collection (Japan)	NTSC-J	Tela preta	JP 1.01	Tela quase preta: o jogo espera uma interrupção que ele mesmo desligou; causa em análise (conferido na TV).	#183
 Pachinko Hall - Shinsou Daikaiten (Japan)	NTSC-J	Funciona	JP 1.01		#183
-Pad Nifty (Japan)	NTSC-J	Imagem parada	JP 1.01	Imagem igual por 164 s no fim do teste, sem reagir a nenhum botão.	#183
+Pad Nifty (Japan)	NTSC-J	Precisa de periférico	JP 1.01	Precisa do modem do Saturn (acesso ao NIFTY-Serve); para na tela que pede o modem (conferido na TV).	#183
 Pandemonium! (USA)	NTSC-U	Funciona	JP 1.01		#183
 Paneltia Story - Koeln no Daibouken (Japan)	NTSC-J	Funciona	JP 1.01	A abertura é um céu estrelado e imagens narradas; Start entra no jogo. Conferido à mão.	#183
 Panic-chan (Japan) (Rev A) (10M)	NTSC-J	Funciona	JP 1.01		#183
@@ -769,7 +769,7 @@ Shippuu Mahou Daisakusen - Kingdom-Grandprix (Japan)	NTSC-J	Funciona	JP 1.01		#1
 Shockwave Assault (USA)	NTSC-U	Funciona	JP 1.01		#183
 Shougi Matsuri (Japan)	NTSC-J	Funciona	JP 1.01		#183
 Shouryuu Sangoku Engi (Japan)	NTSC-J	Funciona	JP 1.01	No fim do teste estava num menu que espera outra escolha além de Start e A.	#183
-Shunsai (Japan)	NTSC-J	Imagem parada	JP 1.01	Imagem igual por 146 s no fim do teste, sem reagir a nenhum botão.	#183
+Shunsai (Japan)	NTSC-J	Trava	JP 1.01	A tela de escolha de modo não aceita nenhum botão e não mostra cursor (conferido na TV).	#183
 Shusse Mahjong Daisettai (Japan)	NTSC-J	Funciona	JP 1.01		#183
 Shutsudou! Miniskirt Police (Japan) (2M)	NTSC-J	Funciona	JP 1.01		#183
 Sid Meier's Civilization - Shin Sekai Shichidai Bunmei (Japan)	NTSC-J	Funciona	JP 1.01	No fim do teste estava num menu que espera outra escolha além de Start e A.	#183
@@ -915,7 +915,7 @@ Tunnel B1 (USA)	NTSC-U	Funciona	JP 1.01		#183
 TurfWind '96 - Take Yutaka Kyousouba Ikusei Game (Japan)	NTSC-J	Funciona	JP 1.01	No fim do teste estava num menu que espera outra escolha além de Start e A.	#183
 UEFA Euro 96 - England (Europe) (En,Fr,De,Es,It,Pt)	PAL	Funciona	JP 1.01		#183
 Ultimate Mortal Kombat 3 (USA)	NTSC-U	Funciona	JP 1.01		#183
-Ultraman - Hikari no Kyojin Densetsu (Japan)	NTSC-J	Precisa de cartucho	JP 1.01	Precisa do cartucho ROM do jogo, que o emulador ainda não tem.	#183
+Ultraman - Hikari no Kyojin Densetsu (Japan)	NTSC-J	Precisa de periférico	JP 1.01	Precisa do cartucho ROM do jogo, que o emulador ainda não tem.	#183
 Ultraman Zukan (Japan)	NTSC-J	Funciona	JP 1.01	No fim do teste estava num menu que espera outra escolha além de Start e A.	#183
 Ultraman Zukan 2 (Japan)	NTSC-J	Funciona	JP 1.01	No fim do teste estava num menu que espera outra escolha além de Start e A.	#183
 Ultraman Zukan 3 (Japan)	NTSC-J	Funciona	JP 1.01	No fim do teste estava num menu que espera outra escolha além de Start e A.	#183
