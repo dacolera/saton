@@ -47,6 +47,8 @@ struct sh1 {
 
     u16 tcnt[5], gra[5], grb[5];
     u32 itu_acc[5];
+    u32 idle_pc;              /* last pc idle_loop looked at, and its answer */
+    bool idle_yes;
     sh1_sci_t sci[2];
     u8  sci_flags_read[2];    /* SSR flags read as 1, which may now be written 0 */
     u16 chcr_te_read;         /* channels whose TE was read as 1 */

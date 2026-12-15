@@ -180,34 +180,57 @@ void sh1_set_irq(sh1_t *c, unsigned n, bool asserted)
 
 static void itu_dma(sh1_t *c, unsigned ch);
 
-static void itu_count(sh1_t *c, unsigned ch, u32 n)
+/* A counter cleared by a compare match goes to 0 on the count after the
+ * one that matched: it shows the general register's value for a whole
+ * count, and its period is the register's value + 1 (section 10.6.9). */
+static bool itu_clear_next(const sh1_t *c, unsigned ch)
 {
     const unsigned b = itu_base[ch];
     const u8 tcr = c->io[b], tior = c->io[b + 1];
+    const u16 t = c->tcnt[ch];
+    return (((tcr >> 5) & 3) == 1 && !(tior & 0x04) && t == c->gra[ch]) ||
+           (((tcr >> 5) & 3) == 2 && !(tior & 0x40) && t == c->grb[ch]);
+}
+
+/* counts to the next event: a compare match, the overflow or the clear
+ * after a match */
+static u32 itu_to_event(const sh1_t *c, unsigned ch)
+{
+    const unsigned b = itu_base[ch];
+    const u8 tior = c->io[b + 1];
+    const u16 t = c->tcnt[ch];
+
+    if (itu_clear_next(c, ch))
+        return 1;
+    u32 to_a = (u16)(c->gra[ch] - t), to_b = (u16)(c->grb[ch] - t), step = 0x10000u - t;
+    if (!(tior & 0x04) && to_a && to_a < step) step = to_a;
+    if (!(tior & 0x40) && to_b && to_b < step) step = to_b;
+    return step;
+}
+
+static void itu_count(sh1_t *c, unsigned ch, u32 n)
+{
+    const unsigned b = itu_base[ch];
+    const u8 tior = c->io[b + 1];
     const bool cmp_a = !(tior & 0x04), cmp_b = !(tior & 0x40); /* IOx2 set: input capture */
 
     while (n) {
+        bool clear = itu_clear_next(c, ch);
+        u32 step = itu_to_event(c, ch);
         u16 t = c->tcnt[ch];
-        /* counts to the next event: a compare match or the overflow */
-        u32 to_a = (u16)(c->gra[ch] - t), to_b = (u16)(c->grb[ch] - t), step = 0x10000u - t;
-        if (cmp_a && to_a && to_a < step) step = to_a;
-        if (cmp_b && to_b && to_b < step) step = to_b;
         if (step > n) {
             c->tcnt[ch] = (u16)(t + n);
             return;
         }
         n -= step;
-        t = (u16)(t + step);
+        t = clear ? 0 : (u16)(t + step);
         c->tcnt[ch] = t;
-        if (t == 0)
+        if (t == 0 && !clear)
             c->io[b + 3] |= 4;
-        if (cmp_b && t == c->grb[ch]) {
+        if (cmp_b && t == c->grb[ch])
             c->io[b + 3] |= 2;
-            if (((tcr >> 5) & 3) == 2) c->tcnt[ch] = 0;
-        }
         if (cmp_a && t == c->gra[ch]) {
             c->io[b + 3] |= 1;
-            if (((tcr >> 5) & 3) == 1) c->tcnt[ch] = 0;
             if (ch < 4)
                 itu_dma(c, ch);
         }
@@ -665,11 +688,80 @@ void sh1_reset(sh1_t *c)
     update_irq(c);
 }
 
+/* True when pc is in a loop of nothing but NOPs closed by a BRA back into
+ * it, with a NOP in its slot: the CD block firmware's main loop, which only
+ * waits for interrupts. Found by its shape, not its address, so that every
+ * firmware revision gets it. */
+static bool idle_loop(sh1_t *c, u32 pc)
+{
+    if (pc == c->idle_pc)
+        return c->idle_yes;
+    c->idle_pc = pc;
+    c->idle_yes = false;
+    if (((pc >> 24) & 0xF) != 0 && ((pc >> 24) & 0xF) != 8)
+        return false;                       /* only the on-chip ROM */
+    for (u32 a = pc; a < pc + 16; a += 2) {
+        u16 op = (u16)be_get(&c->rom[a & 0xFFFF], 2);
+        if (op == 0x0009)
+            continue;
+        if ((op & 0xF000) != 0xA000)
+            return false;
+        s32 disp = (s32)(op & 0xFFF);
+        if (disp & 0x800)
+            disp -= 0x1000;
+        u32 target = a + 4 + (u32)(disp * 2);
+        if (target > pc || be_get(&c->rom[(a + 2) & 0xFFFF], 2) != 0x0009)
+            return false;
+        for (u32 t = target; t < pc; t += 2)
+            if (be_get(&c->rom[t & 0xFFFF], 2) != 0x0009)
+                return false;
+        c->idle_yes = true;
+        return true;
+    }
+    return false;
+}
+
+/* cycles until the next thing that may raise an on-chip interrupt: an ITU
+ * compare match or overflow, or the end of a byte on an SCI clocked from
+ * inside */
+static u64 next_event(const sh1_t *c)
+{
+    u64 best = ~0ull;
+    const u8 tstr = c->io[R_TSTR];
+
+    for (unsigned ch = 0; ch < 5; ch++) {
+        unsigned b = itu_base[ch], psc = c->io[b] & 7;
+        if (!((tstr >> ch) & 1) || psc >= 4)
+            continue;
+        u64 cyc = ((u64)itu_to_event(c, ch) << psc) - c->itu_acc[ch];
+        if (cyc < best)
+            best = cyc;
+    }
+    for (unsigned ch = 0; ch < 2; ch++)
+        if (c->sci[ch].busy && !(c->io[R_SMR + 8 * ch + 2] & SCR_CKE1) && c->sci[ch].left < best)
+            best = c->sci[ch].left;
+    return best;
+}
+
 int sh1_run(sh1_t *c, int cycles)
 {
     u64 start = c->cpu.cycles;
 
     while (c->cpu.cycles - start < (u64)cycles) {
+        /* waiting in the idle loop with nothing to take: time goes by up
+         * to the next on-chip event at once (outside events, from the
+         * drive and the host, already end the slice) */
+        if (idle_loop(c, c->cpu.pc) && !sh2_interrupt_pending(&c->cpu)) {
+            u64 left = (u64)cycles - (c->cpu.cycles - start), skip = next_event(c);
+            if (skip > left)
+                skip = left;
+            if (skip) {
+                c->cpu.cycles += skip;
+                itu_tick(c, (unsigned)skip);
+                sci_tick(c, (unsigned)skip);
+                continue;
+            }
+        }
         u64 before = c->cpu.cycles;
         sh2_step(&c->cpu);
         unsigned cyc = (unsigned)(c->cpu.cycles - before);

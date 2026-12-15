@@ -893,6 +893,11 @@ static inline bool interrupt_wanted(sh2_t *s)
     return s->irq_level > ((s->sr >> 4) & 0xF);
 }
 
+bool sh2_interrupt_pending(sh2_t *s)
+{
+    return s->nmi_pending || interrupt_wanted(s);
+}
+
 /* The free running timer as reset leaves it. */
 static void frt_reset(sh2_t *s)
 {

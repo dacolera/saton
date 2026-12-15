@@ -172,6 +172,8 @@ void sh2_idle_skip(sh2_t *s, unsigned turns);
 unsigned sh2_idle_limit(const sh2_t *s);
 
 void sh2_set_irl(sh2_t *s, unsigned level, unsigned vector);
+/* An interrupt the CPU would take before its next instruction. */
+bool sh2_interrupt_pending(sh2_t *s);
 void sh2_nmi(sh2_t *s);
 void sh2_frt_input_capture(sh2_t *s);
 
