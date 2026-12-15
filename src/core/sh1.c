@@ -180,34 +180,57 @@ void sh1_set_irq(sh1_t *c, unsigned n, bool asserted)
 
 static void itu_dma(sh1_t *c, unsigned ch);
 
-static void itu_count(sh1_t *c, unsigned ch, u32 n)
+/* A counter cleared by a compare match goes to 0 on the count after the
+ * one that matched: it shows the general register's value for a whole
+ * count, and its period is the register's value + 1 (section 10.6.9). */
+static bool itu_clear_next(const sh1_t *c, unsigned ch)
 {
     const unsigned b = itu_base[ch];
     const u8 tcr = c->io[b], tior = c->io[b + 1];
+    const u16 t = c->tcnt[ch];
+    return (((tcr >> 5) & 3) == 1 && !(tior & 0x04) && t == c->gra[ch]) ||
+           (((tcr >> 5) & 3) == 2 && !(tior & 0x40) && t == c->grb[ch]);
+}
+
+/* counts to the next event: a compare match, the overflow or the clear
+ * after a match */
+static u32 itu_to_event(const sh1_t *c, unsigned ch)
+{
+    const unsigned b = itu_base[ch];
+    const u8 tior = c->io[b + 1];
+    const u16 t = c->tcnt[ch];
+
+    if (itu_clear_next(c, ch))
+        return 1;
+    u32 to_a = (u16)(c->gra[ch] - t), to_b = (u16)(c->grb[ch] - t), step = 0x10000u - t;
+    if (!(tior & 0x04) && to_a && to_a < step) step = to_a;
+    if (!(tior & 0x40) && to_b && to_b < step) step = to_b;
+    return step;
+}
+
+static void itu_count(sh1_t *c, unsigned ch, u32 n)
+{
+    const unsigned b = itu_base[ch];
+    const u8 tior = c->io[b + 1];
     const bool cmp_a = !(tior & 0x04), cmp_b = !(tior & 0x40); /* IOx2 set: input capture */
 
     while (n) {
+        bool clear = itu_clear_next(c, ch);
+        u32 step = itu_to_event(c, ch);
         u16 t = c->tcnt[ch];
-        /* counts to the next event: a compare match or the overflow */
-        u32 to_a = (u16)(c->gra[ch] - t), to_b = (u16)(c->grb[ch] - t), step = 0x10000u - t;
-        if (cmp_a && to_a && to_a < step) step = to_a;
-        if (cmp_b && to_b && to_b < step) step = to_b;
         if (step > n) {
             c->tcnt[ch] = (u16)(t + n);
             return;
         }
         n -= step;
-        t = (u16)(t + step);
+        t = clear ? 0 : (u16)(t + step);
         c->tcnt[ch] = t;
-        if (t == 0)
+        if (t == 0 && !clear)
             c->io[b + 3] |= 4;
-        if (cmp_b && t == c->grb[ch]) {
+        if (cmp_b && t == c->grb[ch])
             c->io[b + 3] |= 2;
-            if (((tcr >> 5) & 3) == 2) c->tcnt[ch] = 0;
-        }
         if (cmp_a && t == c->gra[ch]) {
             c->io[b + 3] |= 1;
-            if (((tcr >> 5) & 3) == 1) c->tcnt[ch] = 0;
             if (ch < 4)
                 itu_dma(c, ch);
         }
