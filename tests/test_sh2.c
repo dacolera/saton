@@ -652,6 +652,32 @@ static void test_onchip(void)
     CHECK_EQ(sh2_mem_read(&cpu, 0xFFFFFFB0, 4), 0x09);
     sh2_mem_write(&cpu, 0xFFFFFFB0, 0, 4);
 
+    /* DMAC TE: cleared only by writing 0 after reading 1, and while it is
+     * 1 setting DE starts nothing. A channel set up again without reading
+     * TE (an interrupt handler used it in between) stays put. */
+    memset(ram + 0x3000, 0, 16);
+    be_write(ram + 0x2000, 0x11223344, 4);
+    be_write(ram + 0x2004, 0x55667788, 4);
+    sh2_mem_write(&cpu, 0xFFFFFFB0, 1, 4);                   /* DMAOR: DME */
+    sh2_mem_write(&cpu, 0xFFFFFF80, 0x2000, 4);              /* SAR0 */
+    sh2_mem_write(&cpu, 0xFFFFFF84, 0x3000, 4);              /* DAR0 */
+    sh2_mem_write(&cpu, 0xFFFFFF88, 1, 4);                   /* TCR0 */
+    sh2_mem_write(&cpu, 0xFFFFFF8C, 0x5601, 4);              /* words, auto */
+    CHECK_EQ(be_read(ram + 0x3000, 2), 0x1122);
+    sh2_mem_write(&cpu, 0xFFFFFF80, 0x2002, 4);
+    sh2_mem_write(&cpu, 0xFFFFFF84, 0x3002, 4);
+    sh2_mem_write(&cpu, 0xFFFFFF88, 3, 4);
+    sh2_mem_write(&cpu, 0xFFFFFF8C, 0x5601, 4);              /* TE not read */
+    CHECK_EQ(be_read(ram + 0x3002, 2), 0);
+    CHECK_EQ(sh2_mem_read(&cpu, 0xFFFFFF8C, 4), 0x5603);     /* reads TE */
+    sh2_mem_write(&cpu, 0xFFFFFF8C, 0x5601, 4);              /* now it goes */
+    CHECK_EQ(be_read(ram + 0x3002, 4), 0x33445566);
+    CHECK_EQ(be_read(ram + 0x3006, 2), 0x7788);
+    sh2_mem_read(&cpu, 0xFFFFFF8C, 4);
+    sh2_mem_write(&cpu, 0xFFFFFF8C, 0, 4);
+    CHECK_EQ(sh2_mem_read(&cpu, 0xFFFFFF8C, 4), 0);
+    sh2_mem_write(&cpu, 0xFFFFFFB0, 0, 4);
+
     /* SCI: clearing TDRE with the transmitter on sends the byte. TDRE
      * comes back at once (EGWord sends from the slave and waits for it),
      * TEND when the frame is out: start bit and 8 data bits of 128 * 256
