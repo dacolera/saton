@@ -40,9 +40,11 @@ def region(name):
 
 
 def reason_pt(status, detail):
+    if status == "ok" and detail.startswith("menu:"):
+        return "No fim do teste estava num menu que espera outra escolha além de Start e A."
     m = re.search(r"unchanged for (\d+) seconds", detail)
     if status == "frozen" and m:
-        return "Imagem igual por %s s no fim do teste (em geral um menu esperando o jogador)." % m.group(1)
+        return "Imagem igual por %s s no fim do teste, sem reagir a nenhum botão." % m.group(1)
     m = re.search(r"illegal instruction at ([0-9A-F]+)", detail)
     if m:
         cpu = "slave" if "slave" in detail else "master"
