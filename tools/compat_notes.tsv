@@ -5,8 +5,8 @@ Toushinden URA (Japan)	Funciona	O filme de abertura para; apertando Start ele é
 BattleSport (USA)	Funciona	O filme de abertura para; apertando Start ele é pulado e o jogo funciona.
 Konami Antiques - MSX Collection Ultra Pack (Japan) (2M)	Funciona	Conferido à mão: a foto final do teste caiu na transição preta depois do GAME OVER.
 Jung Rhythm (Japan)		Chega ao jogo e trava no meio da primeira fase.
-Kisuishou Densetsu Astal (Japan) (3A)		Trava na inicialização; a versão americana funciona.
-Photo Genic (Japan)		Tela preta: disputa entre as duas CPUs na inicialização, em análise.
+Kisuishou Densetsu Astal (Japan) (3A)	Funciona	Corrigido no #198 (interrupção da SCU); conferido na TV.
+Photo Genic (Japan)	Funciona	Corrigido no #198 (interrupção da SCU); conferido na TV com dois controles ligados.
 Rockman X3 (Japan) (2M)	Funciona	Vídeos sem listras nem imagem duplicada desde o #170. O teste automático acaba na tela de título, que é quase toda escura; título, demonstração e fases conferidos à mão.
 NiGHTS into Dreams... (USA, Brazil)		Vídeos sem listras nem imagem duplicada desde o #170.
 Burning Rangers (USA)		Vídeos sem listras nem imagem duplicada desde o #170.
@@ -37,8 +37,8 @@ Dragon's Dream (Japan)	Precisa de periférico	Precisa do modem do Saturn (jogo o
 Habitat II (Japan)	Precisa de periférico	Precisa do modem do Saturn (serviço online); para na tela que pede o modem (conferido na TV).
 Pad Nifty (Japan)	Precisa de periférico	Precisa do modem do Saturn (acesso ao NIFTY-Serve); para na tela que pede o modem (conferido na TV).
 Game Basic for SegaSaturn (Japan)	Precisa de periférico	Interpretador BASIC feito para o teclado do Saturn; abre em Ready e espera digitação (conferido na TV).
-Pachi-Slot Kanzen Kouryaku Uni-Colle '97 - Universal Collection (Japan)	Tela preta	Tela quase preta: o jogo espera uma interrupção que ele mesmo desligou; causa em análise (conferido na TV).
-Shunsai (Japan)	Trava	A tela de escolha de modo não aceita nenhum botão e não mostra cursor (conferido na TV).
+Pachi-Slot Kanzen Kouryaku Uni-Colle '97 - Universal Collection (Japan)	Funciona	Corrigido no #198 (interrupção da SCU); conferido na TV.
+Shunsai (Japan)	Funciona	Corrigido no #198 (interrupção da SCU); conferido na TV.
 MediaROMancer - DA - Daisuke Asakura (Japan)	Funciona	O travamento no logo da Fun House foi corrigido no #190 e conferido na TV.
 Ninkuu - Tsuyokina Yatsura no Daigekitotsu! (Japan)	Funciona	O congelamento da luta ao sair da pausa foi corrigido no #192 e conferido na TV.
 King of Fighters '95, The (Europe)	Funciona	O cartucho ROM do jogo entrou no #194 e o ruído no áudio das lutas foi corrigido no #195; conferido na TV. Precisa do despejo mpr-18811-mx.ic1 ao lado da BIOS.

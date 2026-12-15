@@ -431,7 +431,7 @@ King of Fighters '95, The (Europe)	PAL	Funciona	JP 1.01	O cartucho ROM do jogo e
 King of Fighters '96, The (Japan) (1M)	NTSC-J	Funciona	JP 1.01		#183
 King of Fighters '97, The (Japan)	NTSC-J	Funciona	JP 1.01		#183
 Kiss yori... (Japan)	NTSC-J	Funciona	JP 1.01		#183
-Kisuishou Densetsu Astal (Japan) (3A)	NTSC-J	Trava	JP 1.01	Trava na inicialização; a versão americana funciona.	#183
+Kisuishou Densetsu Astal (Japan) (3A)	NTSC-J	Funciona	JP 1.01	Corrigido no #198 (interrupção da SCU); conferido na TV.	#183
 Kochira Katsushikaku Kameari Kouenmae - Hashutsujo - Nakagawa Land Dai-Race! no Maki (Japan)	NTSC-J	Funciona	JP 1.01		#183
 Koi no Summer Fantasy - in Miyazaki Seagaia (Japan)	NTSC-J	Funciona	JP 1.01	No fim do teste estava num menu que espera outra escolha além de Start e A.	#183
 Konami Antiques - MSX Collection Ultra Pack (Japan) (2M)	NTSC-J	Funciona	JP 1.01	Conferido à mão: a foto final do teste caiu na transição preta depois do GAME OVER.	#183
@@ -609,7 +609,7 @@ Omakase! Savers (Japan)	NTSC-J	Funciona	JP 1.01		#183
 Ooedo Renaissance (Japan)	NTSC-J	Funciona	JP 1.01		#183
 Oracle no Houseki - Jewels of the Oracle (Japan) (En,Ja,Fr,De)	PAL	Funciona	JP 1.01		#183
 P.T.O. - Pacific Theater of Operations II (USA)	NTSC-U	Funciona	JP 1.01	No fim do teste estava num menu que espera outra escolha além de Start e A.	#183
-Pachi-Slot Kanzen Kouryaku Uni-Colle '97 - Universal Collection (Japan)	NTSC-J	Tela preta	JP 1.01	Tela quase preta: o jogo espera uma interrupção que ele mesmo desligou; causa em análise (conferido na TV).	#183
+Pachi-Slot Kanzen Kouryaku Uni-Colle '97 - Universal Collection (Japan)	NTSC-J	Funciona	JP 1.01	Corrigido no #198 (interrupção da SCU); conferido na TV.	#183
 Pachinko Hall - Shinsou Daikaiten (Japan)	NTSC-J	Funciona	JP 1.01		#183
 Pad Nifty (Japan)	NTSC-J	Precisa de periférico	JP 1.01	Precisa do modem do Saturn (acesso ao NIFTY-Serve); para na tela que pede o modem (conferido na TV).	#183
 Pandemonium! (USA)	NTSC-U	Funciona	JP 1.01		#183
@@ -623,7 +623,7 @@ Pastel Muses (Japan)	NTSC-J	Funciona	JP 1.01		#183
 PD Ultraman Link (Japan)	NTSC-J	Funciona	JP 1.01		#183
 Pebble Beach Golf Links (USA)	NTSC-U	Funciona	JP 1.01		#183
 PGA Tour 97 (USA)	NTSC-U	Funciona	JP 1.01	No fim do teste estava num menu que espera outra escolha além de Start e A.	#183
-Photo Genic (Japan)	NTSC-J	Tela preta	JP 1.01	Tela preta: disputa entre as duas CPUs na inicialização, em análise.	#183
+Photo Genic (Japan)	NTSC-J	Funciona	JP 1.01	Corrigido no #198 (interrupção da SCU); conferido na TV com dois controles ligados.	#183
 Photograph of a Crime, The - Hankou Shashin - Shibarareta Shoujo-tachi no Mita Mono wa (Japan)	NTSC-J	Funciona	JP 1.01		#183
 Pia Carrot e Youkoso!! We've Been Waiting for You (Japan)	NTSC-J	Funciona	JP 1.01		#183
 PictFlash Don Don (Japan)	NTSC-J	Funciona	JP 1.01	No fim do teste estava num menu que espera outra escolha além de Start e A.	#183
@@ -769,7 +769,7 @@ Shippuu Mahou Daisakusen - Kingdom-Grandprix (Japan)	NTSC-J	Funciona	JP 1.01		#1
 Shockwave Assault (USA)	NTSC-U	Funciona	JP 1.01		#183
 Shougi Matsuri (Japan)	NTSC-J	Funciona	JP 1.01		#183
 Shouryuu Sangoku Engi (Japan)	NTSC-J	Funciona	JP 1.01	No fim do teste estava num menu que espera outra escolha além de Start e A.	#183
-Shunsai (Japan)	NTSC-J	Trava	JP 1.01	A tela de escolha de modo não aceita nenhum botão e não mostra cursor (conferido na TV).	#183
+Shunsai (Japan)	NTSC-J	Funciona	JP 1.01	Corrigido no #198 (interrupção da SCU); conferido na TV.	#183
 Shusse Mahjong Daisettai (Japan)	NTSC-J	Funciona	JP 1.01		#183
 Shutsudou! Miniskirt Police (Japan) (2M)	NTSC-J	Funciona	JP 1.01		#183
 Sid Meier's Civilization - Shin Sekai Shichidai Bunmei (Japan)	NTSC-J	Funciona	JP 1.01	No fim do teste estava num menu que espera outra escolha além de Start e A.	#183
