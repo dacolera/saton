@@ -24,6 +24,7 @@ typedef struct game_profile {
     const char *needs;         /* hardware the game needs and the emulator does not have, or NULL */
     bool workaround;           /* covers a fault of the emulator, to be removed */
     bool dma_end_off_blank;    /* no SCU DMA end just before a VBlank */
+    const char *cart_rom;      /* the dump of the game's ROM cartridge, a file next to the BIOS, or NULL */
 } game_profile_t;
 
 /* False when the disc has no Saturn header. */

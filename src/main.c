@@ -51,7 +51,8 @@ static void usage(void)
         "  --ppm FILE   save the last complete frame as a PPM image\n"
         "  --state FILE start from a save state (made in control mode with save)\n"
         "  --wav FILE   record the sound output (44.1 kHz, 16 bit, stereo)\n"
-        "  --cart TYPE  what is in the cartridge slot: ram4m (default), ram1m or none;\n"
+        "  --cart TYPE  what is in the cartridge slot: ram4m (default), ram1m, none\n"
+        "               or rom:PATH, a game's ROM cartridge dump;\n"
         "               the 4M extended RAM cartridge also serves the games made for the 1M one\n"
         "  --region N   SMPC area code: 1 Japan, 4 North America, 12 Europe...\n"
         "               (default: from the disc, North America when it allows it)\n"
@@ -221,6 +222,8 @@ int main(int argc, char **argv)
     unsigned region = 0;
     int cart = SAT_CART_RAM4M;
     bool cart_given = false;
+    const char *cart_rom = NULL;   /* a ROM cartridge dump asked for with --cart rom:PATH */
+    const char *needs = NULL;      /* what the game needs and is missing */
     int cpu_slice = -1;
     bool jit = true;
     bool trace = false, verbose = false, threads = true, use_window = false, fullscreen = false;
@@ -263,6 +266,7 @@ int main(int argc, char **argv)
             if (!strcmp(t, "ram4m"))      cart = SAT_CART_RAM4M;
             else if (!strcmp(t, "ram1m")) cart = SAT_CART_RAM1M;
             else if (!strcmp(t, "none"))  cart = SAT_CART_NONE;
+            else if (!strncmp(t, "rom:", 4) && t[4]) { cart = SAT_CART_ROM; cart_rom = t + 4; }
             else { usage(); return 1; }
         }
         else if (!strcmp(argv[i], "--trace"))   trace = true;
@@ -319,12 +323,38 @@ int main(int argc, char **argv)
             /* the cartridge a game came with, unless one was asked for */
             if (profile && profile->cart >= 0 && !cart_given)
                 cart = profile->cart;
-            if (profile && profile->needs)
-                fprintf(stderr, "%s %s needs %s, which the emulator does not have\n",
-                        game.product, game.version, profile->needs);
+            if (profile)
+                needs = profile->needs;
         }
     }
-    saturn_set_cart(sat, cart);
+    /* a game's ROM cartridge: the dump asked for, or the one the profile
+     * names, looked for next to the BIOS */
+    static char rom_path[4096];
+    if (cart == SAT_CART_ROM && !cart_rom && profile && profile->cart_rom) {
+        const char *slash = bios ? strrchr(bios, '/') : NULL;
+        int dir = slash ? (int)(slash - bios) + 1 : 0;
+        snprintf(rom_path, sizeof rom_path, "%.*s%s", dir, bios ? bios : "", profile->cart_rom);
+        cart_rom = rom_path;
+    }
+    if (cart == SAT_CART_ROM) {
+        char err[256] = "";
+        if (cart_rom && saturn_load_cart_rom(sat, cart_rom, err, sizeof err))
+            needs = NULL;
+        else {
+            if (cart_given) {
+                fprintf(stderr, "%s\n", cart_rom ? err : "no ROM cartridge dump given");
+                return 1;
+            }
+            cart = SAT_CART_NONE;
+        }
+    }
+    if (needs)
+        fprintf(stderr, "%s %s needs %s%s%s, which the emulator does not have\n",
+                game.product, game.version, needs,
+                profile && profile->cart_rom ? ": put a dump named " : "",
+                profile && profile->cart_rom ? profile->cart_rom : "");
+    if (cart != SAT_CART_ROM)
+        saturn_set_cart(sat, cart);
     if (bios && !saturn_load_bios(sat, bios)) {
         fprintf(stderr, "cannot load BIOS %s (need a 512K image)\n", bios);
         return 1;
@@ -434,7 +464,7 @@ int main(int argc, char **argv)
             for (char *p = id; *p; p++)
                 if (*p < 32 || *p > 126 || *p == '"' || *p == '\\')
                     *p = '?'; /* it goes into JSON as it is */
-            control_set_game(ctl, id, profile ? profile->needs : NULL);
+            control_set_game(ctl, id, needs);
         }
         fprintf(stderr, "control mode: waiting for commands at %s/saton.sock\n", control_dir);
     }

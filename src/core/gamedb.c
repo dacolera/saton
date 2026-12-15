@@ -6,17 +6,17 @@
  * game itself; say what was seen. */
 static const game_profile_t profiles[] = {
     /* The King of Fighters '95 (Europe): came with a ROM cartridge that
-     * holds part of the game, and stops without it. */
-    { "MK-81088", NULL, -1, "the game's ROM cartridge", false, false },
+     * holds part of the game (MPR-18811), and stops without it. */
+    { "MK-81088", NULL, SAT_CART_ROM, "the game's ROM cartridge", false, false, "mpr-18811-mx.ic1" },
     /* Ultraman: Hikari no Kyojin Densetsu: came with a ROM cartridge of
-     * data, and stops without it. */
-    { "T-13308G", NULL, -1, "the game's ROM cartridge", false, false },
+     * data (MPR-19367), and stops without it. */
+    { "T-13308G", NULL, SAT_CART_ROM, "the game's ROM cartridge", false, false, "mpr-19367-mx.ic1" },
     /* Die Hard Trilogy: the slave waits for bit 2 of a word at 0x025E7FFE,
      * in the cartridge area, while the master copies TVSTAT to 0x25E7FFFE
      * in VDP2 VRAM. With nothing in the slot the read is not zero and the
      * wait ends; a RAM cartridge reads back 0 and the game stops at the
      * title. It uses no cartridge. */
-    { "T-16103H", NULL, SAT_CART_NONE, NULL, false, false },
+    { "T-16103H", NULL, SAT_CART_NONE, NULL, false, false, NULL },
     /* X-Men vs. Street Fighter: the main loop sends small DMAs to the
      * VDP1 all through heavy frames. When the end of one is taken in the
      * last few dozen cycles before VBlank-IN or VBlank-OUT, the blank
@@ -25,7 +25,7 @@ static const game_profile_t profiles[] = {
      * the busy mark only that end handler clears. On the console the main
      * loop is done well before the blank; here it can run late. A late end
      * is taken inside the blank handler's wait instead. Workaround. */
-    { "T-1226G", NULL, -1, NULL, true, true },
+    { "T-1226G", NULL, -1, NULL, true, true, NULL },
 };
 
 /* Copies a field of the header without the spaces at its end. */
