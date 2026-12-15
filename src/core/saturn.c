@@ -1,5 +1,6 @@
 /* Sega Saturn machine: memory map and CPU wiring. */
 #include "saturn.h"
+#include "cdlle.h"
 #include "hal.h"
 
 #include <stdio.h>
@@ -515,7 +516,7 @@ static u32 disc_mark(saturn_t *sat)
 bool saturn_state_save(saturn_t *sat, const char *path, char *err, size_t errcap)
 {
     vdp2_flush(sat);
-    size_t len = sizeof(state_header_t) + sizeof(saturn_t);
+    size_t len = sizeof(state_header_t) + sizeof(saturn_t) + (sat->cdlle ? cdlle_state_size() : 0);
     u8 *buf = malloc(len);
     if (!buf) {
         snprintf(err, errcap, "out of memory");
@@ -530,6 +531,8 @@ bool saturn_state_save(saturn_t *sat, const char *path, char *err, size_t errcap
     h.frame = sat->vdp2.frame;
     memcpy(buf, &h, sizeof h);
     memcpy(buf + sizeof h, sat, sizeof *sat);
+    if (sat->cdlle)
+        cdlle_state_save(sat->cdlle, buf + sizeof h + sizeof *sat);
     bool ok = hal_file_save(path, buf, len);
     free(buf);
     if (!ok)
@@ -544,21 +547,33 @@ bool saturn_state_load(saturn_t *sat, const char *path, char *err, size_t errcap
         return false;
     state_header_t h;
     saturn_t *in = NULL;
+    void *board = NULL;
     bool ok = false;
-    if (hal_file_size(f) != (int64_t)(sizeof h + sizeof(saturn_t))
+    /* a state made with the CD block at the chip level carries its board
+     * after the console */
+    int64_t base = (int64_t)(sizeof h + sizeof(saturn_t)), lle = (int64_t)cdlle_state_size();
+    int64_t size = hal_file_size(f);
+    if ((size != base && size != base + lle)
         || !hal_file_read(f, 0, &h, sizeof h) || memcmp(h.magic, STATE_MAGIC, 8)
         || h.version != STATE_VERSION || h.size != sizeof(saturn_t)) {
         snprintf(err, errcap, "%s: not a save state of this version", path);
+    } else if ((size == base + lle) != (sat->cdlle != NULL)) {
+        snprintf(err, errcap, "%s: made %s a CD block ROM (--cd-rom)", path,
+                 sat->cdlle ? "without" : "with");
     } else if (h.disc != disc_mark(sat)) {
         snprintf(err, errcap, "%s: made with another disc", path);
-    } else if (!(in = malloc(sizeof *in))) {
+    } else if (!(in = malloc(sizeof *in)) || (sat->cdlle && !(board = malloc((size_t)lle)))) {
         snprintf(err, errcap, "out of memory");
-    } else if (!hal_file_read(f, sizeof h, in, sizeof *in)) {
+    } else if (!hal_file_read(f, sizeof h, in, sizeof *in)
+               || (board && !hal_file_read(f, base, board, (size_t)lle))) {
         snprintf(err, errcap, "%s: cannot read", path);
+    } else if (board && !cdlle_state_load(sat->cdlle, board)) {
+        snprintf(err, errcap, "%s: made with another CD block ROM", path);
     } else {
         ok = true;
     }
     hal_file_close(f);
+    free(board);
     if (!ok) {
         free(in);
         return false;
@@ -575,6 +590,7 @@ bool saturn_state_load(saturn_t *sat, const char *path, char *err, size_t errcap
     int cart = sat->cart;
     int slice = sat->cpu_slice;
     bool no_hold = sat->dma_end_off_blank;
+    struct cdlle *cdlle = sat->cdlle;
 
     memcpy(in->bios, sat->bios, sizeof in->bios);
     memcpy(sat, in, sizeof *sat);
@@ -589,6 +605,7 @@ bool saturn_state_load(saturn_t *sat, const char *path, char *err, size_t errcap
     sat->vdp2.worker = worker;
     sat->vdp2.queued = 0;
     sat->cd.disc = disc;
+    sat->cdlle = cdlle;
     sat->vdp2.render = render;
     sat->verbose = verbose;
     sat->cpu_slice = slice;

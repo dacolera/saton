@@ -64,5 +64,11 @@ void cdlle_tick(cdlle_t *c, int drive_cycles);   /* in cycles of the 320 dot clo
 u32  cdlle_host_read(cdlle_t *c, u32 addr, unsigned size);
 void cdlle_host_write(cdlle_t *c, u32 addr, u32 value, unsigned size);
 void cdlle_ring_sector(u32 fad, u8 *raw);           /* DISC_SECTOR_SIZE bytes */
+/* Save states: the whole board goes after the console's state. Loading
+ * keeps what belongs to this run (callbacks, the console it is part of)
+ * and refuses a state made with another ROM. */
+size_t cdlle_state_size(void);
+void cdlle_state_save(const cdlle_t *c, void *out);
+bool cdlle_state_load(cdlle_t *c, const void *in);
 
 #endif

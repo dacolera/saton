@@ -84,6 +84,12 @@ direcional analógico e os gatilhos vindos do primeiro controle. `--port2 pad` o
 primeiro controle (e o teclado) joga na porta 1 e o segundo na porta 2; sem
 isso, todos os controles jogam juntos na porta 1, como antes.
 
+`--cd-rom ARQUIVO` roda o próprio firmware do bloco de CD (o dump de 64 KB da
+ROM do SH-1 do seu console) num SH-1 emulado, no lugar do modelo por comandos.
+É mais fiel e mais lento. Sem a opção, nada muda. Um estado gravado nesse modo
+leva junto o bloco de CD inteiro e só carrega com a mesma ROM; estados do modo
+normal e desse modo não se misturam.
+
 Com `--window` o emulador abre uma janela, roda a 59,83 quadros por segundo e
 toca o som pelo servidor PulseAudio da sessão (`--volume 0` a `100`; sem servidor
 de som, segue mudo). O som do console, a 44,1 kHz, é convertido para a taxa
