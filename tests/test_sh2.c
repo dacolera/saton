@@ -1091,6 +1091,38 @@ static void test_smpc(void)
     CHECK_EQ(saturn_read(sat, 0x00100025, 1), 0xFF);
     CHECK_EQ(saturn_read(sat, 0x00100029, 1), 0xF0);
 
+    /* a multi-controller in analog mode on port 1 (ID 16: buttons, stick
+     * X and Y, R and L triggers) and a standard pad on port 2 */
+    sat->smpc.dev[0] = SMPC_DEV_ANALOG;
+    sat->smpc.dev[1] = SMPC_DEV_PAD;
+    sat->smpc.pad1 = (u16)~0x0400;                     /* A */
+    sat->smpc.pad2 = (u16)~0x8000;                     /* Right */
+    memcpy(sat->smpc.analog[0], (u8[]){ 0x80, 0x20, 0xFF, 0x00 }, 4);
+    saturn_write(sat, 0x00100063, 1, 1);
+    saturn_write(sat, 0x00100001, 0, 1);
+    saturn_write(sat, 0x00100003, 0x0A, 1);
+    saturn_write(sat, 0x0010001F, 0x10, 1);
+    spin(sat, 5000);
+    while (saturn_read(sat, 0x00100063, 1))
+        spin(sat, 1000);
+    static const u8 want[] = { 0xF1, 0x16, 0xFB, 0xFF, 0x80, 0x20, 0xFF, 0x00,
+                               0xF1, 0x02, 0x7F, 0xFF };
+    for (unsigned i = 0; i < sizeof want; i++)
+        CHECK_EQ(saturn_read(sat, 0x00100021 + 2 * i, 1), want[i]);
+    /* direct mode on port 2 now reads that pad */
+    saturn_write(sat, 0x0010007D, 2, 1);
+    saturn_write(sat, 0x0010007B, 0x60, 1);
+    saturn_write(sat, 0x00100077, 0x20, 1);            /* Right Left Down Up */
+    CHECK_EQ(saturn_read(sat, 0x00100077, 1), 0x37);
+    saturn_write(sat, 0x0010007D, 0, 1);
+    /* a reset leaves the controllers plugged in */
+    smpc_reset(sat);
+    CHECK_EQ(sat->smpc.dev[0], SMPC_DEV_ANALOG);
+    CHECK_EQ(sat->smpc.analog[0][1], 0x20);
+    sat->smpc.dev[0] = SMPC_DEV_PAD;
+    sat->smpc.dev[1] = SMPC_DEV_NONE;
+    sat->smpc.pad1 = sat->smpc.pad2 = 0xFFFF;
+
     /* peripheral data alone asked for at once as the blanking starts: with
      * the acquisition time optimized (OPE 0) the reply waits for
      * VBlank-OUT, without it (OPE 1) it comes in the same blanking */

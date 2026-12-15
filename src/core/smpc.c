@@ -50,7 +50,35 @@ static void intback_status(saturn_t *sat)
     memcpy(&s->oreg[12], s->smem, 4);
 }
 
-/* One standard digital pad on port 1, nothing on port 2. */
+/* One port's part of the peripheral data: a standard pad reports ID 02
+ * and its two button bytes; a multi-controller in analog mode reports ID
+ * 16, the same buttons, then stick X and Y and the R and L triggers
+ * (STN-43). The low three bits of the second button byte read 1. */
+static u8 *port_data(const smpc_t *s, int n, u8 *p)
+{
+    u16 pad = n ? s->pad2 : s->pad1;
+
+    switch (s->dev[n]) {
+    case SMPC_DEV_NONE:
+        *p++ = 0xF0;                   /* nothing connected */
+        return p;
+    case SMPC_DEV_ANALOG:
+        *p++ = 0xF1;                   /* direct, one peripheral */
+        *p++ = 0x16;                   /* analog device, six data bytes */
+        *p++ = (u8)(pad >> 8);
+        *p++ = (u8)(pad | 7);
+        for (int i = 0; i < 4; i++)
+            *p++ = s->analog[n][i];
+        return p;
+    default:
+        *p++ = 0xF1;
+        *p++ = 0x02;                   /* digital pad, two data bytes */
+        *p++ = (u8)(pad >> 8);
+        *p++ = (u8)(pad | 7);
+        return p;
+    }
+}
+
 static void intback_peripheral(saturn_t *sat)
 {
     smpc_t *s = &sat->smpc;
@@ -59,11 +87,7 @@ static void intback_peripheral(saturn_t *sat)
     s->first_peripheral = false;
 
     memset(s->oreg, 0, sizeof s->oreg);
-    s->oreg[0] = 0xF1;                 /* port 1: direct, one peripheral */
-    s->oreg[1] = 0x02;                 /* digital pad, two data bytes */
-    s->oreg[2] = (u8)(s->pad1 >> 8);
-    s->oreg[3] = (u8)s->pad1;
-    s->oreg[4] = 0xF0;                 /* port 2: nothing connected */
+    port_data(s, 1, port_data(s, 0, s->oreg));
     s->intback = false;                /* everything fits in one reply */
 }
 
@@ -139,13 +163,20 @@ void smpc_reset(saturn_t *sat)
     smpc_t *s = &sat->smpc;
     u8 region = s->region ? s->region : 4; /* default: North America */
     u8 smem[4];
-    u16 pad = s->pad1;
+    u16 pad1 = s->pad1, pad2 = s->pad2;
+    u8 dev[2], analog[2][4];
 
+    /* what is plugged in stays plugged in */
+    memcpy(dev, s->dev, sizeof dev);
+    memcpy(analog, s->analog, sizeof analog);
     memcpy(smem, s->smem, 4);
     memset(s, 0, sizeof *s);
     memcpy(s->smem, smem, 4);
+    memcpy(s->dev, dev, sizeof dev);
+    memcpy(s->analog, analog, sizeof analog);
     s->region = region;
-    s->pad1 = pad ? pad : 0xFFFF;
+    s->pad1 = pad1 ? pad1 : 0xFFFF;
+    s->pad2 = pad2 ? pad2 : 0xFFFF;
     s->pending_cmd = -1;
     s->resd = true;
     s->sndres = true;
@@ -158,17 +189,18 @@ void smpc_reset(saturn_t *sat)
  * TH and TR select, active low, with TL high:
  *   TH 0 TR 1: Right Left Down Up      TH 1 TR 0: Start A C B
  *   TH 0 TR 0: R X Y Z                 TH 1 TR 1: L and the pad's ID, 100
- * Port 2 has nothing connected: every input reads high. */
+ * A multi-controller answers there as a standard pad. A port with nothing
+ * connected reads high on every input. */
 static u8 port_read(const smpc_t *s, int n)
 {
     u8 pdr = s->port[n], ddr = s->port[2 + n] & 0x7F;
     u8 in = 0x7F;
 
-    if (n == 0 && (s->port[4] & 1)) {
+    if ((s->port[4] & (1 << n)) && s->dev[n] != SMPC_DEV_NONE) {
         bool th = (ddr & 0x40) ? (pdr & 0x40) != 0 : true;
         bool tr = (ddr & 0x20) ? (pdr & 0x20) != 0 : true;
         unsigned shift = th ? (tr ? 0 : 8) : (tr ? 12 : 4);
-        u8 nib = (u8)((s->pad1 >> shift) & 0x0F);
+        u8 nib = (u8)(((n ? s->pad2 : s->pad1) >> shift) & 0x0F);
         if (th && tr)
             nib = (u8)((nib & 0x08) | 0x04);          /* L, then 1 0 0 */
         in = (u8)(0x70 | nib);

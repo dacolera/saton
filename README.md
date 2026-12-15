@@ -78,6 +78,12 @@ janela (bits ativos em zero, na ordem do Saturn: Direita, Esquerda, Baixo, Cima,
 Start, A, C, B, R, X, Y, Z, L). O `--disc-info --verify` confere cada bloco de um
 CHD contra o CRC gravado no arquivo.
 
+`--port1 3d` liga na porta 1 o 3D Control Pad em modo analógico, com o
+direcional analógico e os gatilhos vindos do primeiro controle. `--port2 pad` ou
+`--port2 3d` liga um segundo controle na porta 2. Com algo na porta 2, o
+primeiro controle (e o teclado) joga na porta 1 e o segundo na porta 2; sem
+isso, todos os controles jogam juntos na porta 1, como antes.
+
 Com `--window` o emulador abre uma janela, roda a 59,83 quadros por segundo e
 toca o som pelo servidor PulseAudio da sessão (`--volume 0` a `100`; sem servidor
 de som, segue mudo). O som do console, a 44,1 kHz, é convertido para a taxa

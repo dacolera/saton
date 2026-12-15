@@ -570,7 +570,7 @@ void hal_video_close(hal_video_t *w)
     free(w);
 }
 
-bool hal_input_poll(hal_video_t *w, u16 *pad)
+bool hal_input_poll(hal_video_t *w, hal_input_t *in)
 {
     for (;;) {
         struct pollfd pfd = { w->fd, POLLIN, 0 };
@@ -587,7 +587,8 @@ bool hal_input_poll(hal_video_t *w, u16 *pad)
         memmove(w->in, w->in + used, (size_t)(w->in_len - used));
         w->in_len -= used;
     }
-    *pad = w->pad & gamepads_poll(w->pads);
+    in->keys = w->pad;
+    in->count = gamepads_poll(w->pads, &in->all, in->pad, in->analog);
     if (gamepads_quit(w->pads))
         w->quit = true;
     return !w->quit;
