@@ -14,9 +14,11 @@ typedef struct vkp vkp_t;
  * that window. name receives the device in use. */
 vkp_t *vkp_open(u32 window, char *name, size_t namecap, char *err, size_t errcap);
 void vkp_close(vkp_t *v);
-/* Shows a frame of 0x00RRGGBB pixels in 4:3 on a win_w x win_h window,
- * waiting for the screen as the driver sees fit. Returns false when the
- * device was lost and Vulkan should not be used any more. */
-bool vkp_present(vkp_t *v, const u32 *fb, int stride, int width, int height, int win_w, int win_h);
+/* Shows a frame of 0x00RRGGBB pixels on a win_w x win_h window, in 4:3
+ * or filling it, scaled sharp (see vulkan.c) or with no filter, waiting
+ * for the screen as the driver sees fit. Returns false when the device was
+ * lost and Vulkan should not be used any more. */
+bool vkp_present(vkp_t *v, const u32 *fb, int stride, int width, int height, int win_w, int win_h,
+                 bool fill, bool sharp);
 
 #endif

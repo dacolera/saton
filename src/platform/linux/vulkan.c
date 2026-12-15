@@ -2,6 +2,13 @@
  * write, is copied into an image on the GPU and then blitted, scaled, onto
  * the swapchain image: no shaders and no render pass are needed for that.
  *
+ * Sharp scaling takes two blits: first by whole numbers with no filter,
+ * which keeps every pixel of the console the same size, then the little
+ * left to the size on screen with a linear filter, which only softens the
+ * borders between pixels. A screen that is not a whole multiple of the
+ * frame (the Steam Deck's 800 lines over 240) then shows neither pixels of
+ * two sizes nor a blur.
+ *
  * Everything here runs on the X11 backend's presenting thread, except
  * vkp_open, which runs before that thread starts. */
 #define _POSIX_C_SOURCE 200809L
@@ -79,6 +86,10 @@ struct vkp {
     u8            *staging_map;
     VkImage        src;
     VkDeviceMemory src_mem;
+    VkImage        mid;                 /* the frame by whole numbers, for sharp scaling */
+    VkDeviceMemory mid_mem;
+    int            mid_w, mid_h;
+    bool           linear;              /* the GPU can blit src_format with a filter */
 
     VkCommandPool   pool;
     VkCommandBuffer cmd;
@@ -106,6 +117,61 @@ static int memory_type(vkp_t *v, u32 bits, VkMemoryPropertyFlags want)
         if ((bits >> i & 1) && (mp.memoryTypes[i].propertyFlags & want) == want)
             return (int)i;
     return -1;
+}
+
+/* An image of the source format on the GPU, to blit to and from. */
+static bool make_image(vkp_t *v, int w, int h, VkImage *img, VkDeviceMemory *mem)
+{
+    VkImageCreateInfo ii = {
+        .sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO,
+        .imageType = VK_IMAGE_TYPE_2D,
+        .format = v->src_format,
+        .extent = { (u32)w, (u32)h, 1 },
+        .mipLevels = 1,
+        .arrayLayers = 1,
+        .samples = VK_SAMPLE_COUNT_1_BIT,
+        .tiling = VK_IMAGE_TILING_OPTIMAL,
+        .usage = VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT,
+        .sharingMode = VK_SHARING_MODE_EXCLUSIVE,
+        .initialLayout = VK_IMAGE_LAYOUT_UNDEFINED,
+    };
+    VkMemoryRequirements req;
+    if (v->vkCreateImage(v->dev, &ii, NULL, img) != VK_SUCCESS)
+        return false;
+    v->vkGetImageMemoryRequirements(v->dev, *img, &req);
+    int t = memory_type(v, req.memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
+    if (t < 0)
+        t = memory_type(v, req.memoryTypeBits, 0);
+    VkMemoryAllocateInfo ai = { .sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO,
+                                .allocationSize = req.size, .memoryTypeIndex = (u32)t };
+    return t >= 0 && v->vkAllocateMemory(v->dev, &ai, NULL, mem) == VK_SUCCESS &&
+           v->vkBindImageMemory(v->dev, *img, *mem, 0) == VK_SUCCESS;
+}
+
+static void drop_mid(vkp_t *v)
+{
+    if (v->mid) v->vkDestroyImage(v->dev, v->mid, NULL);
+    if (v->mid_mem) v->vkFreeMemory(v->dev, v->mid_mem, NULL);
+    v->mid = VK_NULL_HANDLE;
+    v->mid_mem = VK_NULL_HANDLE;
+    v->mid_w = v->mid_h = 0;
+}
+
+/* The image for the whole number step, at least w x h; false when there is
+ * none, and the frame is then scaled in one step. */
+static bool need_mid(vkp_t *v, int w, int h)
+{
+    if (v->mid && v->mid_w >= w && v->mid_h >= h)
+        return true;
+    v->vkDeviceWaitIdle(v->dev);
+    drop_mid(v);
+    if (!make_image(v, w, h, &v->mid, &v->mid_mem)) {
+        drop_mid(v);
+        return false;
+    }
+    v->mid_w = w;
+    v->mid_h = h;
+    return true;
 }
 
 static void destroy_swapchain_parts(vkp_t *v)
@@ -213,6 +279,8 @@ static bool pick_formats(vkp_t *v)
                 VkFormatProperties sp, dp;
                 v->vkGetPhysicalDeviceFormatProperties(v->gpu, v->src_format, &sp);
                 v->vkGetPhysicalDeviceFormatProperties(v->gpu, v->dst_format, &dp);
+                v->linear = (sp.optimalTilingFeatures & VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT) &&
+                            (sp.optimalTilingFeatures & VK_FORMAT_FEATURE_BLIT_DST_BIT);
                 if ((sp.optimalTilingFeatures & VK_FORMAT_FEATURE_BLIT_SRC_BIT) &&
                     (dp.optimalTilingFeatures & VK_FORMAT_FEATURE_BLIT_DST_BIT))
                     return true;
@@ -439,6 +507,7 @@ void vkp_close(vkp_t *v)
         if (v->acquired) v->vkDestroySemaphore(v->dev, v->acquired, NULL);
         if (v->done) v->vkDestroyFence(v->dev, v->done, NULL);
         if (v->pool) v->vkDestroyCommandPool(v->dev, v->pool, NULL);
+        drop_mid(v);
         if (v->src) v->vkDestroyImage(v->dev, v->src, NULL);
         if (v->src_mem) v->vkFreeMemory(v->dev, v->src_mem, NULL);
         if (v->staging) v->vkDestroyBuffer(v->dev, v->staging, NULL);
@@ -476,7 +545,8 @@ static void barrier(vkp_t *v, VkImage img, VkImageLayout from, VkImageLayout to,
     v->vkCmdPipelineBarrier(v->cmd, src_stage, dst_stage, 0, 0, NULL, 0, NULL, 1, &b);
 }
 
-bool vkp_present(vkp_t *v, const u32 *fb, int stride, int width, int height, int win_w, int win_h)
+bool vkp_present(vkp_t *v, const u32 *fb, int stride, int width, int height, int win_w, int win_h,
+                 bool fill, bool sharp)
 {
     if (width <= 0 || height <= 0 || width > SRC_W || height > SRC_H)
         return true;
@@ -507,15 +577,24 @@ bool vkp_present(vkp_t *v, const u32 *fb, int stride, int width, int height, int
         memcpy(v->staging_map + (size_t)y * (size_t)width * 4, fb + (size_t)y * (size_t)stride,
                (size_t)width * 4);
 
-    /* the picture keeps the 4:3 shape of a television, centred */
+    /* the picture keeps the 4:3 shape of a television, centred, unless
+     * it is to fill the screen */
     int ww = (int)v->extent.width, wh = (int)v->extent.height, ox = 0, oy = 0;
-    if (ww * 3 > wh * 4) {
+    if (fill) {
+    } else if (ww * 3 > wh * 4) {
         ox = (ww - wh * 4 / 3) / 2;
         ww = wh * 4 / 3;
     } else {
         oy = (wh - ww * 3 / 4) / 2;
         wh = ww * 3 / 4;
     }
+    /* the whole number step of sharp scaling, when there is something
+     * left for the filter to do */
+    int kx = ww / width, ky = wh / height;
+    if (kx < 1) kx = 1;
+    if (ky < 1) ky = 1;
+    bool two_steps = sharp && v->linear && (kx * width != ww || ky * height != wh) &&
+                     need_mid(v, kx * width, ky * height);
 
     VkImage dst = v->images[idx];
     v->vkResetFences(v->dev, 1, &v->done);
@@ -547,7 +626,30 @@ bool vkp_present(vkp_t *v, const u32 *fb, int stride, int width, int height, int
     barrier(v, dst, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
             VK_ACCESS_TRANSFER_WRITE_BIT, VK_ACCESS_TRANSFER_WRITE_BIT,
             VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT);
-    if (ww > 0 && wh > 0) {
+    if (ww > 0 && wh > 0 && two_steps) {
+        barrier(v, v->mid, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                0, VK_ACCESS_TRANSFER_WRITE_BIT,
+                VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT);
+        VkImageBlit up = {
+            .srcSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 },
+            .srcOffsets = { { 0, 0, 0 }, { width, height, 1 } },
+            .dstSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 },
+            .dstOffsets = { { 0, 0, 0 }, { kx * width, ky * height, 1 } },
+        };
+        v->vkCmdBlitImage(v->cmd, v->src, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                          v->mid, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &up, VK_FILTER_NEAREST);
+        barrier(v, v->mid, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                VK_ACCESS_TRANSFER_WRITE_BIT, VK_ACCESS_TRANSFER_READ_BIT,
+                VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT);
+        VkImageBlit rest = {
+            .srcSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 },
+            .srcOffsets = { { 0, 0, 0 }, { kx * width, ky * height, 1 } },
+            .dstSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 },
+            .dstOffsets = { { ox, oy, 0 }, { ox + ww, oy + wh, 1 } },
+        };
+        v->vkCmdBlitImage(v->cmd, v->mid, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                          dst, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &rest, VK_FILTER_LINEAR);
+    } else if (ww > 0 && wh > 0) {
         VkImageBlit blit = {
             .srcSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 },
             .srcOffsets = { { 0, 0, 0 }, { width, height, 1 } },

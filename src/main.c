@@ -33,6 +33,10 @@ static void usage(void)
         "  --window     open a window and play (Esc quits)\n"
         "               arrows, Enter = Start, Z X C = A B C, A S D = X Y Z, Q W = L R\n"
         "  --fullscreen like --window, covering the whole screen\n"
+        "  --aspect A   4:3 (default, bars at the sides of a wider screen) or fill\n"
+        "               (stretched over the whole screen)\n"
+        "  --scale S    sharp (default: whole numbers first, only the rest smoothed)\n"
+        "               or nearest (no filter at all)\n"
         "  --stall-exit N  quit when the picture has not changed for N seconds\n"
         "  --autoplay   press buttons without anyone at the keyboard: A and C in turns, Start\n"
         "               now and then during the first 90 seconds and whenever the picture stops\n"
@@ -231,6 +235,7 @@ int main(int argc, char **argv)
     int cpu_slice = -1;
     bool jit = true;
     bool trace = false, verbose = false, threads = true, use_window = false, fullscreen = false;
+    bool fill = false, sharp = true;
     int stall_exit = 0;
     bool autoplay = false;
     int volume = 100, latency = SOUND_LATENCY_MS;
@@ -277,6 +282,18 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "--trace"))   trace = true;
         else if (!strcmp(argv[i], "--window"))  use_window = true;
         else if (!strcmp(argv[i], "--fullscreen")) use_window = fullscreen = true;
+        else if (!strcmp(argv[i], "--aspect") && i + 1 < argc) {
+            const char *a = argv[++i];
+            if (!strcmp(a, "fill")) fill = true;
+            else if (!strcmp(a, "4:3")) fill = false;
+            else { fprintf(stderr, "--aspect takes 4:3 or fill\n"); return 2; }
+        }
+        else if (!strcmp(argv[i], "--scale") && i + 1 < argc) {
+            const char *a = argv[++i];
+            if (!strcmp(a, "nearest")) sharp = false;
+            else if (!strcmp(a, "sharp")) sharp = true;
+            else { fprintf(stderr, "--scale takes sharp or nearest\n"); return 2; }
+        }
         else if (!strcmp(argv[i], "--stall-exit") && i + 1 < argc) stall_exit = atoi(argv[++i]);
         else if (!strcmp(argv[i], "--autoplay")) autoplay = true;
         else if ((!strcmp(argv[i], "--port1") || !strcmp(argv[i], "--port2")) && i + 1 < argc) {
@@ -456,6 +473,7 @@ int main(int argc, char **argv)
             fprintf(stderr, "cannot open a window: %s\n", err);
             return 1;
         }
+        hal_video_view(win, fill, sharp);
         if (!frames && steps == 1000000)
             steps = UINT64_MAX; /* run until the window is closed */
         if (port_dev[0] == SMPC_DEV_KEYBOARD || port_dev[1] == SMPC_DEV_KEYBOARD)
