@@ -64,6 +64,7 @@ struct hal_video {
     bool clock_started;
     bool awake;                /* waiting for frames without sleeping, see hal_video_wait_frame */
     vkp_t *vk;                 /* frames go through Vulkan when it works */
+    bool fill, sharp;          /* see hal_video_view */
     gamepads_t *pads;          /* controllers, read straight from the kernel */
     int  light;                /* light frames in a row while awake */
 
@@ -460,6 +461,7 @@ hal_video_t *hal_video_open(const char *title, int width, int height, bool fulls
     if (!w) { snprintf(err, errcap, "out of memory"); return NULL; }
     w->fd = -1;
     w->pad = 0xFFFF;
+    w->sharp = true;
     w->width = width;
     w->height = height;
     if (!x_connect(w, err, errcap)) {
@@ -583,6 +585,16 @@ hal_video_t *hal_video_open(const char *title, int width, int height, bool fulls
             pthread_mutex_destroy(&w->lock);
     }
     return w;
+}
+
+void hal_video_view(hal_video_t *w, bool fill, bool sharp)
+{
+    if (!w)
+        return;
+    pthread_mutex_lock(&w->lock);
+    w->fill = fill;
+    w->sharp = sharp;
+    pthread_mutex_unlock(&w->lock);
 }
 
 void hal_video_close(hal_video_t *w)
@@ -731,15 +743,16 @@ static void present_now(hal_video_t *w, const u32 *fb, int stride, int width, in
     if (w->quit || width <= 0 || height <= 0 || ww <= 0 || wh <= 0)
         return;
     if (w->vk) {
-        if (vkp_present(w->vk, fb, stride, width, height, ww, wh))
+        if (vkp_present(w->vk, fb, stride, width, height, ww, wh, w->fill, w->sharp))
             return;
         fprintf(stderr, "video: Vulkan stopped working, going on with X11\n");
         vkp_close(w->vk);
         w->vk = NULL;
     }
-    /* the picture keeps the 4:3 shape of a television, centred; the rest
-     * of the window stays with its black background */
-    if (ww * 3 > wh * 4) {
+    /* the picture keeps the 4:3 shape of a television, centred, unless it
+     * is to fill the window; the rest stays with its black background */
+    if (w->fill) {
+    } else if (ww * 3 > wh * 4) {
         ox = (ww - wh * 4 / 3) / 2;
         ww = wh * 4 / 3;
     } else {

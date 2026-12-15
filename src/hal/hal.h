@@ -95,8 +95,14 @@ typedef struct hal_video hal_video_t;
 hal_video_t *hal_video_open(const char *title, int width, int height, bool fullscreen,
                             char *err, size_t errcap);
 void hal_video_close(hal_video_t *v);
-/* Shows a frame of 0x00RRGGBB pixels, scaled to the screen in 4:3. */
+/* Shows a frame of 0x00RRGGBB pixels, scaled to the screen in 4:3 (or
+ * filling it, see hal_video_view). */
 void hal_video_present(hal_video_t *v, const uint32_t *fb, int stride, int width, int height);
+/* How frames are shown from now on: fill stretches the picture over the
+ * whole screen instead of keeping 4:3 with bars at the sides; sharp
+ * scales by whole numbers first and smooths only what is left, where the
+ * screen allows (the default), instead of no filter at all. */
+void hal_video_view(hal_video_t *v, bool fill, bool sharp);
 /* Sleeps until the next frame is due. Returns how late the frame already
  * was, in nanoseconds, 0 when it was on time. */
 int64_t hal_video_wait_frame(hal_video_t *v, long frame_ns);

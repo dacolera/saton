@@ -71,7 +71,10 @@ O binário padrão exige um processador x86-64 com AVX2 (de 2013 para cá).
 A variável `ARCH` troca o conjunto de instruções usado na compilação.
 
 A BIOS e os jogos não acompanham o projeto: use a BIOS do seu próprio console
-(imagem de 512 KB) e cópias dos seus próprios discos. O `--ppm` grava o último
+(imagem de 512 KB) e cópias dos seus próprios discos. Na janela, a imagem fica em 4:3 com faixas
+nas laterais de uma tela mais larga (`--aspect fill` estica até ocupar tudo) e é
+ampliada primeiro por números inteiros, sem filtro, e só o que sobra é suavizado
+(`--scale nearest` usa só o vizinho mais próximo). O `--ppm` grava o último
 quadro completo em formato PPM. O `--wav` grava a saída de som (44,1 kHz, 16
 bits, estéreo). O `--pad QUADRO:HEX` roteiriza o controle sem
 janela (bits ativos em zero, na ordem do Saturn: Direita, Esquerda, Baixo, Cima,
@@ -259,7 +262,8 @@ do usuário do Deck (`--deck USUARIO@HOST`, padrão `deck@steamdeck.local`; a
 chave deste computador precisa estar no Deck). O comando para abrir um disco em
 tela cheia é `~/saton/saton.sh DISCO`, o que se põe num atalho do Steam ou como
 emulador de Saturn num front end como o ES-DE. Segurar Select e Start por um
-segundo sai do jogo.
+segundo sai do jogo. Argumentos depois do disco vão para o Saton: com `--aspect fill`
+a imagem estica até ocupar a tela de 16:10 inteira, em vez de 4:3 com faixas.
 
 Com `--library`, os jogos ficam em outro computador e são lidos pela rede, só
 leitura, por SSHFS: a pasta é montada em `~/saton/library` sempre que o usuário
