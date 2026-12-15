@@ -44,5 +44,5 @@ Ninkuu - Tsuyokina Yatsura no Daigekitotsu! (Japan)	Funciona	O congelamento da l
 King of Fighters '95, The (Europe)	Funciona	O cartucho ROM do jogo entrou no #194 e o ruído no áudio das lutas foi corrigido no #195; conferido na TV. Precisa do despejo mpr-18811-mx.ic1 ao lado da BIOS.
 Ultraman - Hikari no Kyojin Densetsu (Japan)	Funciona	O cartucho ROM do jogo entrou no #194; conferido na TV. Precisa do despejo mpr-19367-mx.ic1 ao lado da BIOS e da RAM de backup formatada.
 Deroon Dero Dero (Japan) (1M)	Tela preta	Regressão desde o #198 (interrupção retida da SCU): tela preta depois do logo; em investigação.
-Ryouko no Oshaberi Room (Japan)	Tela preta	Regressão desde o #198 (interrupção retida da SCU): tela preta logo no início; em investigação.
-Destruction Derby (Europe)	Trava	Regressão desde o #202 (tempo de busca do CD): instrução ilegal no carregamento; em investigação.
+Ryouko no Oshaberi Room (Japan)	Funciona	Tela preta desde o #198; resolvido no #208.
+Destruction Derby (Europe)	Funciona	Corrida travava desde o #202 (escravo preso no VBlank); resolvido no #208, conferido na TV.

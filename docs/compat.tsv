@@ -183,7 +183,7 @@ Densetsu no Ogre Battle (Japan)	NTSC-J	Funciona	JP 1.01		#183
 Densha de Go! EX (Japan)	NTSC-J	Funciona	JP 1.01		#183
 Derby Stallion (Japan)	NTSC-J	Funciona	JP 1.01		#183
 Deroon Dero Dero (Japan) (1M)	NTSC-J	Tela preta	JP 1.01	Regressão desde o #198 (interrupção retida da SCU): tela preta depois do logo; em investigação.	#183
-Destruction Derby (Europe)	PAL	Trava	JP 1.01	Regressão desde o #202 (tempo de busca do CD): instrução ilegal no carregamento; em investigação.	#183
+Destruction Derby (Europe)	PAL	Funciona	JP 1.01	Corrida travava desde o #202 (escravo preso no VBlank); resolvido no #208, conferido na TV.	#183
 Detana Twinbee Yahoo! Deluxe Pack (Japan) (3M)	NTSC-J	Funciona	JP 1.01		#183
 Develo Magazine Appendix CD-ROM for SegaSaturn (Japan)	NTSC-J	Funciona	JP 1.01		#183
 Device Reign (Japan)	NTSC-J	Funciona	JP 1.01		#183
@@ -685,7 +685,7 @@ Roommate - Ryouko in Summer Vacation (Japan) (2M)	NTSC-J	Funciona	JP 1.01	No fim
 Roommate 3 - Ryouko Kaze no Kagayaku Asa ni (Japan)	NTSC-J	Funciona	JP 1.01		#183
 RoX - 6 = Six (Japan)	NTSC-J	Funciona	JP 1.01		#183
 Ruriiro no Yuki (Japan)	NTSC-J	Funciona	JP 1.01		#183
-Ryouko no Oshaberi Room (Japan)	NTSC-J	Tela preta	JP 1.01	Regressão desde o #198 (interrupção retida da SCU): tela preta logo no início; em investigação.	#183
+Ryouko no Oshaberi Room (Japan)	NTSC-J	Funciona	JP 1.01	Tela preta desde o #198; resolvido no #208.	#183
 Ryouri no Tetsujin - Kitchen Stadium Tour (Japan)	NTSC-J	Funciona	JP 1.01		#183
 Ryuuteki Gosennen - Dragons of China (Japan)	NTSC-J	Funciona	JP 1.01		#183
 Sakamoto Ryouma - Ishin Kaikoku (Japan)	NTSC-J	Funciona	JP 1.01		#183
