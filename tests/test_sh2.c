@@ -1300,6 +1300,62 @@ static void test_scu_held_interrupt(void)
     saturn_destroy(sat);
 }
 
+/* The modem: identification, AT commands answered OK through the serial
+ * port, a call that ends in NO CARRIER, and external interrupt 12. */
+static void modem_send(saturn_t *sat, const char *s)
+{
+    for (; *s; s++) {
+        while (!(saturn_read(sat, 0x25895015, 1) & 0x20)) /* THRE */
+            modem_tick(sat, 1000);
+        saturn_write(sat, 0x25895001, (u8)*s, 1);
+    }
+}
+
+static void modem_hear(saturn_t *sat, char *out, size_t cap, int ticks)
+{
+    size_t n = strlen(out);
+    for (int t = 0; t < ticks; t++) {
+        modem_tick(sat, 1000);
+        while ((saturn_read(sat, 0x25895015, 1) & 1) && n + 1 < cap)
+            out[n++] = (char)saturn_read(sat, 0x25895001, 1);
+    }
+    out[n] = 0;
+}
+
+static void test_modem(void)
+{
+    saturn_t *sat = idle_machine();
+    if (!sat) { fails++; puts("FAIL: saturn_create"); return; }
+    char out[256] = "";
+
+    CHECK_EQ(modem_owns(sat, 0x05885029), false);   /* not in the slot */
+    saturn_set_cart(sat, SAT_CART_MODEM);
+    modem_reset(sat);
+    CHECK_EQ(saturn_read(sat, 0x25885029, 1), 0x11);
+    CHECK_EQ(saturn_read(sat, 0x25895019, 1) & 0x80, 0); /* no carrier */
+
+    saturn_write(sat, 0x25FE00A0, 0x3FFF, 4);       /* A-bus open */
+    saturn_write(sat, 0x25FE00A8, 1, 4);            /* AIACK */
+    saturn_write(sat, 0x25895009, 0x87, 1);         /* FIFOs on */
+    saturn_write(sat, 0x25895005, 0x01, 1);         /* receive interrupt */
+    modem_send(sat, "AT\r\n");
+    modem_tick(sat, 200000);
+    CHECK_EQ(saturn_read(sat, 0x25895009, 1) & 0x0F, 0x04);
+    CHECK_EQ((sat->scu.ist >> 28) & 1, 1);
+    CHECK_EQ(sat->master.irl_level, 1);
+    modem_hear(sat, out, sizeof out, 400);
+    CHECK_STR(out, "AT\r\r\nOK\r\n\n");
+
+    out[0] = 0;
+    modem_send(sat, "ATE0DT123\r\n");
+    modem_hear(sat, out, sizeof out, 60000);        /* two seconds */
+    CHECK_STR(out, "ATE0DT123\r");                  /* E0 from the CR on */
+    modem_hear(sat, out, sizeof out, 40000);
+    CHECK_STR(out, "ATE0DT123\r\r\nNO CARRIER\r\n");
+
+    saturn_destroy(sat);
+}
+
 /* SCU timer 1: T1S dots (four CPU cycles each) after HBlank-IN; with MD
  * set only on the line timer 0 matched (Emit counts its waits with it) */
 static void test_scu_timer1(void)
@@ -3879,6 +3935,7 @@ int main(void)
     test_scu_and_timing();
     test_scu_timer1();
     test_scu_held_interrupt();
+    test_modem();
     test_vdp2_render();
     test_vdp2_dense_back();
     test_vdp2_rotation();

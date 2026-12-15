@@ -5,6 +5,13 @@
 /* Keep in order of product number. Every entry comes from looking at the
  * game itself; say what was seen. */
 static const game_profile_t profiles[] = {
+    /* Pad Nifty (NIFTY-Serve), Habitat II and Dragon's Dream: online
+     * games, made for the Saturn modem; each reads its identification at
+     * 0x05885029 at start and stops on a screen asking for it. Dragon's
+     * Dream asks next for the Saturn keyboard on port 2. */
+    { "GS-7101", NULL, SAT_CART_MODEM, NULL, false, false, NULL },
+    { "GS-7105", NULL, SAT_CART_MODEM, NULL, false, false, NULL },
+    { "GS-7114", NULL, SAT_CART_MODEM, "the Saturn keyboard", false, false, NULL },
     /* The King of Fighters '95 (Europe): came with a ROM cartridge that
      * holds part of the game (MPR-18811), and stops without it. */
     { "MK-81088", NULL, SAT_CART_ROM, "the game's ROM cartridge", false, false, "mpr-18811-mx.ic1" },
