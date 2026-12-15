@@ -231,6 +231,7 @@ typedef struct saturn {
     vdp2_t vdp2;
     vdp1_t vdp1;
     cdblock_t cd;
+    struct cdlle *cdlle;   /* the CD block at the chip level, NULL = the command level model */
     scsp_t scsp;
     m68k_t sound_cpu;
 

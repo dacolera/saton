@@ -1,6 +1,7 @@
 /* Tests for the SH-2 core and the Saturn bus. Programs are hand assembled. */
 #include "saturn.h"
 #include "sh1.h"
+#include "cdlle.h"
 #include "codecs.h"
 #include "hal.h"
 #include "gamedb.h"
@@ -3617,6 +3618,44 @@ static void test_sh1(void)
     CHECK_EQ(sh2_mem_read(&c.cpu, 0x05FFFF4E, 2) & 2, 2); /* TE */
 }
 
+/* a security ring sector: header and subheader in the clear, user data
+ * that descrambles to A8 59, and an EDC that checks */
+static void test_cdlle_ring(void)
+{
+    static u8 raw[DISC_SECTOR_SIZE];
+    cdlle_ring_sector(315653, raw);                   /* 70:08:53 */
+    CHECK_EQ(raw[0], 0x00);
+    CHECK_EQ(raw[1], 0xFF);
+    CHECK_EQ(raw[11], 0x00);
+    CHECK_EQ(raw[12], 0x70);
+    CHECK_EQ(raw[13], 0x08);
+    CHECK_EQ(raw[14], 0x53);
+    CHECK_EQ(raw[15], 0x02);
+    CHECK_EQ(raw[18], 0x1C);
+    CHECK_EQ(raw[22], 0x1C);
+
+    unsigned lfsr = 1, bad = 0;
+    for (int i = 12; i < DISC_SECTOR_SIZE; i++) {
+        unsigned b = 0;
+        for (int k = 0; k < 8; k++) {
+            b |= (lfsr & 1) << k;
+            unsigned fb = (lfsr ^ (lfsr >> 1)) & 1;
+            lfsr = (lfsr >> 1) | (fb << 14);
+        }
+        if (i >= 24 && i < DISC_SECTOR_SIZE - 4 && (raw[i] ^ b) != (i & 1 ? 0x59 : 0xA8))
+            bad++;
+    }
+    CHECK_EQ(bad, 0);
+
+    u32 edc = 0;
+    for (int i = 0; i < 2068; i++) {                  /* data and EDC: remainder 0 */
+        edc ^= raw[i < 2064 ? i : DISC_SECTOR_SIZE - 2068 + i];
+        for (int k = 0; k < 8; k++)
+            edc = (edc >> 1) ^ (edc & 1 ? 0xD8018001u : 0);
+    }
+    CHECK_EQ(edc, 0);
+}
+
 int main(void)
 {
     cpu_tests();
@@ -3636,6 +3675,7 @@ int main(void)
     }
     test_dasm();
     test_sh1();
+    test_cdlle_ring();
     test_saturn_bus();
     test_save_state();
     test_smpc();

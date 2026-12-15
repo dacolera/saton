@@ -238,6 +238,25 @@ static void itu_tick(sh1_t *c, unsigned cyc)
         update_irq(c);
 }
 
+void sh1_set_tioc(sh1_t *c, unsigned ch, unsigned b, bool high)
+{
+    const unsigned bit = 2 * ch + b, base = itu_base[ch];
+    const bool was = (c->tioc >> bit) & 1;
+    /* IOx2 set: input capture, IOx1-0: 00 rising, 01 falling, 1x both */
+    const unsigned io = (c->io[base + 1] >> (b ? 4 : 0)) & 7;
+
+    c->tioc = (u16)(high ? c->tioc | (1u << bit) : c->tioc & ~(1u << bit));
+    if (was == high || !(io & 4))
+        return;
+    if ((io & 2) || (io & 1) == !high) {
+        if (b) c->grb[ch] = c->tcnt[ch]; else c->gra[ch] = c->tcnt[ch];
+        c->io[base + 3] |= (u8)(b ? 2 : 1);
+        if (!b && ch < 4)
+            itu_dma(c, ch);
+        update_irq(c);
+    }
+}
+
 /* ------------------------------------------------------------------------
  * SCI (section 13), clocked synchronous mode only: 8 bits, no start or
  * stop bits, sent and received on the same clock.
@@ -624,6 +643,7 @@ void sh1_reset(sh1_t *c)
     memset(c->sci, 0, sizeof c->sci);
     memset(c->sci_flags_read, 0, sizeof c->sci_flags_read);
     c->chcr_te_read = 0;
+    c->tioc = 0x3FF;
     for (unsigned ch = 0; ch < 5; ch++) {
         c->gra[ch] = c->grb[ch] = 0xFFFF;
         c->io[itu_base[ch]] = 0x80;

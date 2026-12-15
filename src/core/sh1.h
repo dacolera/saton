@@ -43,6 +43,7 @@ struct sh1 {
     u8  irq_latch;            /* falling edges seen on edge triggered IRQs, not yet taken */
     u8  vector;               /* vector of the interrupt handed to the CPU */
     bool dreq[2];             /* DREQ0 and DREQ1 active */
+    u16 tioc;                 /* levels on the ITU pins, bit 2n = TIOCAn, 2n+1 = TIOCBn */
 
     u16 tcnt[5], gra[5], grb[5];
     u32 itu_acc[5];
@@ -64,6 +65,9 @@ int  sh1_run(sh1_t *c, int cycles);
 void sh1_set_irq(sh1_t *c, unsigned n, bool asserted); /* pin IRQn */
 void sh1_set_pins(sh1_t *c, unsigned port, u16 value); /* what the board drives on a port */
 void sh1_dreq(sh1_t *c, unsigned ch, bool active);     /* DREQ0/1 */
+/* the level on pin TIOCA (b = 0) or TIOCB (b = 1) of ITU channel ch;
+ * an edge the channel is set to capture on copies TCNT into GRA or GRB */
+void sh1_set_tioc(sh1_t *c, unsigned ch, unsigned b, bool high);
 /* clocked synchronous SCI on an external clock: the far end clocks a byte
  * in, and gets what the chip had to send (0xFF if nothing) */
 u8   sh1_sci_clock(sh1_t *c, unsigned ch, u8 in);
