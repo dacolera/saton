@@ -23,7 +23,7 @@ enum {
 };
 
 /* what a controller port has on it */
-enum { SMPC_DEV_PAD, SMPC_DEV_NONE, SMPC_DEV_ANALOG };
+enum { SMPC_DEV_PAD, SMPC_DEV_NONE, SMPC_DEV_ANALOG, SMPC_DEV_KEYBOARD };
 
 typedef struct smpc {
     u8   ireg[7], oreg[32];
@@ -44,6 +44,12 @@ typedef struct smpc {
                             * analog mode */
     u8   analog[2][4];     /* analog mode: stick X, Y (128 centred), R and L
                             * triggers (0 at rest) */
+    /* the Saturn keyboard: keys held now, one bit each by key code, and
+     * what it has told the program so far, see port_data */
+    u8   kb[32], kb_told[32];
+    u8   kb_locks;         /* Caps, Num and Scroll Lock, as in its third byte */
+    u8   kb_last;          /* the key that repeats, 0 = none */
+    u8   kb_repeat;        /* reads until it repeats */
 } smpc_t;
 
 /* SCU DSP: a small fixed point processor used for geometry maths */

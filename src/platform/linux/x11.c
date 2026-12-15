@@ -55,6 +55,8 @@ struct hal_video {
     u32  pixmap, src_pic, dst_pic;
     int  pix_w, pix_h;
     u16  pad;               /* Saturn digital pad, active low */
+    u8   kb[32];            /* keys held, by Saturn keyboard code */
+    bool kb_whole;          /* the keyboard is the game's: Esc does not quit */
     bool quit;
     u8   in[4096];          /* bytes read ahead of the event parser */
     int  in_len;
@@ -120,6 +122,41 @@ static bool recv_all(hal_video_t *w, void *buf, size_t len)
 
 /* ---- events ----------------------------------------------------------------- */
 
+/* Saturn keyboard codes (ST-TECH-45) by Linux key code, which is the X
+ * key code less 8: where the key is, whatever the layout. 0 = none. */
+static const u8 saturn_key[128] = {
+    [1] = 0x76,                                     /* Esc */
+    [2] = 0x16, [3] = 0x1E, [4] = 0x26, [5] = 0x25, [6] = 0x2E, /* 1-5 */
+    [7] = 0x36, [8] = 0x3D, [9] = 0x3E, [10] = 0x46, [11] = 0x45, /* 6-0 */
+    [12] = 0x4E, [13] = 0x55, [14] = 0x66, [15] = 0x0D, /* - ^ Back Tab */
+    [16] = 0x15, [17] = 0x1D, [18] = 0x24, [19] = 0x2D, [20] = 0x2C, /* Q-T */
+    [21] = 0x35, [22] = 0x3C, [23] = 0x43, [24] = 0x44, [25] = 0x4D, /* Y-P */
+    [26] = 0x54, [27] = 0x5B, [28] = 0x5A, [29] = 0x14, /* @ [ Enter Ctrl */
+    [30] = 0x1C, [31] = 0x1B, [32] = 0x23, [33] = 0x2B, [34] = 0x34, /* A-G */
+    [35] = 0x33, [36] = 0x3B, [37] = 0x42, [38] = 0x4B, /* H-L */
+    [39] = 0x4C, [40] = 0x52, [42] = 0x12, [43] = 0x5D, /* ; : Shift ] */
+    [44] = 0x1A, [45] = 0x22, [46] = 0x21, [47] = 0x2A, [48] = 0x32, /* Z-B */
+    [49] = 0x31, [50] = 0x3A, [51] = 0x41, [52] = 0x49, [53] = 0x4A, /* N M , . / */
+    [54] = 0x59, [56] = 0x11, [57] = 0x29, [58] = 0x58, /* Shift Alt Space Caps */
+    [59] = 0x05, [60] = 0x06, [61] = 0x04, [62] = 0x0C, [63] = 0x03, /* F1-F5 */
+    [64] = 0x0B, [65] = 0x83, [66] = 0x0A, [67] = 0x01, [68] = 0x09, /* F6-F10 */
+    [69] = 0x77, [70] = 0x7E, [87] = 0x78, [88] = 0x07, /* Num Scroll F11 F12 */
+    [89] = 0x51, [96] = 0x5A, [97] = 0x18, [99] = 0x84, /* _ KPEnter Ctrl Print */
+    [100] = 0x17, [102] = 0x87, [103] = 0x89, [104] = 0x8B, /* Alt Home Up PgUp */
+    [105] = 0x86, [106] = 0x8D, [107] = 0x88, [108] = 0x8A, /* Left Right End Down */
+    [109] = 0x8C, [110] = 0x81, [111] = 0x85, [119] = 0x82, /* PgDn Ins Del Pause */
+    [124] = 0x6A,                                   /* Yen */
+};
+
+static void set_key(hal_video_t *w, u8 xcode, bool down)
+{
+    u8 k = xcode >= 8 && xcode - 8 < 128 ? saturn_key[xcode - 8] : 0;
+    if (!k)
+        return;
+    if (down) w->kb[k >> 3] |= (u8)(1u << (k & 7));
+    else      w->kb[k >> 3] &= (u8)~(1u << (k & 7));
+}
+
 static void set_button(hal_video_t *w, u32 keysym, bool down)
 {
     u16 bit = 0;
@@ -140,7 +177,7 @@ static void set_button(hal_video_t *w, u32 keysym, bool down)
     case 's':           bit = 0x0020; break; /* Y */
     case 'd':           bit = 0x0010; break; /* Z */
     case 'q':           bit = 0x0008; break; /* L */
-    case KEYSYM_ESCAPE: if (down) w->quit = true; return;
+    case KEYSYM_ESCAPE: if (down && !w->kb_whole) w->quit = true; return;
     default:            return;
     }
     if (down) w->pad &= (u16)~bit;
@@ -156,6 +193,7 @@ static void handle_event(hal_video_t *w, const u8 *ev)
     case EV_KEY_PRESS:
     case EV_KEY_RELEASE:
         set_button(w, w->keysym[ev[1]], (ev[0] & 0x7F) == EV_KEY_PRESS);
+        set_key(w, ev[1], (ev[0] & 0x7F) == EV_KEY_PRESS);
         break;
     case EV_CONFIGURE:
         w->width = (int)get16(ev + 20);
@@ -588,10 +626,16 @@ bool hal_input_poll(hal_video_t *w, hal_input_t *in)
         w->in_len -= used;
     }
     in->keys = w->pad;
+    memcpy(in->kb, w->kb, sizeof in->kb);
     in->count = gamepads_poll(w->pads, &in->all, in->pad, in->analog);
     if (gamepads_quit(w->pads))
         w->quit = true;
     return !w->quit;
+}
+
+void hal_input_keyboard(hal_video_t *w, bool whole)
+{
+    w->kb_whole = whole;
 }
 
 /* PutImage in strips that fit the server's request size limit. */

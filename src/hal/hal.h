@@ -109,11 +109,17 @@ typedef struct hal_input {
     uint16_t pad[2];        /* the first two controllers apart */
     uint8_t  analog[2][4];  /* and their stick X, Y (128 centred) and R, L
                              * triggers (0 at rest) */
+    uint8_t  kb[32];        /* keys held on the keyboard, one bit each by the
+                             * Saturn keyboard's key code (ST-TECH-45): bit
+                             * code & 7 of byte code >> 3 */
 } hal_input_t;
 
 /* Handles pending events, fills in the input and returns false once the
  * user asked to quit. */
 bool hal_input_poll(hal_video_t *v, hal_input_t *in);
+/* With whole set, the keyboard is the game's, as the Saturn keyboard:
+ * Esc goes to it and no longer quits (closing the window still does). */
+void hal_input_keyboard(hal_video_t *v, bool whole);
 
 /* Sound output: 16 bit, stereo, at the rate the device plays at, so that
  * nothing between here and the speaker converts it again. The front end

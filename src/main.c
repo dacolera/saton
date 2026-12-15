@@ -47,7 +47,9 @@ static void usage(void)
         "               mode (stick and triggers from the first controller's)\n"
         "  --port2 TYPE what port 2 has: none (default), pad or 3d; with one, the first\n"
         "               controller plays on port 1 and the second on port 2, otherwise every\n"
-        "               controller plays on port 1\n"
+        "               controller plays on port 1; keyboard on either port is the Saturn\n"
+        "               keyboard, played on the computer's (Esc no longer quits), with\n"
+        "               every controller on the other port\n"
         "  --ppm FILE   save the last complete frame as a PPM image\n"
         "  --state FILE start from a save state (made in control mode with save)\n"
         "  --wav FILE   record the sound output (44.1 kHz, 16 bit, stereo)\n"
@@ -220,6 +222,7 @@ int main(int argc, char **argv)
     const char *bios = NULL, *bin = NULL, *ppm = NULL, *disc = NULL, *wav = NULL, *cd_rom = NULL;
     u64 steps = 1000000, frames = 0, trace_after = 0;
     u8 port_dev[2] = { SMPC_DEV_PAD, SMPC_DEV_NONE };
+    bool port2_given = false;
     unsigned region = 0;
     int cart = SAT_CART_RAM4M;
     bool cart_given = false;
@@ -279,8 +282,11 @@ int main(int argc, char **argv)
         else if ((!strcmp(argv[i], "--port1") || !strcmp(argv[i], "--port2")) && i + 1 < argc) {
             int n = argv[i][6] - '1';
             const char *t = argv[++i];
+            if (n)
+                port2_given = true;
             if (!strcmp(t, "pad"))                port_dev[n] = SMPC_DEV_PAD;
             else if (!strcmp(t, "3d"))            port_dev[n] = SMPC_DEV_ANALOG;
+            else if (!strcmp(t, "keyboard"))      port_dev[n] = SMPC_DEV_KEYBOARD;
             else if (!strcmp(t, "none") && n)     port_dev[n] = SMPC_DEV_NONE;
             else { fprintf(stderr, "--port%d: unknown type %s\n", n + 1, t); return 1; }
         }
@@ -327,6 +333,9 @@ int main(int argc, char **argv)
                 cart = profile->cart;
             if (profile)
                 needs = profile->needs;
+            /* the keyboard a game is made for, unless port 2 was set */
+            if (profile && profile->keyboard && !port2_given)
+                port_dev[1] = SMPC_DEV_KEYBOARD;
         }
     }
     /* a game's ROM cartridge: the dump asked for, or the one the profile
@@ -449,6 +458,8 @@ int main(int argc, char **argv)
         }
         if (!frames && steps == 1000000)
             steps = UINT64_MAX; /* run until the window is closed */
+        if (port_dev[0] == SMPC_DEV_KEYBOARD || port_dev[1] == SMPC_DEV_KEYBOARD)
+            hal_input_keyboard(win, true);
     }
     control_t *ctl = NULL;
     if (control_dir) {
@@ -559,12 +570,20 @@ int main(int argc, char **argv)
                 break;
         }
         /* with something on port 2 the controllers split between the ports,
-         * otherwise they all play on port 1 with the keyboard */
-        bool two = port_dev[1] != SMPC_DEV_NONE;
-        u16 keys = (u16)(in.keys & (two ? in.pad[0] : in.all));
+         * otherwise they all play on port 1 with the keyboard; with the
+         * Saturn keyboard on a port, the keyboard is that and the
+         * controllers all play on the other */
+        bool kb = port_dev[0] == SMPC_DEV_KEYBOARD || port_dev[1] == SMPC_DEV_KEYBOARD;
+        bool two = port_dev[1] != SMPC_DEV_NONE && !kb;
+        u16 keys = kb ? in.all : (u16)(in.keys & (two ? in.pad[0] : in.all));
         memcpy(sat->smpc.dev, port_dev, sizeof port_dev);
         memcpy(sat->smpc.analog, in.analog, sizeof in.analog);
-        sat->smpc.pad2 = two ? in.pad[1] : 0xFFFF;
+        sat->smpc.pad2 = two ? in.pad[1] : kb ? in.all : 0xFFFF;
+        if (port_dev[0] == SMPC_DEV_KEYBOARD)
+            keys = 0xFFFF;
+        memcpy(sat->smpc.kb, in.kb, sizeof in.kb);
+        if (ctl)
+            control_keys(ctl, sat->smpc.kb);
         sat->smpc.pad1 = (u16)(keys & script_pad);
         if (autoplay) {
             u64 still = shown - stall_since;
@@ -597,8 +616,11 @@ int main(int argc, char **argv)
                     hal_video_present(win, sat->vdp2.out, VDP2_MAX_W, sat->vdp2.out_w, sat->vdp2.out_h);
                     if (!hal_input_poll(win, &in))
                         goto window_closed;
-                    keys = (u16)(in.keys & (two ? in.pad[0] : in.all));
-                    sat->smpc.pad2 = two ? in.pad[1] : 0xFFFF;
+                    keys = kb ? in.all : (u16)(in.keys & (two ? in.pad[0] : in.all));
+                    sat->smpc.pad2 = two ? in.pad[1] : kb ? in.all : 0xFFFF;
+                    if (port_dev[0] == SMPC_DEV_KEYBOARD)
+                        keys = 0xFFFF;
+                    memcpy(sat->smpc.kb, in.kb, sizeof in.kb);
                     memcpy(sat->smpc.analog, in.analog, sizeof in.analog);
                 }
                 control_poll(ctl, sat, 15);

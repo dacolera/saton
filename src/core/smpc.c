@@ -50,11 +50,67 @@ static void intback_status(saturn_t *sat)
     memcpy(&s->oreg[12], s->smem, 4);
 }
 
+/* The Saturn keyboard (ST-TECH-45): ID 34, then four bytes. The first two
+ * are the pad buttons, on keys of their own, and the type, 000 for the
+ * keyboard; the third has the lock flags, Make or Break, and bits 2 and
+ * 1 set; the fourth the code of the key that went down or up. One change
+ * a read, in the order of the codes; a key held on its own comes again
+ * as Make after a while, and then more often, the way it repeats. */
+enum { KB_FIRST_REPEAT = 30, KB_REPEAT = 5 }; /* reads, a frame each */
+
+static bool kb_down(const u8 *set, unsigned k) { return (set[k >> 3] >> (k & 7)) & 1; }
+
+static u8 *keyboard_data(smpc_t *s, u8 *p)
+{
+    /* the pad buttons: arrows, Esc for Start, Z X C, A S D, Q E */
+    static const u8 b1[8] = { 0x22, 0x21, 0x1A, 0x76, 0x89, 0x8A, 0x86, 0x8D }; /* B C A St U D L R */
+    static const u8 b2[5] = { 0x15, 0x23, 0x1B, 0x1C, 0x24 };                   /* L Z Y X R, from bit 3 */
+    u8 by1 = 0xFF, by2 = 0xF8, flags = 0x06, code = 0;
+
+    for (int i = 0; i < 8; i++)
+        if (kb_down(s->kb, b1[i])) by1 &= (u8)~(1u << i);
+    for (int i = 0; i < 5; i++)
+        if (kb_down(s->kb, b2[i])) by2 &= (u8)~(1u << (i + 3));
+
+    for (unsigned k = 1; k < 256; k++) {
+        bool now = kb_down(s->kb, k);
+        if (now == kb_down(s->kb_told, k))
+            continue;
+        s->kb_told[k >> 3] ^= (u8)(1u << (k & 7));
+        code = (u8)k;
+        if (now) {
+            flags |= 0x08;
+            if (k == 0x58) s->kb_locks ^= 0x40;       /* Caps Lock */
+            if (k == 0x77) s->kb_locks ^= 0x20;       /* Num Lock */
+            if (k == 0x7E) s->kb_locks ^= 0x10;       /* Scroll Lock */
+            s->kb_last = (u8)k;
+            s->kb_repeat = KB_FIRST_REPEAT;
+        } else {
+            flags |= 0x01;
+            if (s->kb_last == k)
+                s->kb_last = 0;
+        }
+        break;
+    }
+    if (!code && s->kb_last && --s->kb_repeat == 0) {
+        code = s->kb_last;
+        flags |= 0x08;
+        s->kb_repeat = KB_REPEAT;
+    }
+    *p++ = 0xF1;
+    *p++ = 0x34;
+    *p++ = by1;
+    *p++ = by2;
+    *p++ = (u8)(flags | s->kb_locks);
+    *p++ = code;
+    return p;
+}
+
 /* One port's part of the peripheral data: a standard pad reports ID 02
  * and its two button bytes; a multi-controller in analog mode reports ID
  * 16, the same buttons, then stick X and Y and the R and L triggers
  * (STN-43). The low three bits of the second button byte read 1. */
-static u8 *port_data(const smpc_t *s, int n, u8 *p)
+static u8 *port_data(smpc_t *s, int n, u8 *p)
 {
     u16 pad = n ? s->pad2 : s->pad1;
 
@@ -62,6 +118,8 @@ static u8 *port_data(const smpc_t *s, int n, u8 *p)
     case SMPC_DEV_NONE:
         *p++ = 0xF0;                   /* nothing connected */
         return p;
+    case SMPC_DEV_KEYBOARD:
+        return keyboard_data(s, p);
     case SMPC_DEV_ANALOG:
         *p++ = 0xF1;                   /* direct, one peripheral */
         *p++ = 0x16;                   /* analog device, six data bytes */
@@ -169,9 +227,10 @@ void smpc_reset(saturn_t *sat)
     u8 region = s->region ? s->region : 4; /* default: North America */
     u8 smem[4];
     u16 pad1 = s->pad1, pad2 = s->pad2;
-    u8 dev[2], analog[2][4];
+    u8 dev[2], analog[2][4], kb[32];
 
-    /* what is plugged in stays plugged in */
+    /* what is plugged in stays plugged in, and the keys held stay held */
+    memcpy(kb, s->kb, sizeof kb);
     memcpy(dev, s->dev, sizeof dev);
     memcpy(analog, s->analog, sizeof analog);
     memcpy(smem, s->smem, 4);
@@ -179,6 +238,8 @@ void smpc_reset(saturn_t *sat)
     memcpy(s->smem, smem, 4);
     memcpy(s->dev, dev, sizeof dev);
     memcpy(s->analog, analog, sizeof analog);
+    memcpy(s->kb, kb, sizeof kb);
+    memcpy(s->kb_told, kb, sizeof kb);
     s->region = region;
     s->pad1 = pad1 ? pad1 : 0xFFFF;
     s->pad2 = pad2 ? pad2 : 0xFFFF;

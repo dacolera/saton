@@ -22,6 +22,9 @@ struct control {
     bool running;
     int  left;                  /* frames the current command still runs */
     u16  held, pressed;         /* buttons, Saturn bits set = pressed */
+    u8   key;                   /* Saturn keyboard code down now, 0 = none */
+    char type[256];             /* text being typed, a key every 8 frames */
+    int  type_len, type_frames;
     u64  start_frame;
 
     char out[OUT_MAX];          /* what the commands printed, as JSON strings */
@@ -96,6 +99,38 @@ bool control_quit(const control_t *c) { return c->quit; }
 u16 control_pad(const control_t *c)
 {
     return (u16)~(c->held | c->pressed);
+}
+
+/* Saturn keyboard codes of plain characters (ST-TECH-45). */
+static u8 char_key(char ch)
+{
+    static const char *const rows = "1234567890qwertyuiopasdfghjklzxcvbnm -.,/\r";
+    static const u8 codes[] = {
+        0x16, 0x1E, 0x26, 0x25, 0x2E, 0x36, 0x3D, 0x3E, 0x46, 0x45,
+        0x15, 0x1D, 0x24, 0x2D, 0x2C, 0x35, 0x3C, 0x43, 0x44, 0x4D,
+        0x1C, 0x1B, 0x23, 0x2B, 0x34, 0x33, 0x3B, 0x42, 0x4B,
+        0x1A, 0x22, 0x21, 0x2A, 0x32, 0x31, 0x3A, 0x29, 0x4E, 0x49, 0x41, 0x4A, 0x5A,
+    };
+    if (ch >= 'A' && ch <= 'Z')
+        ch = (char)(ch + 32);
+    if (ch == '_')
+        ch = ' ';
+    for (int i = 0; rows[i]; i++)
+        if (rows[i] == ch)
+            return codes[i];
+    return 0;
+}
+
+void control_keys(const control_t *c, u8 kb[32])
+{
+    u8 k = c->key;
+
+    if (c->type_len) {
+        int t = c->type_frames - c->left; /* frames into the text */
+        k = (t % 8) < 4 && t / 8 < c->type_len ? char_key(c->type[t / 8]) : 0;
+    }
+    if (k)
+        kb[k >> 3] |= (u8)(1u << (k & 7));
 }
 
 /* Button names to Saturn pad bits (set = pressed). */
@@ -200,6 +235,8 @@ static void advance(control_t *c, saturn_t *sat)
 {
     while (c->running && c->left == 0) {
         c->pressed = 0;
+        c->key = 0;
+        c->type_len = 0;
         if (!c->next || !*c->next) {
             send_reply(c, sat);
             return;
@@ -234,6 +271,19 @@ static void advance(control_t *c, saturn_t *sat)
                 c->left = k >= 3 ? atoi(a2) : 6;
                 c->pressed = mask;
             }
+        } else if (!strcmp(cmd, "key")) { /* a Saturn keyboard code, hex */
+            c->key = (u8)strtoul(a1, NULL, 16);
+            c->left = k >= 3 ? atoi(a2) : 6;
+        } else if (!strcmp(cmd, "type")) { /* letters, digits, - . , / and
+                                            * _ for a space, \r for Enter */
+            const char *t = line + strspn(line, " ") + 4;
+            t += strspn(t, " ");
+            c->type_len = 0;
+            for (; *t && c->type_len < (int)sizeof c->type; t++) {
+                if (t[0] == '\\' && t[1] == 'r') { c->type[c->type_len++] = '\r'; t++; }
+                else c->type[c->type_len++] = *t;
+            }
+            c->type_frames = c->left = c->type_len * 8;
         } else if (!strcmp(cmd, "shot")) {
             shot(c, sat, k >= 2 ? a1 : "screen.png");
         } else if (!strcmp(cmd, "peek") && k >= 3) {

@@ -25,6 +25,7 @@ typedef struct game_profile {
     bool workaround;           /* covers a fault of the emulator, to be removed */
     bool dma_end_off_blank;    /* no SCU DMA end just before a VBlank */
     const char *cart_rom;      /* the dump of the game's ROM cartridge, a file next to the BIOS, or NULL */
+    bool keyboard;             /* made for the Saturn keyboard, on port 2 */
 } game_profile_t;
 
 /* False when the disc has no Saturn header. */

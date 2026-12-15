@@ -10,6 +10,10 @@
  *   step N            run N frames with the buttons held
  *   hold BUTTONS      buttons held from now on (a+start, none)
  *   press BUTTONS [N] hold them for N frames (6), then let go
+ *   key CODE [N]      hold a Saturn keyboard key (hex code, ST-TECH-45) for
+ *                     N frames (6), with the keyboard on a port
+ *   type TEXT         type letters, digits, - . , / on it, _ for a space
+ *                     and \r for Enter, a key every 8 frames
  *   shot [FILE]       the last frame as PNG (DIR/screen.png)
  *   peek ADDR LEN     bytes of memory, in hex
  *   poke ADDR VALUE [SIZE]
@@ -35,6 +39,8 @@ bool control_paused(const control_t *c);
 /* While paused: waits up to timeout_ms for a request and starts it. */
 void control_poll(control_t *c, saturn_t *sat, int timeout_ms);
 u16  control_pad(const control_t *c); /* buttons held, active low */
+/* adds the Saturn keyboard keys a key or type command holds down */
+void control_keys(const control_t *c, u8 kb[32]);
 bool control_realtime(const control_t *c);
 bool control_quit(const control_t *c);
 /* The disc's identity and what it needs that the emulator lacks (NULL:
