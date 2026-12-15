@@ -145,6 +145,11 @@ static void execute(saturn_t *sat, int cmd)
          * stopped here, or the old driver runs over the new one while it
          * is being written. */
         s->sndres = true;
+        /* the clock change also puts the sound chip back to its power on
+         * state (ST-169, CKCHG352 and CKCHG320): The King of Fighters '95
+         * loads voice samples where the boot sound's reverb kept writing
+         * its delay ring, and they played as noise */
+        scsp_reset(sat);
         sh2_nmi(&sat->master);
         break;
     case CMD_INTBACK:  intback(sat); break;
