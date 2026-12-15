@@ -97,6 +97,16 @@ static void divu_write(sh2_t *s, unsigned idx, u32 v)
     case 2: s->dvcr = v & 3; break;
     case 3: s->vcrdiv = v & 0xFFFF; break;
     case 4: case 6: s->dvdnth = v; break;
+    case 7:
+        /* FFFFFF1C, past the documented registers, holds the quotient as
+         * DVDNTL does, but a write there only stores it: interrupt
+         * handlers save the unit's result there on entry and put it back
+         * on exit. Scorcher's VBlank-OUT handler does, and a division
+         * started by the write gave the code it interrupted, between its
+         * own division and the read of the quotient, a wrong count of
+         * polygons and a jump into the game's own trap. */
+        s->dvdntl = v;
+        break;
     default: /* 64 / 32 */
         s->dvdntl = v;
         divu_run(s);
