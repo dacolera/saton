@@ -121,6 +121,10 @@ static bool send_packet(hal_audio_t *a, u32 channel, const void *payload, size_t
     return send_all(a, desc, sizeof desc) && send_all(a, payload, len);
 }
 
+/* How long a command waits for the server to begin its reply. A server
+ * that never answers leaves the run without sound instead of stuck. */
+#define REPLY_TIMEOUT_MS 3000
+
 /* Sends a command and waits for its reply. The reply payload after the
  * command and tag is copied to out (up to cap bytes). */
 static bool command(hal_audio_t *a, packet_t *p, u8 *out, size_t cap, char *err, size_t errcap)
@@ -133,18 +137,30 @@ static bool command(hal_audio_t *a, packet_t *p, u8 *out, size_t cap, char *err,
     }
     for (;;) {
         u8 desc[20], body[2048];
-        if (!recv_all(a, desc, sizeof desc)) break;
-        u32 len = get_raw32(desc);
-        if (len > sizeof body) { /* not ours: skip it */
-            while (len) {
-                u32 n = len > sizeof body ? (u32)sizeof body : len;
-                if (!recv_all(a, body, n)) break;
-                len -= n;
-            }
-            if (a->dead) break;
-            continue;
+        struct pollfd pfd = { .fd = a->fd, .events = POLLIN };
+        int ready;
+        do ready = poll(&pfd, 1, REPLY_TIMEOUT_MS);
+        while (ready < 0 && errno == EINTR);
+        if (ready <= 0) {
+            a->dead = true;
+            snprintf(err, errcap, "the sound server did not answer");
+            return false;
         }
-        if (!recv_all(a, body, len)) break;
+        if (!recv_all(a, desc, sizeof desc)) break;
+        /* Only the start of a long packet is kept, which holds all a reply
+         * is read for; the rest is let go. The details of a sink, with its
+         * ports and properties, can be longer than the buffer (the Steam
+         * Deck's are), and that reply has to be seen. */
+        u32 len = get_raw32(desc), keep = len > sizeof body ? (u32)sizeof body : len;
+        if (!recv_all(a, body, keep)) break;
+        for (u32 rest = len - keep; rest; ) {
+            u8 skip[2048];
+            u32 n = rest > sizeof skip ? (u32)sizeof skip : rest;
+            if (!recv_all(a, skip, n)) break;
+            rest -= n;
+        }
+        if (a->dead) break;
+        len = keep;
         if (get_raw32(desc + 4) != 0xFFFFFFFFu || len < 10 || body[0] != 'L' || body[5] != 'L')
             continue;
         if (get_raw32(body + 6) != tag)
