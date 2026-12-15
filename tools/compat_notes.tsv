@@ -5,7 +5,6 @@ Toushinden URA (Japan)	Funciona	O filme de abertura para; apertando Start ele é
 BattleSport (USA)	Funciona	O filme de abertura para; apertando Start ele é pulado e o jogo funciona.
 Konami Antiques - MSX Collection Ultra Pack (Japan) (2M)	Funciona	Conferido à mão: a foto final do teste caiu na transição preta depois do GAME OVER.
 Jung Rhythm (Japan)		Chega ao jogo e trava no meio da primeira fase.
-Hop Step Idol (Japan)		Trava ao descomprimir um arquivo de um setor só (tempo do CD em análise).
 Kisuishou Densetsu Astal (Japan) (3A)		Trava na inicialização; a versão americana funciona.
 Photo Genic (Japan)		Tela preta: disputa entre as duas CPUs na inicialização, em análise.
 Pachi-Slot Kanzen Kouryaku Uni-Colle '97 - Universal Collection (Japan)		Tela preta: o jogo espera uma interrupção que ele mesmo desligou; causa em análise.
@@ -23,7 +22,7 @@ Chaos Control (Europe) (En,Fr,De)	Funciona	A primeira tela pede o idioma; depois
 Dragon Master Silk (Japan)	Funciona	O teste automático acaba numa tela escura; título, menus e jogo conferidos à mão.
 DX Nippon Tokkyuu Ryokou Game - Let's Travel in Japan (Japan)	Funciona	O teste automático acaba numa tela escura; título, menus e jogo conferidos à mão.
 Paneltia Story - Koeln no Daibouken (Japan)	Funciona	A abertura é um céu estrelado e imagens narradas; Start entra no jogo. Conferido à mão.
-Preview Sega Saturn Vol. 1 (Europe)	Trava	Menu e vídeos funcionam, mas toda demo jogável volta para a tela da BIOS.
+Preview Sega Saturn Vol. 1 (Europe)		Menu, vídeos e demos jogáveis carregam desde o #176.
 Sentimental Graffiti - First Window (Japan)	Funciona	O teste automático acaba numa tela escura; título, menus e jogo conferidos à mão.
 Yuukyuu no Kobako Official Collection (Japan)	Funciona	O teste automático acaba numa tela escura; título, menus e jogo conferidos à mão.
 Ide Yousuke Meijin no Shin Jissen Mahjong (Japan) (2M)	Funciona	O teste automático vê só tela preta, mas na janela o jogo chega ao título e funciona; conferido à mão.
@@ -31,7 +30,7 @@ Mega Man X3 (Europe)	Funciona	O teste automático vê só tela preta, mas na jan
 Mogitate SegaSaturn Vol. 3 (Japan)	Funciona	O teste automático vê só tela preta, mas na janela o jogo chega ao título e funciona; conferido à mão.
 Mogitate SegaSaturn Vol. 4 (Japan)	Funciona	O teste automático vê só tela preta, mas na janela o jogo chega ao título e funciona; conferido à mão.
 Mogitate SegaSaturn Vol. 6 (Japan)	Funciona	O teste automático vê só tela preta, mas na janela o jogo chega ao título e funciona; conferido à mão.
-SatMag Sono CD (Japan)	Trava	As demos jogáveis voltam para a tela da BIOS, que diz que o disco não é compatível.
+SatMag Sono CD (Japan)		As demos jogáveis carregam desde o #176.
 Strikers 1945 (Japan)	Funciona	O teste automático vê só tela preta, mas na janela o jogo chega ao título e funciona; conferido à mão.
 Chaos Control Remix (Japan)	Funciona	O teste automático acaba numa tela escura; título, menus e jogo conferidos à mão.
 Aquazone - Desktop Life (Japan)		Tela preta do começo ao fim, conferida à mão.
