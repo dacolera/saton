@@ -3649,6 +3649,15 @@ static void test_sh1(void)
     sh2_mem_write(&c.cpu, 0x05FFFF00, 0xE1, 1);    /* TSTR: start 0 */
     sh1_run(&c, 1000);
     CHECK_EQ(c.cpu.r[8] >= 9 && c.cpu.r[8] <= 10, 1);
+    /* waiting in the idle loop, time goes straight to the next compare
+     * match: no interrupt is lost and the loop itself hardly runs */
+    {
+        u32 n0 = c.cpu.r[8];
+        u64 ran = c.cpu.executed;
+        sh1_run(&c, 100000);
+        CHECK_EQ(c.cpu.r[8] - n0, 1000);
+        CHECK_EQ(c.cpu.executed - ran < 10000, 1);
+    }
     sh2_mem_write(&c.cpu, 0x05FFFF00, 0xE0, 1);
 
     /* IRQ3 falling edge, taken once though the pin stays low */

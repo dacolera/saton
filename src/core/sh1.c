@@ -688,11 +688,80 @@ void sh1_reset(sh1_t *c)
     update_irq(c);
 }
 
+/* True when pc is in a loop of nothing but NOPs closed by a BRA back into
+ * it, with a NOP in its slot: the CD block firmware's main loop, which only
+ * waits for interrupts. Found by its shape, not its address, so that every
+ * firmware revision gets it. */
+static bool idle_loop(sh1_t *c, u32 pc)
+{
+    if (pc == c->idle_pc)
+        return c->idle_yes;
+    c->idle_pc = pc;
+    c->idle_yes = false;
+    if (((pc >> 24) & 0xF) != 0 && ((pc >> 24) & 0xF) != 8)
+        return false;                       /* only the on-chip ROM */
+    for (u32 a = pc; a < pc + 16; a += 2) {
+        u16 op = (u16)be_get(&c->rom[a & 0xFFFF], 2);
+        if (op == 0x0009)
+            continue;
+        if ((op & 0xF000) != 0xA000)
+            return false;
+        s32 disp = (s32)(op & 0xFFF);
+        if (disp & 0x800)
+            disp -= 0x1000;
+        u32 target = a + 4 + (u32)(disp * 2);
+        if (target > pc || be_get(&c->rom[(a + 2) & 0xFFFF], 2) != 0x0009)
+            return false;
+        for (u32 t = target; t < pc; t += 2)
+            if (be_get(&c->rom[t & 0xFFFF], 2) != 0x0009)
+                return false;
+        c->idle_yes = true;
+        return true;
+    }
+    return false;
+}
+
+/* cycles until the next thing that may raise an on-chip interrupt: an ITU
+ * compare match or overflow, or the end of a byte on an SCI clocked from
+ * inside */
+static u64 next_event(const sh1_t *c)
+{
+    u64 best = ~0ull;
+    const u8 tstr = c->io[R_TSTR];
+
+    for (unsigned ch = 0; ch < 5; ch++) {
+        unsigned b = itu_base[ch], psc = c->io[b] & 7;
+        if (!((tstr >> ch) & 1) || psc >= 4)
+            continue;
+        u64 cyc = ((u64)itu_to_event(c, ch) << psc) - c->itu_acc[ch];
+        if (cyc < best)
+            best = cyc;
+    }
+    for (unsigned ch = 0; ch < 2; ch++)
+        if (c->sci[ch].busy && !(c->io[R_SMR + 8 * ch + 2] & SCR_CKE1) && c->sci[ch].left < best)
+            best = c->sci[ch].left;
+    return best;
+}
+
 int sh1_run(sh1_t *c, int cycles)
 {
     u64 start = c->cpu.cycles;
 
     while (c->cpu.cycles - start < (u64)cycles) {
+        /* waiting in the idle loop with nothing to take: time goes by up
+         * to the next on-chip event at once (outside events, from the
+         * drive and the host, already end the slice) */
+        if (idle_loop(c, c->cpu.pc) && !sh2_interrupt_pending(&c->cpu)) {
+            u64 left = (u64)cycles - (c->cpu.cycles - start), skip = next_event(c);
+            if (skip > left)
+                skip = left;
+            if (skip) {
+                c->cpu.cycles += skip;
+                itu_tick(c, (unsigned)skip);
+                sci_tick(c, (unsigned)skip);
+                continue;
+            }
+        }
         u64 before = c->cpu.cycles;
         sh2_step(&c->cpu);
         unsigned cyc = (unsigned)(c->cpu.cycles - before);
