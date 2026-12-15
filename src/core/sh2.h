@@ -56,6 +56,7 @@ typedef struct sh2 {
     u64  bus_free_at; /* the cycle the SCU lets go of the bus */
     bool bus_touched; /* the instruction went past the cache */
     u32  int_block_pc; /* no interrupt is taken before the instruction here (odd: none) */
+    u64  mask_valid_at; /* the cycle a mask RTE put back is compared with the requests */
 
     sh2_bus_t bus;
 

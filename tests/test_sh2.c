@@ -554,6 +554,36 @@ static void test_exceptions(void)
     sh2_set_irl(&cpu, 0, 0);
     run(); CHECK_EQ(cpu.r[5], 1); CHECK_EQ(cpu.sr & 0xF0, 0); CHECK_EQ(cpu.pc, 0x100A);
 
+    /* a request still there after RTE: the mask put back is compared
+     * with it 5 states later, and the code it broke into goes on till
+     * then (the slave's blanking interrupts are held all the blank long) */
+    begin();
+    vector(0x41, 0x1200);
+    emit(0xE000); /* 1000 mov #0,r0 */
+    emit(0x400E); /* 1002 ldc r0,sr */
+    emit(NOP);    /* 1004 */
+    emit(0x7601); /* 1006 add #1,r6 */
+    emit(0x7601); /* 1008 add #1,r6 */
+    emit(0x7601); /* 100A add #1,r6 */
+    emit(0x7601); /* 100C add #1,r6 */
+    emit(0x7601); /* 100E add #1,r6 */
+    emit(0x7601); /* 1010 add #1,r6 */
+    halt();
+    org = 0x1200;
+    emit(0x7501); /* add #1,r5 */
+    emit(0x002B); /* rte */
+    emit(NOP);
+    step(3);
+    sh2_set_irl(&cpu, 6, 0x41);
+    step(1); CHECK_EQ(cpu.pc, 0x1200);
+    step(2); CHECK_EQ(cpu.pc, 0x1006);  /* back, the request still on */
+    for (int i = 0; i < 12 && cpu.pc != 0x1200; i++)
+        step(1);
+    CHECK_EQ(cpu.pc, 0x1200);
+    CHECK_EQ(cpu.r[5], 1);
+    CHECK_EQ(cpu.r[6] >= 1 && cpu.r[6] <= 5, 1);
+    sh2_set_irl(&cpu, 0, 0);
+
     /* sleep wakes up on an interrupt */
     begin();
     vector(0x41, 0x1200);
@@ -808,10 +838,12 @@ static void test_onchip(void)
         step(1);
     CHECK_EQ(cpu.in_capture, 0);
     CHECK_EQ(cpu.pc & 0xFF00, CODE);
-    /* another interrupt is not counted */
+    /* another interrupt is not counted; the mask the RTE put back is
+     * compared with it 5 states later, the code goes on till then */
     sh2_mem_write(&cpu, 0xFFFFFF08, 2, 4);
     sh2_mem_write(&cpu, 0xFFFFFF04, 5, 4);
-    step(1);
+    for (int i = 0; i < 8 && cpu.pc != 0x1600; i++)
+        step(1);
     CHECK_EQ(cpu.pc, 0x1600);
     CHECK_EQ(cpu.in_capture, 0);
 

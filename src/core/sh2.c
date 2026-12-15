@@ -968,7 +968,7 @@ static int take_interrupt(sh2_t *s)
 /* Returns the cycles spent entering an interrupt, or 0 if none was taken. */
 static inline int check_interrupts(sh2_t *s)
 {
-    if (s->nmi_pending || interrupt_wanted(s))
+    if (s->nmi_pending || (interrupt_wanted(s) && s->cycles >= s->mask_valid_at))
         return take_interrupt(s);
     return 0;
 }
@@ -1135,6 +1135,13 @@ static int exec(sh2_t *s, u16 op)
                 if (s->in_capture)
                     s->in_capture--;
                 s->sr = mr32(R[15]) & SH2_SR_MASK; R[15] += 4;
+                /* the request is compared with the mask put back 5 states
+                 * after it is in SR (SH7604 manual, table 5.8): what the
+                 * interrupt broke into goes on a little before a request
+                 * still there is taken again, as the slave's blanking
+                 * interrupts are while the blank lasts (Destruction Derby's
+                 * slave takes its jobs during VBlank so) */
+                s->mask_valid_at = s->cycles + 4 + 5;
                 return 4 + delay_branch(s, target);
             }
             }
