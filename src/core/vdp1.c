@@ -169,6 +169,8 @@ static void draw_rect(const cmd_t *c, int x0, int y0, int dw, int dh, bool xflip
             u16 pix;
             if (texel(c, tu, tv, &pix))
                 plot(c, x, y, pix, i * 256 / dw, j * 256 / dh);
+            else
+                c->sat->vdp1.spent++; /* read to find it transparent */
         }
     }
 }
@@ -229,6 +231,8 @@ static void draw_line(const cmd_t *c, int x0, int y0, int x1, int y1, int tv, in
             if (j && x != px && y != py)
                 plot(c, px, y, pix, gu, gv);
             plot(c, x, y, pix, gu, gv);
+        } else {
+            c->sat->vdp1.spent++; /* read to find it transparent */
         }
         px = x;
         py = y;
@@ -351,7 +355,13 @@ static void execute(saturn_t *sat, u32 addr, u16 ctrl)
  * of the ones before it have passed. Programs count on it: some are still
  * writing the end of the list when drawing starts, and the console only
  * gets there after the first commands are drawn. Each pixel walked
- * (clipped ones too) counts as one clock and each command read as 16.
+ * (clipped and transparent ones too) counts as one clock and each command
+ * read as 16. The texel of a transparent pixel is read all the same:
+ * MediaROMancer draws its logo as a full screen sprite that is mostly
+ * transparent, and its main loop clears a flag after the frame change
+ * and then waits for the end interrupt to set it again. Counted as free,
+ * the list ended before the flag was cleared, and the game waited
+ * forever on the logo.
  *
  * What is not drawn when the frame changes is never drawn: the next frame
  * starts the list again from the top, and the end flag is not set. Until
