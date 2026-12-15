@@ -260,7 +260,8 @@ typedef struct saturn {
     u8 vdp2_vram[0x80000];
     u8 vdp2_cram[0x1000];
 
-    /* the cartridge slot: nothing, or an extended RAM cartridge */
+    /* the cartridge slot: nothing, an extended RAM cartridge, or a game's
+     * ROM cartridge, whose contents are kept in cart_ram */
     int cart;                  /* SAT_CART_* */
     u8  cart_ram[0x400000];
 
@@ -269,11 +270,14 @@ typedef struct saturn {
     u32  unmapped_last;    /* address of the last unmapped access */
 } saturn_t;
 
-enum { SAT_CART_NONE, SAT_CART_RAM1M, SAT_CART_RAM4M };
+enum { SAT_CART_NONE, SAT_CART_RAM1M, SAT_CART_RAM4M, SAT_CART_ROM };
 
 saturn_t *saturn_create(void);
 /* Puts a cartridge in the slot (before the first reset). */
 void saturn_set_cart(saturn_t *sat, int cart);
+/* Puts a game's ROM cartridge in the slot: a dump of up to 4M, read as
+ * it is (big endian). */
+bool saturn_load_cart_rom(saturn_t *sat, const char *path, char *err, size_t errcap);
 void saturn_destroy(saturn_t *sat);
 bool saturn_load_bios(saturn_t *sat, const char *path);
 void saturn_reset(saturn_t *sat);

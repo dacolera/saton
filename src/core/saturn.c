@@ -29,6 +29,11 @@
  *   2400000-247FFFF  1M cartridge: first half    2600000-267FFFF  second half
  *   4FFFFFF          cartridge ID byte (handled apart): 5A = 1M, 5C = 4M
  *
+ * With a game's ROM cartridge in it (King of Fighters '95, Ultraman):
+ *
+ *   2000000-23FFFFF  the ROM, read only, repeated over the 4M when smaller
+ *   4FFFFFF          no ID: reads all ones, like an empty slot
+ *
  * Without a cartridge, or elsewhere in the slot, reads give all ones. */
 static u8 *region(saturn_t *sat, u32 addr, u32 *mask, bool *read_only)
 {
@@ -38,6 +43,11 @@ static u8 *region(saturn_t *sat, u32 addr, u32 *mask, bool *read_only)
     if (addr <  0x00180000) return NULL; /* SMPC, handled apart */
     if (addr <  0x00200000) { *mask = 0xFFFF;  return sat->backup; }
     if (addr <  0x00300000) { *mask = SAT_WRAM_SIZE - 1; return sat->wram_lo; }
+    if (addr >= 0x02000000 && addr < 0x02400000 && sat->cart == SAT_CART_ROM) {
+        *mask = 0x3FFFFF;
+        *read_only = true;
+        return sat->cart_ram;
+    }
     if (addr >= 0x02400000 && addr < 0x02800000) {
         if (sat->cart == SAT_CART_RAM4M) { *mask = 0x3FFFFF; return sat->cart_ram; }
         if (sat->cart == SAT_CART_RAM1M && (addr & 0x180000) == 0) {
@@ -168,7 +178,7 @@ u32 saturn_read(saturn_t *sat, u32 addr, unsigned size)
         return scu_read(sat, addr, size);
     if (addr >= 0x04000000 && addr < 0x05000000) { /* cartridge ID in the last byte */
         u32 all = 0xFFFFFFFFu >> (32 - size * 8);
-        if (addr + size == 0x05000000 && sat->cart != SAT_CART_NONE)
+        if (addr + size == 0x05000000 && (sat->cart == SAT_CART_RAM1M || sat->cart == SAT_CART_RAM4M))
             return (all & ~0xFFu) | (sat->cart == SAT_CART_RAM4M ? 0x5C : 0x5A);
         return all;
     }
@@ -303,6 +313,7 @@ static void bus_costs(sh2_bus_t *bus)
 {
     page_costs(bus, 0x00, 0x01, 0, 0, 0, true);      /* BIOS ROM */
     page_costs(bus, 0x04, 0x05, 0, 0, 0, true);      /* low work RAM: not yet, see cache_fill_cycles */
+    page_costs(bus, 0x40, 0x47, 10, 10, 10, true);   /* cartridge ROM */
     page_costs(bus, 0x48, 0x4F, 10, 10, 10, true);   /* cartridge RAM */
     page_costs(bus, 0xC0, 0xFF, 7, 2, 4, false);     /* high work RAM: 7 for two instructions */
     bus->cost = NULL; /* devices: see above */
@@ -341,14 +352,40 @@ void saturn_set_cart(saturn_t *sat, int cart)
 
     sat->cart = cart;
     for (int c = 0; c < 2; c++)
-        for (int i = 0x48; i < 0x50; i++) {
+        for (int i = 0x40; i < 0x50; i++) {
             u8 *p = NULL;
+            if (i < 0x48) { /* the ROM area: read only, writes go the slow way and are dropped */
+                cpu[c]->bus.rpage[i] = cart == SAT_CART_ROM ? sat->cart_ram + (i - 0x40) * 0x80000 : NULL;
+                cpu[c]->bus.wpage[i] = NULL;
+                continue;
+            }
             if (cart == SAT_CART_RAM4M)
                 p = sat->cart_ram + (i - 0x48) * 0x80000;
             else if (cart == SAT_CART_RAM1M && (i == 0x48 || i == 0x4C))
                 p = sat->cart_ram + (i == 0x4C) * 0x80000;
             cpu[c]->bus.rpage[i] = cpu[c]->bus.wpage[i] = p;
         }
+}
+
+bool saturn_load_cart_rom(saturn_t *sat, const char *path, char *err, size_t errcap)
+{
+    hal_file_t *f = hal_file_open(path, err, errcap);
+    if (!f)
+        return false;
+    int64_t size = hal_file_size(f);
+    bool ok = size > 0 && size <= (int64_t)sizeof sat->cart_ram
+              && hal_file_read(f, 0, sat->cart_ram, (size_t)size);
+    hal_file_close(f);
+    if (!ok) {
+        snprintf(err, errcap, "%s: not a ROM cartridge dump of up to 4M", path);
+        return false;
+    }
+    /* a smaller ROM shows up again and again over the area */
+    for (size_t at = (size_t)size; at < sizeof sat->cart_ram; at += (size_t)size)
+        memcpy(sat->cart_ram + at, sat->cart_ram,
+               sizeof sat->cart_ram - at < (size_t)size ? sizeof sat->cart_ram - at : (size_t)size);
+    saturn_set_cart(sat, SAT_CART_ROM);
+    return true;
 }
 
 void saturn_destroy(saturn_t *sat)

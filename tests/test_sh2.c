@@ -8,6 +8,8 @@
 
 #include <stdio.h>
 #include <string.h>
+#include <stdlib.h>
+#include <unistd.h>
 
 static int checks, fails;
 
@@ -1066,6 +1068,34 @@ static void test_cart(void)
     CHECK_EQ(saturn_read(sat, 0x22480000, 4), 0xFFFFFFFF);
     CHECK_EQ(sat->master.bus.rpage[0x49] == NULL, 1);
     CHECK_EQ(sat->master.bus.rpage[0x4C] == sat->cart_ram + 0x80000, 1);
+
+    /* a game's ROM cartridge: read only at 2000000, repeated when smaller
+     * than 4M, no ID byte, nothing in the RAM area */
+    char path[] = "/tmp/saton-cart-XXXXXX", err[256];
+    int fd = mkstemp(path);
+    static u8 rom[0x100000];
+    for (size_t i = 0; i < sizeof rom; i++)
+        rom[i] = (u8)(i * 7 + (i >> 12));
+    CHECK_EQ(fd >= 0 && write(fd, rom, sizeof rom) == (ssize_t)sizeof rom, 1);
+    if (fd >= 0)
+        close(fd);
+    CHECK_EQ(saturn_load_cart_rom(sat, path, err, sizeof err), 1);
+    unlink(path);
+    CHECK_EQ(sat->cart, SAT_CART_ROM);
+    CHECK_EQ(saturn_read(sat, 0x22000000, 4), be_read(rom, 4));
+    CHECK_EQ(saturn_read(sat, 0x22312344, 2), be_read(rom + 0x12344, 2));
+    saturn_write(sat, 0x22000000, 0, 4);
+    CHECK_EQ(saturn_read(sat, 0x02000000, 4), be_read(rom, 4));
+    CHECK_EQ(saturn_read(sat, 0x24FFFFFF, 1), 0xFF);
+    CHECK_EQ(saturn_read(sat, 0x22400000, 4), 0xFFFFFFFF);
+    CHECK_EQ(sat->master.bus.rpage[0x47] == sat->cart_ram + 0x380000, 1);
+    CHECK_EQ(sat->slave.bus.wpage[0x40] == NULL, 1);
+    CHECK_EQ(sat->master.bus.rpage[0x48] == NULL, 1);
+    CHECK_EQ(saturn_load_cart_rom(sat, "/nonexistent/rom.bin", err, sizeof err), 0);
+
+    saturn_set_cart(sat, SAT_CART_NONE);
+    CHECK_EQ(sat->master.bus.rpage[0x40] == NULL, 1);
+    CHECK_EQ(saturn_read(sat, 0x22000000, 4), 0xFFFFFFFF);
 
     saturn_destroy(sat);
 }
