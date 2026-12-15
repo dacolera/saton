@@ -18,7 +18,9 @@
 # results: ok, anomaly (illegal instruction, CPU outside memory, no
 # interrupts), hang (no frame finished for a minute), crash (the emulator
 # died), black (the last picture is black and has not changed for 10
-# seconds or more), frozen (unchanged for the last 30 seconds or more),
+# seconds or more), frozen (unchanged for the last 30 seconds or more, and
+# still unchanged after a press of Down, Left, C and B; a picture those
+# move is a menu waiting for a choice and counts as ok),
 # needs (whatever happened, the game needs hardware the emulator does not
 # have, such as its ROM cartridge).
 set -u
@@ -76,6 +78,17 @@ if [ "${1:-}" = "--one" ]; then
             result=black
         elif [ "${still:-0}" -ge 1800 ]; then
             result=frozen detail="picture unchanged for $((still / 60)) seconds"
+            # a menu that wants a choice other than Start and A (a name to
+            # enter, a team or a language to pick, a turn to play) sits
+            # still under the presses: the other buttons tell it from a
+            # game that stopped
+            probe=$(timeout 120 "$SATON" --send "$dir" "press down" "step 60" "press left" "step 60" \
+                "press c" "step 60" "press b" "step 60" "shot menu.png" 2>&1)
+            [ -n "$probe" ] && printf '%s\n' "$probe" >"$dir/probe.json"
+            moved=$(printf '%s' "$probe" | grep -o '"still_frames": [0-9]*' | grep -o '[0-9]*$')
+            if [ -n "$moved" ] && [ "$moved" -lt 240 ]; then
+                result=ok detail="menu: still for $((still / 60)) seconds under Start and A, answers the other buttons"
+            fi
         fi
     fi
     needs=$(printf '%s' "$json" | grep -o '"needs": "[^"]*"' | cut -d'"' -f4)
