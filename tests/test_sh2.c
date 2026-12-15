@@ -1260,6 +1260,34 @@ static void test_smpc(void)
     saturn_destroy(sat);
 }
 
+/* An interrupt the SCU has handed to the master stays pending until the
+ * master takes it, masked or with its status bit written 0 meanwhile;
+ * one never handed over is dropped by either */
+static void test_scu_held_interrupt(void)
+{
+    saturn_t *sat = idle_machine();
+    if (!sat) { fails++; puts("FAIL: saturn_create"); return; }
+
+    saturn_write(sat, 0x25FE00A0, 0xBFFD, 4);  /* only VBlank-OUT open */
+    scu_raise(sat, SCU_INT_VBLANK_OUT);
+    CHECK_EQ(sat->master.irl_level, 14);
+    saturn_write(sat, 0x25FE00A0, 0xBFFF, 4);  /* masked */
+    saturn_write(sat, 0x25FE00A4, 0, 4);       /* status cleared */
+    CHECK_EQ(sat->scu.ist & 2, 0);
+    CHECK_EQ(sat->master.irl_level, 14);       /* still pending */
+    scu_irq_ack(sat, &sat->master);
+    CHECK_EQ(sat->master.irl_level, 0);
+
+    /* masked from the start: never handed over, cleared for good */
+    scu_raise(sat, SCU_INT_VBLANK_OUT);
+    CHECK_EQ(sat->master.irl_level, 0);
+    saturn_write(sat, 0x25FE00A4, 0, 4);
+    saturn_write(sat, 0x25FE00A0, 0xBFFD, 4);
+    CHECK_EQ(sat->master.irl_level, 0);
+
+    saturn_destroy(sat);
+}
+
 /* SCU timer 1: T1S dots (four CPU cycles each) after HBlank-IN; with MD
  * set only on the line timer 0 matched (Emit counts its waits with it) */
 static void test_scu_timer1(void)
@@ -3819,6 +3847,7 @@ int main(void)
     test_game_profiles();
     test_scu_and_timing();
     test_scu_timer1();
+    test_scu_held_interrupt();
     test_vdp2_render();
     test_vdp2_dense_back();
     test_vdp2_rotation();
