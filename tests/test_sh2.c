@@ -1246,10 +1246,16 @@ static void test_smpc(void)
     be_write(&sat->bios[11 * 4], 0x00000300, 4);
     be_write(&sat->bios[0x300], HALT, 2);
     be_write(&sat->bios[0x302], NOP, 2);
+    saturn_write(sat, 0x25B00402, 0x0118, 2); /* a DSP delay ring, as a boot sound leaves it */
+    saturn_write(sat, 0x25B00800, 0x1234, 2);
     saturn_write(sat, 0x0010001F, 0x0E, 1);
     spin(sat, 2000);
     CHECK_EQ(sat->master.pc, 0x300);
     CHECK_EQ(sat->vdp2.cycles_per_line, 1820);
+    /* and puts the sound chip back to its power on state */
+    CHECK_EQ(saturn_read(sat, 0x25B00402, 2), 0);
+    CHECK_EQ(saturn_read(sat, 0x25B00800, 2), 0);
+    CHECK_EQ(sat->scsp.dsp_steps, 0);
 
     saturn_destroy(sat);
 }
