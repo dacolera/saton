@@ -1,0 +1,17 @@
+# The game library of another computer, read only over SSHFS, mounted at
+# ~/saton/library while the Deck user is logged in. Settings in
+# ~/saton/library.conf (written by tools/deck/install.sh).
+[Unit]
+Description=Saton game library (SSHFS, read only)
+After=network-online.target
+
+[Service]
+EnvironmentFile=%h/saton/library.conf
+ExecStartPre=-/usr/bin/fusermount3 -uz %h/saton/library
+ExecStart=/usr/bin/sshfs -f -o ro,reconnect,ServerAliveInterval=15,ServerAliveCountMax=3,kernel_cache,max_read=262144 -o IdentityFile=%h/.ssh/saton_lib,StrictHostKeyChecking=accept-new -o ProxyCommand=${PROXY} ${LIBRARY} %h/saton/library
+ExecStop=/usr/bin/fusermount3 -u %h/saton/library
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=default.target

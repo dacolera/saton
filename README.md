@@ -55,7 +55,7 @@ não o padrão exato de passos.
 ```
 make            # gera build/saton
 make test       # roda a suíte de testes e a conferência do núcleo
-make ARCH=-march=znver2   # mesmo binário, afinado para o Steam Deck
+make deck       # o binário do Steam Deck (Zen 2), em build/deck/saton
 
 build/saton --bios bios.bin --disc jogo.chd --window
 build/saton --bios bios.bin --disc jogo.chd --frames 2500 --ppm quadro.ppm
@@ -246,6 +246,29 @@ O núcleo tem perfis internos por jogo (`src/core/gamedb.c`), identificados
 pelo número de produto e pela versão no cabeçalho do disco: o cartucho que
 o jogo pede e o hardware que ele exige e o emulador não tem. Não são
 configurações de quem joga; `--cart` continua valendo acima do perfil.
+
+## Steam Deck
+
+```
+tools/deck/install.sh --bios bios.bin
+tools/deck/install.sh --bios bios.bin --library usuario@pc:/pasta/dos/jogos
+```
+
+O script gera o binário do Deck (`make deck`) e o instala por SSH em `~/saton`
+do usuário do Deck (`--deck USUARIO@HOST`, padrão `deck@steamdeck.local`; a
+chave deste computador precisa estar no Deck). O comando para abrir um disco em
+tela cheia é `~/saton/saton.sh DISCO`, o que se põe num atalho do Steam ou como
+emulador de Saturn num front end como o ES-DE. Segurar Select e Start por um
+segundo sai do jogo.
+
+Com `--library`, os jogos ficam em outro computador e são lidos pela rede, só
+leitura, por SSHFS: a pasta é montada em `~/saton/library` sempre que o usuário
+do Deck entra, e um CHD é lido aos poucos, conforme o jogo pede, sem ser copiado.
+O Deck ganha uma chave só para isso, e o script mostra a linha a pôr no
+`~/.ssh/authorized_keys` do outro computador, presa a ler arquivos por SFTP (o
+caminho do `sftp-server` muda conforme a distribuição). Para jogar fora de casa,
+o `--proxy` passa a conexão por um túnel, por exemplo `--proxy "tailscale nc %h %p"`
+com o Tailscale nas duas pontas.
 
 ## Estrutura
 
