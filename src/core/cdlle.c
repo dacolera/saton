@@ -761,6 +761,34 @@ void cdlle_host_write(cdlle_t *c, u32 addr, u32 value, unsigned size)
 
 /* ------------------------------------------------------------------------ */
 
+size_t cdlle_state_size(void)
+{
+    return sizeof(cdlle_t);
+}
+
+void cdlle_state_save(const cdlle_t *c, void *out)
+{
+    memcpy(out, c, sizeof *c);
+}
+
+bool cdlle_state_load(cdlle_t *c, const void *in)
+{
+    const cdlle_t *s = in;
+    if (memcmp(s->sh1.rom, c->sh1.rom, sizeof c->sh1.rom))
+        return false;
+    saturn_t *sat = c->sat;
+    sh1_board_t board = c->sh1.board;
+    sh2_bus_t bus = c->sh1.cpu.bus;
+    sh2_jit_t *jit = c->sh1.cpu.jit;
+    memcpy(c, s, sizeof *c);
+    c->sat = sat;
+    c->sh1.board = board;
+    c->sh1.cpu.bus = bus;   /* its pages point into this board's ROM and RAM */
+    c->sh1.cpu.jit = jit;
+    c->sh1.idle_pc = 1;     /* nothing looked at yet */
+    return true;
+}
+
 cdlle_t *cdlle_create(saturn_t *sat, const u8 *rom)
 {
     cdlle_t *c = calloc(1, sizeof *c);
