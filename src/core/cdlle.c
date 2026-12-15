@@ -639,14 +639,27 @@ void cdlle_tick(cdlle_t *c, int drive_cycles)
     }
 }
 
+/* Runs the SH-1 ahead of the console; the next tick pays the time back. */
+static void lend(cdlle_t *c, s64 cycles)
+{
+    s64 before = (s64)c->sh1.cpu.cycles;
+    run(c, cycles);
+    c->owed -= (s64)c->sh1.cpu.cycles - before;
+}
+
+/* The DMAC feeds the data FIFO by cycle stealing: the SH-1 keeps running
+ * from its own ROM between the words the host takes. A host that empties
+ * the FIFO in one burst would otherwise see a whole sector go through
+ * while the SH-1 stood still, and the firmware, which starts the next
+ * sector's transfer from the transfer end interrupt and takes some
+ * instructions to leave it, would be interrupted again by its own end. */
+#define HOST_WORD 2   /* SH-1 cycles the CPU gets for each word read */
+
 /* the host waits on an empty FIFO: the SH-1 runs ahead until it fills it */
 static void catch_up(cdlle_t *c)
 {
-    for (int i = 0; i < 64 && !c->fifo_n && (c->trctl & 4) && !(c->trctl & 1); i++) {
-        s64 before = (s64)c->sh1.cpu.cycles;
-        run(c, 200);
-        c->owed -= (s64)c->sh1.cpu.cycles - before;
-    }
+    for (int i = 0; i < 64 && !c->fifo_n && (c->trctl & 4) && !(c->trctl & 1); i++)
+        lend(c, 200);
 }
 
 /* ------------------------------------------------------------------------
@@ -664,6 +677,7 @@ static u16 host_read16(cdlle_t *c, unsigned off)
         {
             u16 v = fifo_pop(c);
             update_dreq1(c);
+            lend(c, HOST_WORD);
             return v;
         }
     case 0x08: return c->hirq;
