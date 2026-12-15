@@ -23,6 +23,9 @@ void disc_close(disc_t *d);
 int  disc_track_count(const disc_t *d);
 const disc_track_t *disc_track(const disc_t *d, int index);
 u32  disc_leadout_fad(const disc_t *d);
+/* Microseconds the pickup takes to travel from one frame address to
+ * another, on top of what any seek costs. */
+u32  disc_travel_us(u32 from, u32 to);
 
 /* Reads one raw 2352-byte sector. Sectors outside any track come back as
  * zeros. Returns false on a read or decompression error. */

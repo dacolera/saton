@@ -298,3 +298,27 @@ long disc_verify(disc_t *d, u32 *hunks, u32 *unsupported)
 {
     return d->chd ? chd_verify(d->chd, hunks, unsupported) : -1;
 }
+
+/* ---- pickup travel ------------------------------------------------------ */
+
+/* A CD is read at constant linear speed (some 1.3 m/s at single speed)
+ * along a spiral of 1.6 um pitch that starts 25 mm from the centre, so the
+ * radius of a frame grows with the square root of its address: r^2 =
+ * 25000^2 + 8828 * fad, in um. The Saturn's drive takes 400 ms to seek a
+ * third of the disc at double speed (ST-103, CD-ROM system
+ * specifications), some 11.6 mm of radius at the 400 ms, that is about 29
+ * us for each um the pickup moves. */
+static u32 radius_um(u32 fad)
+{
+    u64 r2 = 625000000ull + 8828ull * fad, r = 0;
+    for (u64 bit = 1ull << 20; bit; bit >>= 1) /* integer square root */
+        if ((r + bit) * (r + bit) <= r2)
+            r += bit;
+    return (u32)r;
+}
+
+u32 disc_travel_us(u32 from, u32 to)
+{
+    u32 a = radius_um(from), b = radius_um(to);
+    return (a > b ? a - b : b - a) * 29;
+}

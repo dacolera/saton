@@ -73,6 +73,13 @@ enum { BUSY_STEPS = 8 };
  * sees the drive seeking before going on. */
 enum { SEEK_STEPS = 3 };
 
+/* Steps the pickup takes to travel between two places, on top of that. */
+static unsigned travel_steps(u32 from, u32 to)
+{
+    unsigned n = disc_travel_us(from, to) / 6667u;
+    return n > 240 ? 240 : n;
+}
+
 static unsigned shown_status(const cdblock_t *cd)
 {
     return cd->busy_steps ? ST_BUSY : cd->status;
@@ -537,6 +544,7 @@ static void execute(saturn_t *sat)
         u32 start = ((u32)(c1 & 0xFF) << 16) | c2, end = ((u32)(c3 & 0xFF) << 16) | c4;
         if (!cd->disc) { report(cd, ST_REJECT); break; }
 
+        u32 from = cd->fad;
         if (start != 0xFFFFFF) {
             if (start & 0x800000) cd->play_fad = start & 0xFFFFF;
             else                  cd->play_fad = track_fad(cd, (start >> 8) ? (start >> 8) : 1, false);
@@ -563,7 +571,7 @@ static void execute(saturn_t *sat)
         cd->status = ST_PLAY;
         if ((start != 0xFFFFFF && !(c3 & 0x8000)) || resume) {
             cd->status = ST_SEEK;
-            cd->seek_steps = SEEK_STEPS;
+            cd->seek_steps = (u8)(SEEK_STEPS + travel_steps(from, cd->fad));
         }
         update_position(cd);
         report(cd, cd->status);
@@ -904,12 +912,17 @@ static void execute(saturn_t *sat)
         int fi = file_index(cd, fid);
         if (fi < 0) { report(cd, ST_REJECT); break; }
         const cd_file_t *f = &cd->file[fi];
+        unsigned travel = travel_steps(cd->fad, f->fad + offset);
         cd->play_fad = cd->fad = f->fad + offset;
         cd->play_end = f->fad + (f->size + 2047) / 2048;
         cd->cd_conn = (u8)part;
         cd->file_play = true;
         cd->buffer_full = false;
         cd->status = ST_PLAY;
+        if (travel) { /* a far file: the pickup goes there first */
+            cd->status = ST_SEEK;
+            cd->seek_steps = (u8)travel;
+        }
         update_position(cd);
         report(cd, cd->status);
         break;
