@@ -182,8 +182,8 @@ Denpa Shounen-teki Game (Japan) (Rerelease)	NTSC-J	Funciona	JP 1.01		#183
 Densetsu no Ogre Battle (Japan)	NTSC-J	Funciona	JP 1.01		#183
 Densha de Go! EX (Japan)	NTSC-J	Funciona	JP 1.01		#183
 Derby Stallion (Japan)	NTSC-J	Funciona	JP 1.01		#183
-Deroon Dero Dero (Japan) (1M)	NTSC-J	Funciona	JP 1.01		#183
-Destruction Derby (Europe)	PAL	Funciona	JP 1.01		#183
+Deroon Dero Dero (Japan) (1M)	NTSC-J	Tela preta	JP 1.01	Regressão desde o #198 (interrupção retida da SCU): tela preta depois do logo; em investigação.	#183
+Destruction Derby (Europe)	PAL	Trava	JP 1.01	Regressão desde o #202 (tempo de busca do CD): instrução ilegal no carregamento; em investigação.	#183
 Detana Twinbee Yahoo! Deluxe Pack (Japan) (3M)	NTSC-J	Funciona	JP 1.01		#183
 Develo Magazine Appendix CD-ROM for SegaSaturn (Japan)	NTSC-J	Funciona	JP 1.01		#183
 Device Reign (Japan)	NTSC-J	Funciona	JP 1.01		#183
@@ -210,7 +210,7 @@ Dragon Ball Z - Shinbutouden (Japan)	NTSC-J	Funciona	JP 1.01		#183
 Dragon Force (USA)	NTSC-U	Funciona	JP 1.01		#183
 Dragon Force II - Kami Sarishi Daichi ni (Japan)	NTSC-J	Funciona	JP 1.01		#183
 Dragon Master Silk (Japan)	NTSC-J	Funciona	JP 1.01	O teste automático acaba numa tela escura; título, menus e jogo conferidos à mão.	#183
-Dragon's Dream (Japan)	NTSC-J	Precisa de periférico	JP 1.01	Precisa do modem do Saturn (jogo online); para na tela que pede o modem (conferido na TV).	#183
+Dragon's Dream (Japan)	NTSC-J	Funciona	JP 1.01	Sem rede: com o modem (#205) e o teclado (#206) chega ao menu do título; o jogo online precisa do servidor, que não existe mais.	#183
 DragonHeart - Fire & Steel (USA)	NTSC-U	Funciona	JP 1.01		#183
 Dream Generation - Koi ka Shigoto ka!... (Japan)	NTSC-J	Funciona	JP 1.01		#183
 Dream Square - Hinagata Akiko (Japan) (2M)	NTSC-J	Funciona	JP 1.01	No fim do teste estava num menu que espera outra escolha além de Start e A.	#183
@@ -278,7 +278,7 @@ Galactic Attack (USA)	NTSC-U	Funciona	JP 1.01		#183
 Galaxy Fight (USA)	NTSC-U	Funciona	JP 1.01		#183
 Gale Racer (Japan) (En,Ja) (1A)	PAL	Funciona	JP 1.01		#183
 Gals Panic SS (Japan)	NTSC-J	Funciona	JP 1.01		#183
-Game Basic for SegaSaturn (Japan)	NTSC-J	Precisa de periférico	JP 1.01	Interpretador BASIC feito para o teclado do Saturn; abre em Ready e espera digitação (conferido na TV).	#183
+Game Basic for SegaSaturn (Japan)	NTSC-J	Funciona	JP 1.01	Com o teclado do Saturn (#206), tocado pelo teclado do PC; conferido na TV.	#183
 Game de Seishun (Japan) (Rev A)	NTSC-J	Funciona	JP 1.01		#183
 Game Nihonshi - Kakumeiji Oda Nobunaga (Japan)	NTSC-J	Funciona	JP 1.01		#183
 Game no Tatsujin (Japan) (Rev A)	NTSC-J	Funciona	JP 1.01	No fim do teste estava num menu que espera outra escolha além de Start e A.	#183
@@ -331,7 +331,7 @@ Gungriffon - The Eurasian Conflict (Japan)	NTSC-J	Funciona	JP 1.01		#183
 Gungriffon II (Japan)	NTSC-J	Funciona	JP 1.01		#183
 Gussun Oyoyo S (Japan)	NTSC-J	Funciona	JP 1.01		#183
 Gyuwambler Jiko Chuushinha - Tokyo Mahjongland (Japan)	NTSC-J	Funciona	JP 1.01	No fim do teste estava num menu que espera outra escolha além de Start e A.	#183
-Habitat II (Japan)	NTSC-J	Precisa de periférico	JP 1.01	Precisa do modem do Saturn (serviço online); para na tela que pede o modem (conferido na TV).	#183
+Habitat II (Japan)	NTSC-J	Funciona	JP 1.01	Sem rede: com o modem do #205 chega aos menus e disca; sem linha recebe NO CARRIER e mostra a tela de número errado.	#183
 Hang On GP '96 (Europe)	PAL	Funciona	JP 1.01		#183
 Hang-On GP (USA)	NTSC-U	Funciona	JP 1.01		#183
 Hansha de Spark! (Japan)	NTSC-J	Funciona	JP 1.01		#183
@@ -611,7 +611,7 @@ Oracle no Houseki - Jewels of the Oracle (Japan) (En,Ja,Fr,De)	PAL	Funciona	JP 1
 P.T.O. - Pacific Theater of Operations II (USA)	NTSC-U	Funciona	JP 1.01	No fim do teste estava num menu que espera outra escolha além de Start e A.	#183
 Pachi-Slot Kanzen Kouryaku Uni-Colle '97 - Universal Collection (Japan)	NTSC-J	Funciona	JP 1.01	Corrigido no #198 (interrupção da SCU); conferido na TV.	#183
 Pachinko Hall - Shinsou Daikaiten (Japan)	NTSC-J	Funciona	JP 1.01		#183
-Pad Nifty (Japan)	NTSC-J	Precisa de periférico	JP 1.01	Precisa do modem do Saturn (acesso ao NIFTY-Serve); para na tela que pede o modem (conferido na TV).	#183
+Pad Nifty (Japan)	NTSC-J	Funciona	JP 1.01	Sem rede: com o modem do #205 chega aos menus de configuração do NIFTY-Serve.	#183
 Pandemonium! (USA)	NTSC-U	Funciona	JP 1.01		#183
 Paneltia Story - Koeln no Daibouken (Japan)	NTSC-J	Funciona	JP 1.01	A abertura é um céu estrelado e imagens narradas; Start entra no jogo. Conferido à mão.	#183
 Panic-chan (Japan) (Rev A) (10M)	NTSC-J	Funciona	JP 1.01		#183
@@ -685,7 +685,7 @@ Roommate - Ryouko in Summer Vacation (Japan) (2M)	NTSC-J	Funciona	JP 1.01	No fim
 Roommate 3 - Ryouko Kaze no Kagayaku Asa ni (Japan)	NTSC-J	Funciona	JP 1.01		#183
 RoX - 6 = Six (Japan)	NTSC-J	Funciona	JP 1.01		#183
 Ruriiro no Yuki (Japan)	NTSC-J	Funciona	JP 1.01		#183
-Ryouko no Oshaberi Room (Japan)	NTSC-J	Funciona	JP 1.01		#183
+Ryouko no Oshaberi Room (Japan)	NTSC-J	Tela preta	JP 1.01	Regressão desde o #198 (interrupção retida da SCU): tela preta logo no início; em investigação.	#183
 Ryouri no Tetsujin - Kitchen Stadium Tour (Japan)	NTSC-J	Funciona	JP 1.01		#183
 Ryuuteki Gosennen - Dragons of China (Japan)	NTSC-J	Funciona	JP 1.01		#183
 Sakamoto Ryouma - Ishin Kaikoku (Japan)	NTSC-J	Funciona	JP 1.01		#183

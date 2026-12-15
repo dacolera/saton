@@ -33,13 +33,16 @@ SatMag Sono CD (Japan)		As demos jogáveis carregam desde o #176.
 Strikers 1945 (Japan)	Funciona	O teste automático vê só tela preta, mas na janela o jogo chega ao título e funciona; conferido à mão.
 Chaos Control Remix (Japan)	Funciona	O teste automático acaba numa tela escura; título, menus e jogo conferidos à mão.
 Aquazone - Desktop Life (Japan)	Funciona	Corrigido no #200 (troca de quadro manual do VDP1); conferido na TV.
-Dragon's Dream (Japan)	Precisa de periférico	Precisa do modem do Saturn (jogo online); para na tela que pede o modem (conferido na TV).
-Habitat II (Japan)	Precisa de periférico	Precisa do modem do Saturn (serviço online); para na tela que pede o modem (conferido na TV).
-Pad Nifty (Japan)	Precisa de periférico	Precisa do modem do Saturn (acesso ao NIFTY-Serve); para na tela que pede o modem (conferido na TV).
-Game Basic for SegaSaturn (Japan)	Precisa de periférico	Interpretador BASIC feito para o teclado do Saturn; abre em Ready e espera digitação (conferido na TV).
+Dragon's Dream (Japan)	Funciona	Sem rede: com o modem (#205) e o teclado (#206) chega ao menu do título; o jogo online precisa do servidor, que não existe mais.
+Habitat II (Japan)	Funciona	Sem rede: com o modem do #205 chega aos menus e disca; sem linha recebe NO CARRIER e mostra a tela de número errado.
+Pad Nifty (Japan)	Funciona	Sem rede: com o modem do #205 chega aos menus de configuração do NIFTY-Serve.
+Game Basic for SegaSaturn (Japan)	Funciona	Com o teclado do Saturn (#206), tocado pelo teclado do PC; conferido na TV.
 Pachi-Slot Kanzen Kouryaku Uni-Colle '97 - Universal Collection (Japan)	Funciona	Corrigido no #198 (interrupção da SCU); conferido na TV.
 Shunsai (Japan)	Funciona	Corrigido no #198 (interrupção da SCU); conferido na TV.
 MediaROMancer - DA - Daisuke Asakura (Japan)	Funciona	O travamento no logo da Fun House foi corrigido no #190 e conferido na TV.
 Ninkuu - Tsuyokina Yatsura no Daigekitotsu! (Japan)	Funciona	O congelamento da luta ao sair da pausa foi corrigido no #192 e conferido na TV.
 King of Fighters '95, The (Europe)	Funciona	O cartucho ROM do jogo entrou no #194 e o ruído no áudio das lutas foi corrigido no #195; conferido na TV. Precisa do despejo mpr-18811-mx.ic1 ao lado da BIOS.
 Ultraman - Hikari no Kyojin Densetsu (Japan)	Funciona	O cartucho ROM do jogo entrou no #194; conferido na TV. Precisa do despejo mpr-19367-mx.ic1 ao lado da BIOS e da RAM de backup formatada.
+Deroon Dero Dero (Japan) (1M)	Tela preta	Regressão desde o #198 (interrupção retida da SCU): tela preta depois do logo; em investigação.
+Ryouko no Oshaberi Room (Japan)	Tela preta	Regressão desde o #198 (interrupção retida da SCU): tela preta logo no início; em investigação.
+Destruction Derby (Europe)	Trava	Regressão desde o #202 (tempo de busca do CD): instrução ilegal no carregamento; em investigação.
