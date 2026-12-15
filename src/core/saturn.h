@@ -308,8 +308,13 @@ void saturn_reset(saturn_t *sat);
 /* The two CPUs take turns. With cpu_slice 0 the slave catches up after
  * every instruction of the master, which is the closest to the console
  * and the slowest. The default lets the master get this many cycles
- * ahead first; it is still the same run every time. */
-#define SAT_CPU_SLICE 64
+ * ahead first; it is still the same run every time. A master that
+ * writes two things the slave reads a few instructions apart must not
+ * do both in one turn: Deroon Dero Dero's master empties the SGL command
+ * queue and posts the first command some 40 cycles later, and a slave
+ * that saw only the second came in mid-entry and read an argument as a
+ * command (64 here lost it; 32 costs some 4 percent). */
+#define SAT_CPU_SLICE 32
 #define SAT_CAPTURE_SLICE 8 /* while the master answers an FRT input capture */
 #define SAT_SIGNAL_LEAD 64 /* slave cycles before the master sees its signal, see turn_of_master */
 #define SLAVE_START_HOLD 4000 /* master cycles lost to a slave just started, see SINIT */
