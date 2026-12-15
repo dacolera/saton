@@ -8,8 +8,8 @@ jogo	região	status	bios	notas	build
 Actua Golf (Europe) (En,Fr,De)	PAL	Funciona	JP 1.01		#183
 Actua Soccer - Club Edition (Europe)	PAL	Funciona	JP 1.01		#183
 Advanced V.G. (Japan)	NTSC-J	Funciona	JP 1.01		#183
-Advanced World War - Sennen Teikoku no Koubou - Last of the Millennium (Japan) (2M)	NTSC-J	Imagem parada	JP 1.01	Imagem igual por 119 s no fim do teste (em geral um menu esperando o jogador).	#183
-AI Igo (Japan)	NTSC-J	Imagem parada	JP 1.01	Imagem igual por 149 s no fim do teste (em geral um menu esperando o jogador).	#183
+Advanced World War - Sennen Teikoku no Koubou - Last of the Millennium (Japan) (2M)	NTSC-J	Funciona	JP 1.01	No fim do teste estava num menu que espera outra escolha além de Start e A.	#183
+AI Igo (Japan)	NTSC-J	Funciona	JP 1.01	No fim do teste estava num menu que espera outra escolha além de Start e A.	#183
 Ai Iijima Interactive Video Clip - Good Island Cafe (Japan)	NTSC-J	Funciona	JP 1.01		#183
 AI Shougi (Japan)	NTSC-J	Funciona	JP 1.01		#183
 AI Shougi 2 (Japan)	NTSC-J	Funciona	JP 1.01		#183
@@ -26,7 +26,7 @@ America Oudan Ultra Quiz (Japan)	NTSC-J	Funciona	JP 1.01		#183
 Amok (Europe) (En,Fr,De,Es,It,Nl)	PAL	Funciona	JP 1.01		#183
 Andretti Racing (USA)	NTSC-U	Funciona	JP 1.01		#183
 AnEarth Fantasy Stories - The First Volume (Japan)	NTSC-J	Funciona	JP 1.01		#183
-Angel Graffiti S - Anata e no Profile (Japan)	NTSC-J	Imagem parada	JP 1.01	Imagem igual por 94 s no fim do teste (em geral um menu esperando o jogador).	#183
+Angel Graffiti S - Anata e no Profile (Japan)	NTSC-J	Funciona	JP 1.01	No fim do teste estava num menu que espera outra escolha além de Start e A.	#183
 Angelique Special (Japan)	NTSC-J	Funciona	JP 1.01		#183
 Angelique Special 2 (Japan)	NTSC-J	Funciona	JP 1.01		#183
 Another Memories (Japan)	NTSC-J	Funciona	JP 1.01		#183
@@ -65,13 +65,13 @@ Battle Stations (USA)	NTSC-U	Funciona	JP 1.01		#183
 BattleSport (USA)	NTSC-U	Funciona	JP 1.01	O filme de abertura para; apertando Start ele é pulado e o jogo funciona.	#183
 Beach de Riichi! (Japan)	NTSC-J	Funciona	JP 1.01		#183
 Big Ichigeki! Pachi-Slot Daikouryaku - Universal Museum (Japan) (1M)	NTSC-J	Funciona	JP 1.01		#183
-Big Thanks - Super Keirin - Dream with Keirin 50 Years (Japan)	NTSC-J	Imagem parada	JP 1.01	Imagem igual por 149 s no fim do teste (em geral um menu esperando o jogador).	#183
+Big Thanks - Super Keirin - Dream with Keirin 50 Years (Japan)	NTSC-J	Funciona	JP 1.01	No fim do teste estava num menu que espera outra escolha além de Start e A.	#183
 Bio Hazard (Japan)	NTSC-J	Funciona	JP 1.01		#183
 Bishoujo Hanafuda Kikou - Michinoku Hitou Koi Monogatari Special (Japan)	NTSC-J	Funciona	JP 1.01		#183
 Bishoujo Senshi Sailor Moon SuperS - Various Emotion (Japan)	NTSC-J	Funciona	JP 1.01		#183
 Black Dawn (USA)	NTSC-U	Funciona	JP 1.01		#183
 Black-Matrix (Japan)	NTSC-J	Funciona	JP 1.01	O teste automático acaba numa tela escura; título, menus e jogo conferidos à mão.	#183
-BlackFire (USA) (2S)	NTSC-U	Imagem parada	JP 1.01	Imagem igual por 125 s no fim do teste (em geral um menu esperando o jogador).	#183
+BlackFire (USA) (2S)	NTSC-U	Funciona	JP 1.01	No fim do teste estava num menu que espera outra escolha além de Start e A.	#183
 Blam! Machinehead (Europe)	PAL	Funciona	JP 1.01		#183
 Blast Chamber (USA)	NTSC-U	Funciona	JP 1.01		#183
 Blast Wind (Japan)	NTSC-J	Funciona	JP 1.01		#183
@@ -83,7 +83,7 @@ Bomberman Wars (Japan)	NTSC-J	Funciona	JP 1.01		#183
 Bootleg Sampler (USA)	NTSC-U	Funciona	JP 1.01		#183
 Bottom of the 9th (USA)	NTSC-U	Funciona	JP 1.01		#183
 Bouken Katsugeki Monomono (Japan)	NTSC-J	Funciona	JP 1.01		#183
-Brain Battle Q (Japan)	NTSC-J	Imagem parada	JP 1.01	Imagem igual por 43 s no fim do teste (em geral um menu esperando o jogador).	#183
+Brain Battle Q (Japan)	NTSC-J	Funciona	JP 1.01	No fim do teste estava num menu que espera outra escolha além de Start e A.	#183
 BrainDead 13 (USA)	NTSC-U	Funciona	JP 1.01		#183
 Break Point Tennis (USA)	NTSC-U	Funciona	JP 1.01		#183
 BreakThru! (Japan)	NTSC-J	Funciona	JP 1.01		#183
@@ -97,7 +97,7 @@ Bulk Slash (Japan)	NTSC-J	Funciona	JP 1.01		#183
 Burning Rangers (USA)	NTSC-U	Funciona	JP 1.01	Vídeos sem listras nem imagem duplicada desde o #170.	#183
 Bust-A-Move 2 - Arcade Edition (USA)	NTSC-U	Funciona	JP 1.01		#183
 Bust-A-Move 3 (USA)	NTSC-U	Funciona	JP 1.01		#183
-Can Can Bunny Extra (Japan)	NTSC-J	Imagem parada	JP 1.01	Imagem igual por 138 s no fim do teste (em geral um menu esperando o jogador).	#183
+Can Can Bunny Extra (Japan)	NTSC-J	Funciona	JP 1.01	No fim do teste estava num menu que espera outra escolha além de Start e A.	#183
 Can Can Bunny Premiere (Japan) (1M)	NTSC-J	Funciona	JP 1.01		#183
 Capcom Generation - Dai-1-shuu Gekitsuiou no Jidai (Japan)	NTSC-J	Funciona	JP 1.01		#183
 Capcom Generation - Dai-2-shuu Makai to Kishi (Japan)	NTSC-J	Funciona	JP 1.01		#183
@@ -105,11 +105,11 @@ Capcom Generation - Dai-3-shuu Koko ni Rekishi Hajimaru (Japan)	NTSC-J	Funciona	
 Capcom Generation - Dai-4-shuu Kokou no Eiyuu (Japan)	NTSC-J	Funciona	JP 1.01		#183
 Capcom Generation - Dai-5-shuu Kakutouka-tachi (Japan)	NTSC-J	Funciona	JP 1.01		#183
 Casper (USA)	NTSC-U	Funciona	JP 1.01		#183
-Cat the Ripper - 13Ninme no Tanteishi (Japan)	NTSC-J	Imagem parada	JP 1.01	Imagem igual por 70 s no fim do teste (em geral um menu esperando o jogador).	#183
+Cat the Ripper - 13Ninme no Tanteishi (Japan)	NTSC-J	Funciona	JP 1.01	No fim do teste estava num menu que espera outra escolha além de Start e A.	#183
 Center Ring Boxing (USA)	NTSC-U	Funciona	JP 1.01		#183
 Chaos Control (Europe) (En,Fr,De)	PAL	Funciona	JP 1.01	A primeira tela pede o idioma; depois alterna título e demonstração. Jogo conferido à mão.	#183
 Chaos Control Remix (Japan)	NTSC-J	Funciona	JP 1.01	O teste automático acaba numa tela escura; título, menus e jogo conferidos à mão.	#183
-Chibi Maruko-chan no Taisen Puzzle-dama (Japan)	NTSC-J	Imagem parada	JP 1.01	Imagem igual por 117 s no fim do teste (em geral um menu esperando o jogador).	#183
+Chibi Maruko-chan no Taisen Puzzle-dama (Japan)	NTSC-J	Funciona	JP 1.01	No fim do teste estava num menu que espera outra escolha além de Start e A.	#183
 Choro Q Park (Japan)	NTSC-J	Funciona	JP 1.01		#183
 Chou Aniki - Kyuukyoku... Otoko no Gyakushuu (Japan)	NTSC-J	Funciona	JP 1.01		#183
 Christmas NiGHTS into Dreams... (USA)	NTSC-U	Funciona	JP 1.01		#183
@@ -124,7 +124,7 @@ College Slam (USA)	NTSC-U	Funciona	JP 1.01		#183
 Congo - The Movie - The Lost City of Zinj (USA)	NTSC-U	Funciona	JP 1.01		#183
 Contra - Legacy of War (USA)	NTSC-U	Funciona	JP 1.01		#183
 Conveni 2, The - Zenkoku Chain Tenkai da! (Japan)	NTSC-J	Funciona	JP 1.01		#183
-Conveni, The - Ano Machi o Dokusen seyo (Japan)	NTSC-J	Imagem parada	JP 1.01	Imagem igual por 94 s no fim do teste (em geral um menu esperando o jogador).	#183
+Conveni, The - Ano Machi o Dokusen seyo (Japan)	NTSC-J	Funciona	JP 1.01	No fim do teste estava num menu que espera outra escolha além de Start e A.	#183
 Courier Crisis - The Saga of the Modern Fatalist (USA)	NTSC-U	Funciona	JP 1.01		#183
 Crimewave (USA)	NTSC-U	Funciona	JP 1.01		#183
 Criticom (USA)	NTSC-U	Funciona	JP 1.01		#183
@@ -140,19 +140,19 @@ Cube Battler - Story of Shou (Japan)	NTSC-J	Funciona	JP 1.01		#183
 Cubic Gallery - Edy & Disy (Japan)	NTSC-J	Funciona	JP 1.01		#183
 Culdcept (Japan) (Rev A) (10M)	NTSC-J	Funciona	JP 1.01		#183
 Custom Web Browser (Version 3.0) (USA)	NTSC-U	Funciona	JP 1.01		#183
-Cyber Doll (Japan)	NTSC-J	Imagem parada	JP 1.01	Imagem igual por 36 s no fim do teste (em geral um menu esperando o jogador).	#183
+Cyber Doll (Japan)	NTSC-J	Funciona	JP 1.01	No fim do teste estava num menu que espera outra escolha além de Start e A.	#183
 Cyber Speedway (USA)	NTSC-U	Funciona	JP 1.01		#183
 Cyberbots - Fullmetal Madness (Japan) (1M)	NTSC-J	Funciona	JP 1.01		#183
-Cyberia (USA) (En,Fr,De)	NTSC-U	Imagem parada	JP 1.01	Imagem igual por 149 s no fim do teste (em geral um menu esperando o jogador).	#183
+Cyberia (USA) (En,Fr,De)	NTSC-U	Funciona	JP 1.01	No fim do teste estava num menu que espera outra escolha além de Start e A.	#183
 D-Xhird (Japan) (2M)	NTSC-J	Funciona	JP 1.01		#183
 Daibouken - Great Adventure - St. Elmos no Kiseki (Japan)	NTSC-J	Funciona	JP 1.01		#183
 Daikoukai Jidai Gaiden (Japan)	NTSC-J	Funciona	JP 1.01		#183
-Daikoukai Jidai II (Japan)	NTSC-J	Imagem parada	JP 1.01	Imagem igual por 109 s no fim do teste (em geral um menu esperando o jogador).	#183
-Daisenryaku - Strong Style (Japan)	NTSC-J	Imagem parada	JP 1.01	Imagem igual por 136 s no fim do teste (em geral um menu esperando o jogador).	#183
+Daikoukai Jidai II (Japan)	NTSC-J	Funciona	JP 1.01	No fim do teste estava num menu que espera outra escolha além de Start e A.	#183
+Daisenryaku - Strong Style (Japan)	NTSC-J	Funciona	JP 1.01	No fim do teste estava num menu que espera outra escolha além de Start e A.	#183
 Daitoride (Japan)	NTSC-J	Funciona	JP 1.01		#183
 Darius Gaiden (USA)	NTSC-U	Funciona	JP 1.01		#183
 Darius II (Europe)	PAL	Funciona	JP 1.01		#183
-Dark Hunter Ge - Youma no Mori (Japan)	NTSC-J	Imagem parada	JP 1.01	Imagem igual por 124 s no fim do teste (em geral um menu esperando o jogador).	#183
+Dark Hunter Ge - Youma no Mori (Japan)	NTSC-J	Funciona	JP 1.01	No fim do teste estava num menu que espera outra escolha além de Start e A.	#183
 Dark Hunter Jou - Ijigen Gakuen (Japan)	NTSC-J	Funciona	JP 1.01		#183
 Dark Legend (USA)	NTSC-U	Funciona	JP 1.01		#183
 Dark Savior (USA)	NTSC-U	Funciona	JP 1.01		#183
@@ -189,7 +189,7 @@ Develo Magazine Appendix CD-ROM for SegaSaturn (Japan)	NTSC-J	Funciona	JP 1.01		
 Device Reign (Japan)	NTSC-J	Funciona	JP 1.01		#183
 Devil Summoner - Soul Hackers - Akuma Zensho Daini-shuu (Japan)	NTSC-J	Funciona	JP 1.01		#183
 Devil Summoner - Soul Hackers Extra Dungeon (Japan) (3M)	NTSC-J	Funciona	JP 1.01		#183
-Dezaemon 2 (Japan)	NTSC-J	Imagem parada	JP 1.01	Imagem igual por 165 s no fim do teste (em geral um menu esperando o jogador).	#183
+Dezaemon 2 (Japan)	NTSC-J	Funciona	JP 1.01	No fim do teste estava num menu que espera outra escolha além de Start e A.	#183
 Die Hard Arcade (USA)	NTSC-U	Funciona	JP 1.01		#183
 Die Hard Trilogy (USA)	NTSC-U	Funciona	JP 1.01		#183
 Digital Ange - Dennou Tenshi SS (Japan)	NTSC-J	Funciona	JP 1.01		#183
@@ -197,30 +197,30 @@ Digital Monster Ver. S - Digimon Tamers (Japan)	NTSC-J	Funciona	JP 1.01		#183
 Digital Pinball (Europe) (7S)	PAL	Funciona	JP 1.01		#183
 Digital Pinball - Last Gladiators Ver.9.7 (Japan)	NTSC-J	Funciona	JP 1.01		#183
 Digital Pinball - Necronomicon (Japan)	NTSC-J	Funciona	JP 1.01		#183
-DJ Wars (Japan) (Rev A) (10M)	NTSC-J	Imagem parada	JP 1.01	Imagem igual por 124 s no fim do teste (em geral um menu esperando o jogador).	#183
+DJ Wars (Japan) (Rev A) (10M)	NTSC-J	Funciona	JP 1.01	No fim do teste estava num menu que espera outra escolha além de Start e A.	#183
 DoDonPachi (Japan)	NTSC-J	Funciona	JP 1.01		#183
 DonPachi (Japan)	NTSC-J	Funciona	JP 1.01		#183
 Doom (USA)	NTSC-U	Funciona	JP 1.01		#183
 Doraemon - Nobita to Fukkatsu no Hoshi (Japan)	NTSC-J	Funciona	JP 1.01		#183
 Doukoku Soshite... (Japan) (1M)	NTSC-J	Funciona	JP 1.01		#183
-Doukyuusei - if (Japan) (1M, 2M)	NTSC-J	Imagem parada	JP 1.01	Imagem igual por 136 s no fim do teste (em geral um menu esperando o jogador).	#183
+Doukyuusei - if (Japan) (1M, 2M)	NTSC-J	Funciona	JP 1.01	No fim do teste estava num menu que espera outra escolha além de Start e A.	#183
 Dragon Ball Z - Idainaru Dragon Ball Densetsu (Japan)	NTSC-J	Funciona	JP 1.01		#183
 Dragon Ball Z - La Grande Legende des Boules de Cristal (France, Spain)	PAL	Funciona	JP 1.01		#183
 Dragon Ball Z - Shinbutouden (Japan)	NTSC-J	Funciona	JP 1.01		#183
 Dragon Force (USA)	NTSC-U	Funciona	JP 1.01		#183
 Dragon Force II - Kami Sarishi Daichi ni (Japan)	NTSC-J	Funciona	JP 1.01		#183
 Dragon Master Silk (Japan)	NTSC-J	Funciona	JP 1.01	O teste automático acaba numa tela escura; título, menus e jogo conferidos à mão.	#183
-Dragon's Dream (Japan)	NTSC-J	Imagem parada	JP 1.01	Imagem igual por 165 s no fim do teste (em geral um menu esperando o jogador).	#183
+Dragon's Dream (Japan)	NTSC-J	Imagem parada	JP 1.01	Imagem igual por 165 s no fim do teste, sem reagir a nenhum botão.	#183
 DragonHeart - Fire & Steel (USA)	NTSC-U	Funciona	JP 1.01		#183
 Dream Generation - Koi ka Shigoto ka!... (Japan)	NTSC-J	Funciona	JP 1.01		#183
-Dream Square - Hinagata Akiko (Japan) (2M)	NTSC-J	Imagem parada	JP 1.01	Imagem igual por 149 s no fim do teste (em geral um menu esperando o jogador).	#183
+Dream Square - Hinagata Akiko (Japan) (2M)	NTSC-J	Funciona	JP 1.01	No fim do teste estava num menu que espera outra escolha além de Start e A.	#183
 Drift King Shutokou Battle '97 - Tsuchiya Keiichi & Bandou Masaaki (Japan)	NTSC-J	Funciona	JP 1.01		#183
 Druid - Yami e no Tsuisekisha (Japan)	NTSC-J	Funciona	JP 1.01		#183
 Duke Nukem 3D (USA)	NTSC-U	Funciona	JP 1.01		#183
 Dungeon Master Nexus (Japan)	NTSC-J	Funciona	JP 1.01		#183
 DX Nippon Tokkyuu Ryokou Game - Let's Travel in Japan (Japan)	NTSC-J	Funciona	JP 1.01	O teste automático acaba numa tela escura; título, menus e jogo conferidos à mão.	#183
 Earthworm Jim 2 (USA)	NTSC-U	Funciona	JP 1.01		#183
-Eberouge Special - Koi to Mahou no Gakuen Seikatsu (Japan)	NTSC-J	Imagem parada	JP 1.01	Imagem igual por 64 s no fim do teste (em geral um menu esperando o jogador).	#183
+Eberouge Special - Koi to Mahou no Gakuen Seikatsu (Japan)	NTSC-J	Funciona	JP 1.01	No fim do teste estava num menu que espera outra escolha além de Start e A.	#183
 EGWord Ver 2.00 (Japan)	NTSC-J	Funciona	JP 1.01		#183
 Eisei Meijin (Japan) (2M)	NTSC-J	Funciona	JP 1.01		#183
 Eisei Meijin II (Japan)	NTSC-J	Funciona	JP 1.01		#183
@@ -230,10 +230,10 @@ Elf o Karu Monotachi - Hanafuda-hen (Japan)	NTSC-J	Funciona	JP 1.01		#183
 Emit Vol. 1 - Toki no Maigo (Japan)	NTSC-J	Funciona	JP 1.01		#183
 Emit Vol. 2 - Inochigake no Tabi (Japan) (Rev A)	NTSC-J	Funciona	JP 1.01		#183
 Emit Vol. 3 - Watashi ni Sayonara o (Japan) (Rev A)	NTSC-J	Funciona	JP 1.01		#183
-Eternal Melody (Japan)	NTSC-J	Imagem parada	JP 1.01	Imagem igual por 139 s no fim do teste (em geral um menu esperando o jogador).	#183
+Eternal Melody (Japan)	NTSC-J	Funciona	JP 1.01	No fim do teste estava num menu que espera outra escolha além de Start e A.	#183
 Etude Prologue - Yureugoku Kokoro no Katachi (Japan)	NTSC-J	Funciona	JP 1.01		#183
 Exhumed (Europe) (En,Fr,De,Es)	PAL	Funciona	JP 1.01		#183
-Eyeful Home (Japan)	NTSC-J	Imagem parada	JP 1.01	Imagem igual por 82 s no fim do teste (em geral um menu esperando o jogador).	#183
+Eyeful Home (Japan)	NTSC-J	Funciona	JP 1.01	No fim do teste estava num menu que espera outra escolha além de Start e A.	#183
 F-1 Live Information (Japan)	NTSC-J	Funciona	JP 1.01		#183
 Falcom Classics II (Japan)	NTSC-J	Funciona	JP 1.01		#183
 Fantastep (Japan)	NTSC-J	Funciona	JP 1.01		#183
@@ -250,10 +250,10 @@ Fighter's History Dynamite (Japan)	NTSC-J	Funciona	JP 1.01		#183
 Fighters Megamix (USA)	NTSC-U	Funciona	JP 1.01		#183
 Fighting Vipers (USA) (6S)	NTSC-U	Funciona	JP 1.01		#183
 Final Fight Revenge (Japan)	NTSC-J	Funciona	JP 1.01		#183
-Find Love 2 - The Prologue (Japan)	NTSC-J	Imagem parada	JP 1.01	Imagem igual por 74 s no fim do teste (em geral um menu esperando o jogador).	#183
+Find Love 2 - The Prologue (Japan)	NTSC-J	Funciona	JP 1.01	No fim do teste estava num menu que espera outra escolha além de Start e A.	#183
 Fire Pro Gaiden Blazing Tornado (Japan)	NTSC-J	Funciona	JP 1.01		#183
 Fire Prowrestling S - 6Men Scramble (Japan) (1M)	NTSC-J	Funciona	JP 1.01		#183
-Firestorm - Thunderhawk 2 (Europe) (En,Fr)	PAL	Imagem parada	JP 1.01	Imagem igual por 147 s no fim do teste (em geral um menu esperando o jogador).	#183
+Firestorm - Thunderhawk 2 (Europe) (En,Fr)	PAL	Funciona	JP 1.01	No fim do teste estava num menu que espera outra escolha além de Start e A.	#183
 Fishing Koushien (Japan)	NTSC-J	Funciona	JP 1.01		#183
 Fishing Koushien II (Japan)	NTSC-J	Funciona	JP 1.01		#183
 Fist (Japan)	NTSC-J	Funciona	JP 1.01		#183
@@ -261,7 +261,7 @@ Flash SegaSaturn - Ochikazuki-hen (Japan)	NTSC-J	Funciona	JP 1.01		#183
 Formula Grand Prix - Team Un'ei Simulation (Japan)	NTSC-J	Funciona	JP 1.01		#183
 Formula Karts - Special Edition (Europe) (En,Fr,De,Es)	PAL	Funciona	JP 1.01		#183
 Frank Thomas Big Hurt Baseball (USA)	NTSC-U	Funciona	JP 1.01		#183
-Frankenstein - Through the Eyes of the Monster (Europe)	PAL	Imagem parada	JP 1.01	Imagem igual por 119 s no fim do teste (em geral um menu esperando o jogador).	#183
+Frankenstein - Through the Eyes of the Monster (Europe)	PAL	Funciona	JP 1.01	No fim do teste estava num menu que espera outra escolha além de Start e A.	#183
 Free Talk Studio - Mari no Kimamana Oshaberi (Japan)	NTSC-J	Funciona	JP 1.01		#183
 From TV Animation Slam Dunk - I Love Basketball (Japan)	NTSC-J	Funciona	JP 1.01		#183
 Fully Cowled Mini Yonku - Super Factory (Japan) (Rev A) (10M)	NTSC-J	Funciona	JP 1.01		#183
@@ -269,21 +269,21 @@ Funky Fantasy (Japan)	NTSC-J	Funciona	JP 1.01		#183
 Funky Head Boxers (Japan)	NTSC-J	Funciona	JP 1.01		#183
 Funky Head Boxers Plus (Japan)	NTSC-J	Funciona	JP 1.01		#183
 Fushigi no Kuni no Angelique (Japan)	NTSC-J	Funciona	JP 1.01		#183
-Fuusui Sensei - Feng-Shui Master (Japan)	NTSC-J	Imagem parada	JP 1.01	Imagem igual por 139 s no fim do teste (em geral um menu esperando o jogador).	#183
+Fuusui Sensei - Feng-Shui Master (Japan)	NTSC-J	Funciona	JP 1.01	No fim do teste estava num menu que espera outra escolha além de Start e A.	#183
 G Vector (Japan)	NTSC-J	Funciona	JP 1.01		#183
-Gaia Breeder (Japan)	NTSC-J	Imagem parada	JP 1.01	Imagem igual por 108 s no fim do teste (em geral um menu esperando o jogador).	#183
+Gaia Breeder (Japan)	NTSC-J	Funciona	JP 1.01	No fim do teste estava num menu que espera outra escolha além de Start e A.	#183
 Gakkou no Kaidan (Japan)	NTSC-J	Funciona	JP 1.01		#183
-Gakkou no Kowai Uwasa - Hanako-san ga Kita!! (Japan)	NTSC-J	Imagem parada	JP 1.01	Vídeos sem listras nem imagem duplicada desde o #170.	#183
+Gakkou no Kowai Uwasa - Hanako-san ga Kita!! (Japan)	NTSC-J	Funciona	JP 1.01	Vídeos sem listras nem imagem duplicada desde o #170.	#183
 Galactic Attack (USA)	NTSC-U	Funciona	JP 1.01		#183
 Galaxy Fight (USA)	NTSC-U	Funciona	JP 1.01		#183
 Gale Racer (Japan) (En,Ja) (1A)	PAL	Funciona	JP 1.01		#183
 Gals Panic SS (Japan)	NTSC-J	Funciona	JP 1.01		#183
-Game Basic for SegaSaturn (Japan)	NTSC-J	Imagem parada	JP 1.01	Imagem igual por 164 s no fim do teste (em geral um menu esperando o jogador).	#183
+Game Basic for SegaSaturn (Japan)	NTSC-J	Imagem parada	JP 1.01	Imagem igual por 164 s no fim do teste, sem reagir a nenhum botão.	#183
 Game de Seishun (Japan) (Rev A)	NTSC-J	Funciona	JP 1.01		#183
 Game Nihonshi - Kakumeiji Oda Nobunaga (Japan)	NTSC-J	Funciona	JP 1.01		#183
-Game no Tatsujin (Japan) (Rev A)	NTSC-J	Imagem parada	JP 1.01	Imagem igual por 127 s no fim do teste (em geral um menu esperando o jogador).	#183
+Game no Tatsujin (Japan) (Rev A)	NTSC-J	Funciona	JP 1.01	No fim do teste estava num menu que espera outra escolha além de Start e A.	#183
 Game no Tatsujin 2 (Japan)	NTSC-J	Funciona	JP 1.01		#183
-Game no Tetsujin - The Shanghai (Japan)	NTSC-J	Imagem parada	JP 1.01	Imagem igual por 149 s no fim do teste (em geral um menu esperando o jogador).	#183
+Game no Tetsujin - The Shanghai (Japan)	NTSC-J	Funciona	JP 1.01	No fim do teste estava num menu que espera outra escolha além de Start e A.	#183
 Game of Life, The - DX Jinsei Game (Japan)	NTSC-J	Funciona	JP 1.01		#183
 Game Tengoku - The Game Paradise! (Japan)	NTSC-J	Funciona	JP 1.01		#183
 Game-Ware (Japan)	NTSC-J	Funciona	JP 1.01		#183
@@ -295,13 +295,13 @@ GeGeGe no Kitarou - Gentou Kaikitan (Japan)	NTSC-J	Funciona	JP 1.01		#183
 Gekirindan (Japan)	NTSC-J	Funciona	JP 1.01		#183
 Gekitotsu Koushien (Japan)	NTSC-J	Funciona	JP 1.01		#183
 Gekka no Kishi - Ouryuu-sen (Japan)	NTSC-J	Funciona	JP 1.01		#183
-Gensou Suikoden (Japan)	NTSC-J	Imagem parada	JP 1.01	Imagem igual por 132 s no fim do teste (em geral um menu esperando o jogador).	#183
+Gensou Suikoden (Japan)	NTSC-J	Funciona	JP 1.01	No fim do teste estava num menu que espera outra escolha além de Start e A.	#183
 Gex (USA)	NTSC-U	Funciona	JP 1.01		#183
 Ghen War (USA)	NTSC-U	Funciona	JP 1.01		#183
-Ginga Eiyuu Densetsu (Japan)	NTSC-J	Imagem parada	JP 1.01	Imagem igual por 148 s no fim do teste (em geral um menu esperando o jogador).	#183
+Ginga Eiyuu Densetsu (Japan)	NTSC-J	Funciona	JP 1.01	No fim do teste estava num menu que espera outra escolha além de Start e A.	#183
 Ginga Eiyuu Densetsu Plus (Japan)	NTSC-J	Funciona	JP 1.01		#183
 Ginga Ojousama Densetsu Yuna - Mika Akitaka Illust Works (Japan)	NTSC-J	Funciona	JP 1.01		#183
-Ginga Ojousama Densetsu Yuna - Mika Akitaka Illust Works 2 (Japan)	NTSC-J	Imagem parada	JP 1.01	Imagem igual por 129 s no fim do teste (em geral um menu esperando o jogador).	#183
+Ginga Ojousama Densetsu Yuna - Mika Akitaka Illust Works 2 (Japan)	NTSC-J	Funciona	JP 1.01	No fim do teste estava num menu que espera outra escolha além de Start e A.	#183
 Ginga Ojousama Densetsu Yuna 3 - Lightning Angel (Japan)	NTSC-J	Funciona	JP 1.01		#183
 Ginga Ojousama Densetsu Yuna Remix (Japan)	NTSC-J	Funciona	JP 1.01		#183
 Girl Doll Toy - Tamashii o Kudasai (Japan)	NTSC-J	Funciona	JP 1.01		#183
@@ -310,12 +310,12 @@ Godzilla - Rettou Shinkan (Japan)	NTSC-J	Funciona	JP 1.01		#183
 Goiken Muyou - Anarchy in the Nippon (Japan)	NTSC-J	Funciona	JP 1.01		#183
 Gokujou Parodius Da! Deluxe Pack (Japan) (Rev A)	NTSC-J	Funciona	JP 1.01		#183
 Golden Axe - The Duel (USA)	NTSC-U	Funciona	JP 1.01		#183
-Gotha - Ismailia SenEki (Japan)	NTSC-J	Imagem parada	JP 1.01	Imagem igual por 149 s no fim do teste (em geral um menu esperando o jogador).	#183
-Gotha II - Tenkuu no Kishi (Japan)	NTSC-J	Imagem parada	JP 1.01	Imagem igual por 149 s no fim do teste (em geral um menu esperando o jogador).	#183
+Gotha - Ismailia SenEki (Japan)	NTSC-J	Funciona	JP 1.01	No fim do teste estava num menu que espera outra escolha além de Start e A.	#183
+Gotha II - Tenkuu no Kishi (Japan)	NTSC-J	Funciona	JP 1.01	No fim do teste estava num menu que espera outra escolha além de Start e A.	#183
 Gouketsuji Ichizoku 3 - Groove on Fight (Japan)	NTSC-J	Funciona	JP 1.01		#183
 Gradius Deluxe Pack (Japan)	NTSC-J	Funciona	JP 1.01		#183
 Gran Chaser (Japan) (3M)	NTSC-J	Funciona	JP 1.01		#183
-Grand Slam (USA)	NTSC-U	Imagem parada	JP 1.01	Imagem igual por 109 s no fim do teste (em geral um menu esperando o jogador).	#183
+Grand Slam (USA)	NTSC-U	Funciona	JP 1.01	No fim do teste estava num menu que espera outra escolha além de Start e A.	#183
 Grandia - Digital Museum (Japan)	NTSC-J	Funciona	JP 1.01		#183
 Grandia - Prelude (Japan)	NTSC-J	Funciona	JP 1.01		#183
 GranDread (Japan)	NTSC-J	Funciona	JP 1.01		#183
@@ -330,18 +330,18 @@ Gungriffon (USA)	NTSC-U	Funciona	JP 1.01		#183
 Gungriffon - The Eurasian Conflict (Japan)	NTSC-J	Funciona	JP 1.01		#183
 Gungriffon II (Japan)	NTSC-J	Funciona	JP 1.01		#183
 Gussun Oyoyo S (Japan)	NTSC-J	Funciona	JP 1.01		#183
-Gyuwambler Jiko Chuushinha - Tokyo Mahjongland (Japan)	NTSC-J	Imagem parada	JP 1.01	Imagem igual por 134 s no fim do teste (em geral um menu esperando o jogador).	#183
-Habitat II (Japan)	NTSC-J	Imagem parada	JP 1.01	Imagem igual por 165 s no fim do teste (em geral um menu esperando o jogador).	#183
+Gyuwambler Jiko Chuushinha - Tokyo Mahjongland (Japan)	NTSC-J	Funciona	JP 1.01	No fim do teste estava num menu que espera outra escolha além de Start e A.	#183
+Habitat II (Japan)	NTSC-J	Imagem parada	JP 1.01	Imagem igual por 165 s no fim do teste, sem reagir a nenhum botão.	#183
 Hang On GP '96 (Europe)	PAL	Funciona	JP 1.01		#183
 Hang-On GP (USA)	NTSC-U	Funciona	JP 1.01		#183
 Hansha de Spark! (Japan)	NTSC-J	Funciona	JP 1.01		#183
 Hardcore 4x4 (Europe) (En,Fr,De)	PAL	Funciona	JP 1.01		#183
-Hatsukoi Monogatari (Japan)	NTSC-J	Imagem parada	JP 1.01	Imagem igual por 34 s no fim do teste (em geral um menu esperando o jogador).	#183
+Hatsukoi Monogatari (Japan)	NTSC-J	Funciona	JP 1.01	No fim do teste estava num menu que espera outra escolha além de Start e A.	#183
 HatTrick Hero S (Japan)	NTSC-J	Funciona	JP 1.01		#183
 Heartbeat Scramble (Japan)	NTSC-J	Funciona	JP 1.01		#183
 Hebereke's Popoitto (Europe)	PAL	Funciona	JP 1.01		#183
-Heim Waltz (Japan) (Rev A)	NTSC-J	Imagem parada	JP 1.01	Imagem igual por 64 s no fim do teste (em geral um menu esperando o jogador).	#183
-Heir of Zendor - The Legend and The Land (USA)	NTSC-U	Imagem parada	JP 1.01	Imagem igual por 149 s no fim do teste (em geral um menu esperando o jogador).	#183
+Heim Waltz (Japan) (Rev A)	NTSC-J	Funciona	JP 1.01	No fim do teste estava num menu que espera outra escolha além de Start e A.	#183
+Heir of Zendor - The Legend and The Land (USA)	NTSC-U	Funciona	JP 1.01	No fim do teste estava num menu que espera outra escolha além de Start e A.	#183
 Heisei Tensai Bakabon - Susume! Bakabons (Japan)	NTSC-J	Funciona	JP 1.01		#183
 Heiwa Pachinko Soushingeki (Japan) (1M)	NTSC-J	Funciona	JP 1.01		#183
 Henry Explorers (Japan)	NTSC-J	Funciona	JP 1.01		#183
@@ -358,8 +358,8 @@ Hissatsu! (Japan)	NTSC-J	Funciona	JP 1.01		#183
 Hokuto no Ken (Japan)	NTSC-J	Funciona	JP 1.01		#183
 Honkaku 4-nin Uchi Geinoujin Taikyoku Mahjong - The Wareme de Pon (Japan)	NTSC-J	Funciona	JP 1.01		#183
 Honkaku Hanafuda (Japan)	NTSC-J	Funciona	JP 1.01		#183
-Honkaku Pro Mahjong - Tetsuman Special (Japan)	NTSC-J	Imagem parada	JP 1.01	Imagem igual por 146 s no fim do teste (em geral um menu esperando o jogador).	#183
-Honkaku Shougi Shinan - Wakamatsu Shougi Juku (Japan)	NTSC-J	Imagem parada	JP 1.01	Imagem igual por 147 s no fim do teste (em geral um menu esperando o jogador).	#183
+Honkaku Pro Mahjong - Tetsuman Special (Japan)	NTSC-J	Funciona	JP 1.01	No fim do teste estava num menu que espera outra escolha além de Start e A.	#183
+Honkaku Shougi Shinan - Wakamatsu Shougi Juku (Japan)	NTSC-J	Funciona	JP 1.01	No fim do teste estava num menu que espera outra escolha além de Start e A.	#183
 Hop Step Idol (Japan)	NTSC-J	Funciona	JP 1.01		#183
 Horde, The (USA)	NTSC-U	Funciona	JP 1.01		#183
 Horror Tour (Japan)	NTSC-J	Funciona	JP 1.01		#183
@@ -369,12 +369,12 @@ Hyper 3-D Pinball (USA)	NTSC-U	Funciona	JP 1.01		#183
 Hyper Duel (Japan)	NTSC-J	Funciona	JP 1.01		#183
 Hyper Golf, The - Devil's Course (Japan)	NTSC-J	Funciona	JP 1.01		#183
 Hyper Reverthion (Japan) (2M)	NTSC-J	Funciona	JP 1.01		#183
-Hyper Securities S (Japan)	NTSC-J	Imagem parada	JP 1.01	Imagem igual por 34 s no fim do teste (em geral um menu esperando o jogador).	#183
+Hyper Securities S (Japan)	NTSC-J	Funciona	JP 1.01	No fim do teste estava num menu que espera outra escolha além de Start e A.	#183
 Ide Yousuke Meijin no Shin Jissen Mahjong (Japan) (2M)	NTSC-J	Funciona	JP 1.01	O teste automático vê só tela preta, mas na janela o jogo chega ao título e funciona; conferido à mão.	#183
 Idol Janshi Suchie-Pai Remix (Japan)	NTSC-J	Funciona	JP 1.01		#183
 Idol Janshi Suchie-Pai Special (Japan)	NTSC-J	Funciona	JP 1.01		#183
-Idol Mahjong - Final Romance 2 (Japan)	NTSC-J	Imagem parada	JP 1.01	Imagem igual por 124 s no fim do teste (em geral um menu esperando o jogador).	#183
-Idol Mahjong - Final Romance R (Japan)	NTSC-J	Imagem parada	JP 1.01	Imagem igual por 120 s no fim do teste (em geral um menu esperando o jogador).	#183
+Idol Mahjong - Final Romance 2 (Japan)	NTSC-J	Funciona	JP 1.01	No fim do teste estava num menu que espera outra escolha além de Start e A.	#183
+Idol Mahjong - Final Romance R (Japan)	NTSC-J	Funciona	JP 1.01	No fim do teste estava num menu que espera outra escolha além de Start e A.	#183
 Impact Racing (USA)	NTSC-U	Funciona	JP 1.01		#183
 In the Hunt (USA)	NTSC-U	Funciona	JP 1.01		#183
 Incredible Hulk, The - The Pantheon Saga (USA)	NTSC-U	Funciona	JP 1.01		#183
@@ -396,7 +396,7 @@ Jantei Battle Cos-Player - Original Genga-shuu (Japan)	NTSC-J	Funciona	JP 1.01		
 Japan Super Bass Classic '96 (Japan)	NTSC-J	Funciona	JP 1.01		#183
 Jikkyou Oshaberi Parodius - Forever with Me (Japan)	NTSC-J	Funciona	JP 1.01		#183
 Jikkyou Powerful Pro Yakyuu '95 - Kaimakuban (Japan) (2M)	NTSC-J	Funciona	JP 1.01		#183
-Jikkyou Powerful Pro Yakyuu S (Japan)	NTSC-J	Imagem parada	JP 1.01	Imagem igual por 135 s no fim do teste (em geral um menu esperando o jogador).	#183
+Jikkyou Powerful Pro Yakyuu S (Japan)	NTSC-J	Funciona	JP 1.01	No fim do teste estava num menu que espera outra escolha além de Start e A.	#183
 Jissen Mahjong (Japan)	NTSC-J	Funciona	JP 1.01		#183
 Jissen Pachinko Hisshou-hou! Twin (Japan)	NTSC-J	Funciona	JP 1.01		#183
 Jissen! Pachi-Slot Hisshou-hou! 3 (Japan)	NTSC-J	Funciona	JP 1.01		#183
@@ -410,9 +410,9 @@ Jung Rhythm (Japan)	NTSC-J	Trava	JP 1.01	Chega ao jogo e trava no meio da primei
 Jungle Park - Saturn Shima (Japan) (Rev A)	NTSC-J	Funciona	JP 1.01		#183
 K-1 Grand Prix - Fighting Illusion Shou (Japan)	NTSC-J	Funciona	JP 1.01		#183
 Kaitei Daisensou (Japan)	NTSC-J	Funciona	JP 1.01		#183
-Kakinoki Shougi (Japan)	NTSC-J	Imagem parada	JP 1.01	Imagem igual por 153 s no fim do teste (em geral um menu esperando o jogador).	#183
-Kamen Rider - Sakusen File 1 (Japan)	NTSC-J	Imagem parada	JP 1.01	Imagem igual por 85 s no fim do teste (em geral um menu esperando o jogador).	#183
-Kanazawa Shougi (Japan) (1M)	NTSC-J	Imagem parada	JP 1.01	Imagem igual por 122 s no fim do teste (em geral um menu esperando o jogador).	#183
+Kakinoki Shougi (Japan)	NTSC-J	Funciona	JP 1.01	No fim do teste estava num menu que espera outra escolha além de Start e A.	#183
+Kamen Rider - Sakusen File 1 (Japan)	NTSC-J	Funciona	JP 1.01	No fim do teste estava num menu que espera outra escolha além de Start e A.	#183
+Kanazawa Shougi (Japan) (1M)	NTSC-J	Funciona	JP 1.01	No fim do teste estava num menu que espera outra escolha além de Start e A.	#183
 Kanzen Chuukei Pro Yakyuu Greatest Nine (Japan) (Rev A)	NTSC-J	Funciona	JP 1.01		#183
 Keio Flying Squadron 2 (Europe)	PAL	Funciona	JP 1.01		#183
 Keiou Yuugekitai - Katsugeki-hen (Japan)	NTSC-J	Funciona	JP 1.01		#183
@@ -433,7 +433,7 @@ King of Fighters '97, The (Japan)	NTSC-J	Funciona	JP 1.01		#183
 Kiss yori... (Japan)	NTSC-J	Funciona	JP 1.01		#183
 Kisuishou Densetsu Astal (Japan) (3A)	NTSC-J	Trava	JP 1.01	Trava na inicialização; a versão americana funciona.	#183
 Kochira Katsushikaku Kameari Kouenmae - Hashutsujo - Nakagawa Land Dai-Race! no Maki (Japan)	NTSC-J	Funciona	JP 1.01		#183
-Koi no Summer Fantasy - in Miyazaki Seagaia (Japan)	NTSC-J	Imagem parada	JP 1.01	Imagem igual por 117 s no fim do teste (em geral um menu esperando o jogador).	#183
+Koi no Summer Fantasy - in Miyazaki Seagaia (Japan)	NTSC-J	Funciona	JP 1.01	No fim do teste estava num menu que espera outra escolha além de Start e A.	#183
 Konami Antiques - MSX Collection Ultra Pack (Japan) (2M)	NTSC-J	Funciona	JP 1.01	Conferido à mão: a foto final do teste caiu na transição preta depois do GAME OVER.	#183
 Koudou Saisoku Densetsu - Initial D (Japan)	NTSC-J	Funciona	JP 1.01		#183
 Kouryuu Sangoku Engi (Japan)	NTSC-J	Funciona	JP 1.01		#183
@@ -442,11 +442,11 @@ Krazy Ivan (Europe)	PAL	Funciona	JP 1.01		#183
 Kumitate Battle Kuttu Ketto (Japan)	NTSC-J	Funciona	JP 1.01		#183
 Kunoichi Torimonochou (Japan)	NTSC-J	Funciona	JP 1.01		#183
 Kuro no Danshou - The Literary Fragment (Japan) (2M)	NTSC-J	Funciona	JP 1.01		#183
-Kurubushi Kyoudai Gekijou Dai-ikkan - Mahjong-hen (Japan) (2M)	NTSC-J	Imagem parada	JP 1.01	Imagem igual por 143 s no fim do teste (em geral um menu esperando o jogador).	#183
+Kurubushi Kyoudai Gekijou Dai-ikkan - Mahjong-hen (Japan) (2M)	NTSC-J	Funciona	JP 1.01	No fim do teste estava num menu que espera outra escolha além de Start e A.	#183
 Kururin Pa! (Japan)	NTSC-J	Funciona	JP 1.01		#183
 Kyuukyoku Tiger II Plus (Japan)	NTSC-J	Funciona	JP 1.01		#183
 Kyuutenkai (Japan)	NTSC-J	Funciona	JP 1.01		#183
-Langrisser - Dramatic Edition (Japan) (1M)	NTSC-J	Imagem parada	JP 1.01	Imagem igual por 144 s no fim do teste (em geral um menu esperando o jogador).	#183
+Langrisser - Dramatic Edition (Japan) (1M)	NTSC-J	Funciona	JP 1.01	No fim do teste estava num menu que espera outra escolha além de Start e A.	#183
 Langrisser III (Japan) (1M)	NTSC-J	Funciona	JP 1.01		#183
 Langrisser IV (Japan) (1M, 3M)	NTSC-J	Funciona	JP 1.01		#183
 Langrisser V - The End of Legend (Japan) (1M)	NTSC-J	Funciona	JP 1.01		#183
@@ -490,10 +490,10 @@ Mahjong Doukyuusei Special (Japan)	NTSC-J	Funciona	JP 1.01		#183
 Mahjong Gakuensai (Japan)	NTSC-J	Funciona	JP 1.01		#183
 Mahjong Gakuensai DX - Zenjitsu ni Matsuwaru Funsenki (Japan)	NTSC-J	Funciona	JP 1.01		#183
 Mahjong Ganryuujima (Japan) (4M)	NTSC-J	Funciona	JP 1.01		#183
-Mahjong Gokuu Tenjiku (Japan)	NTSC-J	Imagem parada	JP 1.01	Imagem igual por 149 s no fim do teste (em geral um menu esperando o jogador).	#183
+Mahjong Gokuu Tenjiku (Japan)	NTSC-J	Funciona	JP 1.01	No fim do teste estava num menu que espera outra escolha além de Start e A.	#183
 Mahjong Hyper Reaction R (Japan)	NTSC-J	Funciona	JP 1.01		#183
 Mahjong Kaigan Monogatari - Mahjong-kyou Jidai Sexy Idol-hen (Japan) (2M)	NTSC-J	Funciona	JP 1.01		#183
-Mahjong Taikai II Special (Japan) (2M)	NTSC-J	Imagem parada	JP 1.01	Imagem igual por 126 s no fim do teste (em geral um menu esperando o jogador).	#183
+Mahjong Taikai II Special (Japan) (2M)	NTSC-J	Funciona	JP 1.01	No fim do teste estava num menu que espera outra escolha além de Start e A.	#183
 Mahjong Tenshi - Angel Lips (Japan)	NTSC-J	Funciona	JP 1.01		#183
 Mahjong Yon Shimai - Wakakusa Monogatari (Japan)	NTSC-J	Funciona	JP 1.01		#183
 Mahjong-kyou Jidai Cogal Houkago-hen (Japan)	NTSC-J	Funciona	JP 1.01		#183
@@ -503,12 +503,12 @@ Mahou Shoujo Pretty Samy - Heart no Kimochi (Japan)	NTSC-J	Funciona	JP 1.01		#18
 Mahou Shoujo Pretty Samy - Osorubeshi Shintai Sokutei! Kakubakuhatsu 5-Byou-mae!! (Japan)	NTSC-J	Funciona	JP 1.01		#183
 Mahoutsukai ni Naru Houhou (Japan)	NTSC-J	Funciona	JP 1.01		#183
 Mainichi Kawaru Quiz Bangumi - Quiz 365 (Japan)	NTSC-J	Funciona	JP 1.01		#183
-Manoir des Ames Perdues, Le (France)	PAL	Imagem parada	JP 1.01	Imagem igual por 124 s no fim do teste (em geral um menu esperando o jogador).	#183
-Mansion de las Almas Ocultas, La (Spain)	PAL	Imagem parada	JP 1.01	Imagem igual por 124 s no fim do teste (em geral um menu esperando o jogador).	#183
+Manoir des Ames Perdues, Le (France)	PAL	Funciona	JP 1.01	No fim do teste estava num menu que espera outra escolha além de Start e A.	#183
+Mansion de las Almas Ocultas, La (Spain)	PAL	Funciona	JP 1.01	No fim do teste estava num menu que espera outra escolha além de Start e A.	#183
 Manx TT SuperBike (USA)	NTSC-U	Funciona	JP 1.01		#183
 Marica - Shinjitsu no Sekai (Japan)	NTSC-J	Funciona	JP 1.01		#183
 Marie no Atelier Ver. 1.3 - Salburg no Renkinjutsushi (Japan)	NTSC-J	Funciona	JP 1.01		#183
-Mario Mushano no Chou Shougi Juku - Mario Mushano's Hyper Shogi School (Japan)	NTSC-J	Imagem parada	JP 1.01	Imagem igual por 134 s no fim do teste (em geral um menu esperando o jogador).	#183
+Mario Mushano no Chou Shougi Juku - Mario Mushano's Hyper Shogi School (Japan)	NTSC-J	Funciona	JP 1.01	No fim do teste estava num menu que espera outra escolha além de Start e A.	#183
 Marvel Super Heroes (USA)	NTSC-U	Funciona	JP 1.01		#183
 Marvel Super Heroes vs. Street Fighter (Japan)	NTSC-J	Funciona	JP 1.01		#183
 Mass Destruction (USA)	NTSC-U	Funciona	JP 1.01		#183
@@ -520,7 +520,7 @@ Maximum Force (USA)	NTSC-U	Funciona	JP 1.01		#183
 Mechanical Violator Hakaider - Last Judgement (Japan)	NTSC-J	Funciona	JP 1.01		#183
 MechWarrior 2 (Japan)	NTSC-J	Funciona	JP 1.01		#183
 MechWarrior 2 - 31st Century Combat - Arcade Combat Edition (USA)	NTSC-U	Funciona	JP 1.01		#183
-MediaROMancer - DA - Daisuke Asakura (Japan)	NTSC-J	Imagem parada	JP 1.01	Imagem igual por 165 s no fim do teste (em geral um menu esperando o jogador).	#183
+MediaROMancer - DA - Daisuke Asakura (Japan)	NTSC-J	Imagem parada	JP 1.01	Imagem igual por 165 s no fim do teste, sem reagir a nenhum botão.	#183
 Mega Man 8 (USA)	NTSC-U	Funciona	JP 1.01	Vídeos sem listras nem imagem duplicada desde o #170.	#183
 Mega Man X3 (Europe)	PAL	Funciona	JP 1.01	O teste automático vê só tela preta, mas na janela o jogo chega ao título e funciona; conferido à mão.	#183
 Mega Man X4 (USA)	NTSC-U	Funciona	JP 1.01	Vídeos sem listras nem imagem duplicada desde o #170.	#183
@@ -534,9 +534,9 @@ Minami no Shima ni Buta ga Ita - Lucas no Daibouken (Japan) (2M)	NTSC-J	Funciona
 Minnesota Fats - Pool Legend (USA) (R)	NTSC-U	Funciona	JP 1.01		#183
 Minton Keibu no Sousa File - Doukeshi Satsujin Jiken (Japan)	NTSC-J	Funciona	JP 1.01		#183
 Mizubaku Daibouken (Japan)	NTSC-J	Funciona	JP 1.01		#183
-Mizuki Shigeru no Youkai Zukan Soushuuhen (Japan)	NTSC-J	Imagem parada	JP 1.01	Imagem igual por 43 s no fim do teste (em geral um menu esperando o jogador).	#183
+Mizuki Shigeru no Youkai Zukan Soushuuhen (Japan)	NTSC-J	Funciona	JP 1.01	No fim do teste estava num menu que espera outra escolha além de Start e A.	#183
 Mobile Suit Gundam (Japan)	NTSC-J	Funciona	JP 1.01		#183
-Mobile Suit Gundam Side Story - Optional Guide (Japan)	NTSC-J	Imagem parada	JP 1.01	Imagem igual por 142 s no fim do teste (em geral um menu esperando o jogador).	#183
+Mobile Suit Gundam Side Story - Optional Guide (Japan)	NTSC-J	Funciona	JP 1.01	No fim do teste estava num menu que espera outra escolha além de Start e A.	#183
 Mobile Suit Gundam Side Story II - Ao o Uketsugu Mono (Japan)	NTSC-J	Funciona	JP 1.01		#183
 Mobile Suit Gundam Side Story III - Sabakareshi Mono (Japan)	NTSC-J	Funciona	JP 1.01		#183
 Moero!! Pro Yakyuu '95 - Double Header (Japan)	NTSC-J	Funciona	JP 1.01		#183
@@ -553,13 +553,13 @@ Mortal Kombat II Kanzenban (Japan) (4S)	NTSC-J	Funciona	JP 1.01		#183
 Mortal Kombat Trilogy (USA)	NTSC-U	Funciona	JP 1.01		#183
 Motteke Tamago with Ganbare! Kamonohashi (Japan)	NTSC-J	Funciona	JP 1.01		#183
 Mouja (Japan)	NTSC-J	Funciona	JP 1.01		#183
-Mouri Motonari - Chikai no Sanshi (Japan)	NTSC-J	Imagem parada	JP 1.01	Imagem igual por 142 s no fim do teste (em geral um menu esperando o jogador).	#183
+Mouri Motonari - Chikai no Sanshi (Japan)	NTSC-J	Funciona	JP 1.01	No fim do teste estava num menu que espera outra escolha além de Start e A.	#183
 Mujintou Monogatari R - Futari no Love Love Island (Japan)	NTSC-J	Funciona	JP 1.01		#183
 Murakoshi Seikai no Bakuchou Nihon Rettou (Japan)	NTSC-J	Funciona	JP 1.01		#183
-My Best Friends - St. Andrew Jogakuin-hen (Japan)	NTSC-J	Imagem parada	JP 1.01	Imagem igual por 138 s no fim do teste (em geral um menu esperando o jogador).	#183
-Myst (USA)	NTSC-U	Imagem parada	JP 1.01	Imagem igual por 114 s no fim do teste (em geral um menu esperando o jogador).	#183
+My Best Friends - St. Andrew Jogakuin-hen (Japan)	NTSC-J	Funciona	JP 1.01	No fim do teste estava num menu que espera outra escolha além de Start e A.	#183
+Myst (USA)	NTSC-U	Funciona	JP 1.01	No fim do teste estava num menu que espera outra escolha além de Start e A.	#183
 Mystaria - The Realms of Lore (USA)	NTSC-U	Funciona	JP 1.01		#183
-Mystery Mansion - Das Haus der verlorenen Seelen (Germany)	PAL	Imagem parada	JP 1.01	Imagem igual por 124 s no fim do teste (em geral um menu esperando o jogador).	#183
+Mystery Mansion - Das Haus der verlorenen Seelen (Germany)	PAL	Funciona	JP 1.01	No fim do teste estava num menu que espera outra escolha além de Start e A.	#183
 NASCAR 98 (USA)	NTSC-U	Funciona	JP 1.01		#183
 NBA Action (USA)	NTSC-U	Funciona	JP 1.01		#183
 NBA Action 98 (USA)	NTSC-U	Funciona	JP 1.01		#183
@@ -584,22 +584,22 @@ Nightruth - Explanation of the Paranormal - Maria (Japan)	NTSC-J	Funciona	JP 1.0
 Nightruth - Explanation of the Paranormal - Nightruth Voice Selection - Radio Drama-hen (Japan) (2M)	NTSC-J	Funciona	JP 1.01		#183
 Nightruth - Explanation of the Paranormal 01 - Yami no Tobira (Japan) (2M)	NTSC-J	Funciona	JP 1.01		#183
 NiGHTS into Dreams... (USA, Brazil)	NTSC-U	Funciona	JP 1.01	Vídeos sem listras nem imagem duplicada desde o #170.	#183
-Nihon Daihyou Team no Kantoku ni Naruu! Sekaihatsu Soccer RPG - Become the Coach for the National Team! (Japan)	NTSC-J	Imagem parada	JP 1.01	Imagem igual por 119 s no fim do teste (em geral um menu esperando o jogador).	#183
+Nihon Daihyou Team no Kantoku ni Naruu! Sekaihatsu Soccer RPG - Become the Coach for the National Team! (Japan)	NTSC-J	Funciona	JP 1.01	No fim do teste estava num menu que espera outra escolha além de Start e A.	#183
 Nihon Pro Mahjong Renmei Kounin - Doujou Yaburi (Japan)	NTSC-J	Funciona	JP 1.01		#183
 Nile-gawa no Yoake (Japan) (Rev A)	NTSC-J	Funciona	JP 1.01		#183
 Ninja Jajamaru-kun - Onigiri Ninpouchou Gold (Japan)	NTSC-J	Funciona	JP 1.01		#183
-Ninkuu - Tsuyokina Yatsura no Daigekitotsu! (Japan)	NTSC-J	Imagem parada	JP 1.01	Imagem igual por 119 s no fim do teste (em geral um menu esperando o jogador).	#183
+Ninkuu - Tsuyokina Yatsura no Daigekitotsu! (Japan)	NTSC-J	Imagem parada	JP 1.01	Imagem igual por 119 s no fim do teste, sem reagir a nenhum botão.	#183
 Ninpen Manmaru (Japan)	NTSC-J	Funciona	JP 1.01		#183
 Nissan Presents - Over Drivin' GT-R (Japan)	NTSC-J	Funciona	JP 1.01		#183
 No-appointment Gals Olympos (Japan)	NTSC-J	Funciona	JP 1.01		#183
 Nobunaga no Yabou - Shouseiroku (Japan) (2M)	NTSC-J	Funciona	JP 1.01		#183
 Nobunaga no Yabou Returns (Japan)	NTSC-J	Funciona	JP 1.01		#183
-Nobunaga no Yabou Sengoku Gunyuuden (Japan)	NTSC-J	Imagem parada	JP 1.01	Imagem igual por 129 s no fim do teste (em geral um menu esperando o jogador).	#183
-Nobunaga no Yabou Tenshouki (Japan)	NTSC-J	Imagem parada	JP 1.01	Imagem igual por 125 s no fim do teste (em geral um menu esperando o jogador).	#183
+Nobunaga no Yabou Sengoku Gunyuuden (Japan)	NTSC-J	Funciona	JP 1.01	No fim do teste estava num menu que espera outra escolha além de Start e A.	#183
+Nobunaga no Yabou Tenshouki (Japan)	NTSC-J	Funciona	JP 1.01	No fim do teste estava num menu que espera outra escolha além de Start e A.	#183
 Nonomura Byouin no Hitobito (Japan)	NTSC-J	Funciona	JP 1.01		#183
 Noon (Japan) (Rev A)	NTSC-J	Funciona	JP 1.01		#183
 Norse by Norsewest - The Return of the Lost Vikings (USA)	NTSC-U	Funciona	JP 1.01		#183
-Ochigee Designer Tsukutte Pon! (Japan)	NTSC-J	Imagem parada	JP 1.01	Imagem igual por 139 s no fim do teste (em geral um menu esperando o jogador).	#183
+Ochigee Designer Tsukutte Pon! (Japan)	NTSC-J	Funciona	JP 1.01	No fim do teste estava num menu que espera outra escolha além de Start e A.	#183
 Off-World Interceptor Extreme (USA)	NTSC-U	Funciona	JP 1.01		#183
 Oh-chan no Oekaki Logic (Japan)	NTSC-J	Funciona	JP 1.01		#183
 Ojousama o Nerae!! (Japan)	NTSC-J	Funciona	JP 1.01		#183
@@ -608,10 +608,10 @@ Olympic Soccer (USA)	NTSC-U	Funciona	JP 1.01		#183
 Omakase! Savers (Japan)	NTSC-J	Funciona	JP 1.01		#183
 Ooedo Renaissance (Japan)	NTSC-J	Funciona	JP 1.01		#183
 Oracle no Houseki - Jewels of the Oracle (Japan) (En,Ja,Fr,De)	PAL	Funciona	JP 1.01		#183
-P.T.O. - Pacific Theater of Operations II (USA)	NTSC-U	Imagem parada	JP 1.01	Imagem igual por 121 s no fim do teste (em geral um menu esperando o jogador).	#183
+P.T.O. - Pacific Theater of Operations II (USA)	NTSC-U	Funciona	JP 1.01	No fim do teste estava num menu que espera outra escolha além de Start e A.	#183
 Pachi-Slot Kanzen Kouryaku Uni-Colle '97 - Universal Collection (Japan)	NTSC-J	Imagem parada	JP 1.01	Tela preta: o jogo espera uma interrupção que ele mesmo desligou; causa em análise.	#183
 Pachinko Hall - Shinsou Daikaiten (Japan)	NTSC-J	Funciona	JP 1.01		#183
-Pad Nifty (Japan)	NTSC-J	Imagem parada	JP 1.01	Imagem igual por 164 s no fim do teste (em geral um menu esperando o jogador).	#183
+Pad Nifty (Japan)	NTSC-J	Imagem parada	JP 1.01	Imagem igual por 164 s no fim do teste, sem reagir a nenhum botão.	#183
 Pandemonium! (USA)	NTSC-U	Funciona	JP 1.01		#183
 Paneltia Story - Koeln no Daibouken (Japan)	NTSC-J	Funciona	JP 1.01	A abertura é um céu estrelado e imagens narradas; Start entra no jogo. Conferido à mão.	#183
 Panic-chan (Japan) (Rev A) (10M)	NTSC-J	Funciona	JP 1.01		#183
@@ -622,11 +622,11 @@ Parodius (Europe)	PAL	Funciona	JP 1.01		#183
 Pastel Muses (Japan)	NTSC-J	Funciona	JP 1.01		#183
 PD Ultraman Link (Japan)	NTSC-J	Funciona	JP 1.01		#183
 Pebble Beach Golf Links (USA)	NTSC-U	Funciona	JP 1.01		#183
-PGA Tour 97 (USA)	NTSC-U	Imagem parada	JP 1.01	Imagem igual por 119 s no fim do teste (em geral um menu esperando o jogador).	#183
+PGA Tour 97 (USA)	NTSC-U	Funciona	JP 1.01	No fim do teste estava num menu que espera outra escolha além de Start e A.	#183
 Photo Genic (Japan)	NTSC-J	Tela preta	JP 1.01	Tela preta: disputa entre as duas CPUs na inicialização, em análise.	#183
 Photograph of a Crime, The - Hankou Shashin - Shibarareta Shoujo-tachi no Mita Mono wa (Japan)	NTSC-J	Funciona	JP 1.01		#183
 Pia Carrot e Youkoso!! We've Been Waiting for You (Japan)	NTSC-J	Funciona	JP 1.01		#183
-PictFlash Don Don (Japan)	NTSC-J	Imagem parada	JP 1.01	Imagem igual por 131 s no fim do teste (em geral um menu esperando o jogador).	#183
+PictFlash Don Don (Japan)	NTSC-J	Funciona	JP 1.01	No fim do teste estava num menu que espera outra escolha além de Start e A.	#183
 Pinball Graffiti (Europe)	PAL	Funciona	JP 1.01		#183
 Planet Joker (Japan)	NTSC-J	Funciona	JP 1.01		#183
 Pocket Fighter (Japan)	NTSC-J	Funciona	JP 1.01		#183
@@ -640,14 +640,14 @@ Princess Crown (Japan) (1M)	NTSC-J	Funciona	JP 1.01		#183
 Princess Maker - Yumemiru Yousei (Japan)	NTSC-J	Funciona	JP 1.01		#183
 Princess Maker 2 (Japan) (1M)	NTSC-J	Funciona	JP 1.01		#183
 Princess Quest (Japan)	NTSC-J	Funciona	JP 1.01		#183
-Prisoner of Ice - Jashin Kourin (Japan)	NTSC-J	Imagem parada	JP 1.01	Imagem igual por 144 s no fim do teste (em geral um menu esperando o jogador).	#183
+Prisoner of Ice - Jashin Kourin (Japan)	NTSC-J	Funciona	JP 1.01	No fim do teste estava num menu que espera outra escolha além de Start e A.	#183
 Pro Mahjong Kiwame-S (Japan)	NTSC-J	Funciona	JP 1.01		#183
-Pro Shinan Mahjong - Tsuwamono (Japan)	NTSC-J	Imagem parada	JP 1.01	Imagem igual por 114 s no fim do teste (em geral um menu esperando o jogador).	#183
+Pro Shinan Mahjong - Tsuwamono (Japan)	NTSC-J	Funciona	JP 1.01	No fim do teste estava num menu que espera outra escolha além de Start e A.	#183
 Pro Yakyuu Greatest Nine '97 - Make Miracle (Japan)	NTSC-J	Funciona	JP 1.01		#183
 Pro Yakyuu Greatest Nine '98 - Summer Action (Japan)	NTSC-J	Funciona	JP 1.01		#183
 Pro Yakyuu Team mo Tsukurou! (Japan)	NTSC-J	Funciona	JP 1.01		#183
 Pro-Pinball (USA)	NTSC-U	Funciona	JP 1.01		#183
-Psychotron, The (Japan)	NTSC-J	Imagem parada	JP 1.01	Imagem igual por 126 s no fim do teste (em geral um menu esperando o jogador).	#183
+Psychotron, The (Japan)	NTSC-J	Funciona	JP 1.01	No fim do teste estava num menu que espera outra escolha além de Start e A.	#183
 Pup-Breeder (Japan)	NTSC-J	Funciona	JP 1.01		#183
 Puyo Puyo Sun (Japan) (1M, 3M)	NTSC-J	Funciona	JP 1.01		#183
 Puyo Puyo Tsuu (Japan) (1M)	NTSC-J	Funciona	JP 1.01		#183
@@ -681,7 +681,7 @@ Rockman 8 - Metal Heroes (Japan)	NTSC-J	Funciona	JP 1.01	Vídeos sem listras nem
 Rockman X3 (Japan) (2M)	NTSC-J	Funciona	JP 1.01	Vídeos sem listras nem imagem duplicada desde o #170. O teste automático acaba na tela de título, que é quase toda escura; título, demonstração e fases conferidos à mão.	#183
 Rockman X4 (Japan) (3M)	NTSC-J	Funciona	JP 1.01	Vídeos sem listras nem imagem duplicada desde o #170.	#183
 Roommate - Inoue Ryouko (Japan)	NTSC-J	Funciona	JP 1.01		#183
-Roommate - Ryouko in Summer Vacation (Japan) (2M)	NTSC-J	Imagem parada	JP 1.01	Imagem igual por 136 s no fim do teste (em geral um menu esperando o jogador).	#183
+Roommate - Ryouko in Summer Vacation (Japan) (2M)	NTSC-J	Funciona	JP 1.01	No fim do teste estava num menu que espera outra escolha além de Start e A.	#183
 Roommate 3 - Ryouko Kaze no Kagayaku Asa ni (Japan)	NTSC-J	Funciona	JP 1.01		#183
 RoX - 6 = Six (Japan)	NTSC-J	Funciona	JP 1.01		#183
 Ruriiro no Yuki (Japan)	NTSC-J	Funciona	JP 1.01		#183
@@ -696,13 +696,13 @@ Sakura Tsuushin (Japan)	NTSC-J	Funciona	JP 1.01		#183
 Salamander Deluxe Pack Plus (Japan)	NTSC-J	Funciona	JP 1.01		#183
 Samurai Spirits - Amakusa Kourin (Japan) (En,Ja,Es,Pt)	PAL	Funciona	JP 1.01		#183
 Samurai Spirits - Zankurou Musouken (Japan)	NTSC-J	Funciona	JP 1.01		#183
-Sangokushi IV (Japan)	NTSC-J	Imagem parada	JP 1.01	Imagem igual por 124 s no fim do teste (em geral um menu esperando o jogador).	#183
+Sangokushi IV (Japan)	NTSC-J	Funciona	JP 1.01	No fim do teste estava num menu que espera outra escolha além de Start e A.	#183
 Sangokushi Koumeiden (Japan)	NTSC-J	Funciona	JP 1.01		#183
-Sangokushi Returns (Japan)	NTSC-J	Imagem parada	JP 1.01	Imagem igual por 115 s no fim do teste (em geral um menu esperando o jogador).	#183
-Sangokushi V (Japan)	NTSC-J	Imagem parada	JP 1.01	Imagem igual por 110 s no fim do teste (em geral um menu esperando o jogador).	#183
-Sanguozhi IV (Taiwan)	NTSC-J	Imagem parada	JP 1.01	Imagem igual por 114 s no fim do teste (em geral um menu esperando o jogador).	#183
-Sanguozhi V (Taiwan)	NTSC-J	Imagem parada	JP 1.01	Imagem igual por 100 s no fim do teste (em geral um menu esperando o jogador).	#183
-Sanguozhi Yingjiezhuan (Taiwan)	NTSC-J	Imagem parada	JP 1.01	Imagem igual por 113 s no fim do teste (em geral um menu esperando o jogador).	#183
+Sangokushi Returns (Japan)	NTSC-J	Funciona	JP 1.01	No fim do teste estava num menu que espera outra escolha além de Start e A.	#183
+Sangokushi V (Japan)	NTSC-J	Funciona	JP 1.01	No fim do teste estava num menu que espera outra escolha além de Start e A.	#183
+Sanguozhi IV (Taiwan)	NTSC-J	Funciona	JP 1.01	No fim do teste estava num menu que espera outra escolha além de Start e A.	#183
+Sanguozhi V (Taiwan)	NTSC-J	Funciona	JP 1.01	No fim do teste estava num menu que espera outra escolha além de Start e A.	#183
+Sanguozhi Yingjiezhuan (Taiwan)	NTSC-J	Funciona	JP 1.01	No fim do teste estava num menu que espera outra escolha além de Start e A.	#183
 Sankyo Fever - Jikki Simulation S (Japan)	NTSC-J	Funciona	JP 1.01		#183
 SatMag Sono CD (Japan)	NTSC-J	Funciona	JP 1.01	As demos jogáveis carregam desde o #176.	#183
 Saturn Bomberman (USA) (1S)	NTSC-U	Funciona	JP 1.01		#183
@@ -710,7 +710,7 @@ Saturn Bomberman Fight!! (Japan)	NTSC-J	Funciona	JP 1.01		#183
 Saturn CG Selection Vol. 1 (Japan) (Rev A)	NTSC-J	Funciona	JP 1.01		#183
 Saturn Music School 2 (Japan) (Rev A)	NTSC-J	Funciona	JP 1.01		#183
 Savaki (Japan) (2M)	NTSC-J	Funciona	JP 1.01		#183
-Scorcher (USA) (RE)	NTSC-U	Imagem parada	JP 1.01	Imagem igual por 139 s no fim do teste (em geral um menu esperando o jogador).	#183
+Scorcher (USA) (RE)	NTSC-U	Trava	JP 1.01	Entra na corrida e trava poucos segundos depois (conferido na TV).	#183
 Scud - The Disposable Assassin (USA)	NTSC-U	Funciona	JP 1.01		#183
 SD Gundam - GCentury S (Japan)	NTSC-J	Funciona	JP 1.01		#183
 Sea Bass Fishing (Europe) (En,Fr,De)	PAL	Funciona	JP 1.01		#183
@@ -729,7 +729,7 @@ Seifuku Densetsu - Pretty Fighter X (Japan) (1M)	NTSC-J	Funciona	JP 1.01		#183
 Seikai Risshiden - Yoi Kuni, Yoi Seiji (Japan)	NTSC-J	Funciona	JP 1.01		#183
 Seireki 1999 - Pharaoh no Fukkatsu (Japan)	NTSC-J	Funciona	JP 1.01		#183
 Sekai no Shasou kara - I Swiss-hen - Alps Tozantetsudou no Tabi (Japan)	NTSC-J	Funciona	JP 1.01		#183
-Senryaku Shougi (Japan)	NTSC-J	Imagem parada	JP 1.01	Imagem igual por 129 s no fim do teste (em geral um menu esperando o jogador).	#183
+Senryaku Shougi (Japan)	NTSC-J	Funciona	JP 1.01	No fim do teste estava num menu que espera outra escolha além de Start e A.	#183
 Sentimental Graffiti - First Window (Japan)	NTSC-J	Funciona	JP 1.01	O teste automático acaba numa tela escura; título, menus e jogo conferidos à mão.	#183
 Sento Monogatari Sono I (Japan)	NTSC-J	Funciona	JP 1.01		#183
 Sexy Parodius (Japan)	NTSC-J	Funciona	JP 1.01		#183
@@ -744,14 +744,14 @@ Shichisei Toushin Guyferd - Crown Kaimetsu Sakusen (Japan)	NTSC-J	Funciona	JP 1.
 Shichuu Suimei Pitagraph (Japan) (2M)	NTSC-J	Funciona	JP 1.01		#183
 Shienryuu (Japan)	NTSC-J	Funciona	JP 1.01		#183
 Shin Kaitei Gunkan - Koutetsu no Kodoku (Japan)	NTSC-J	Funciona	JP 1.01		#183
-Shin Megami Tensei - Devil Summoner (Japan) (Rev A)	NTSC-J	Imagem parada	JP 1.01	Imagem igual por 53 s no fim do teste (em geral um menu esperando o jogador).	#183
+Shin Megami Tensei - Devil Summoner (Japan) (Rev A)	NTSC-J	Funciona	JP 1.01	No fim do teste estava num menu que espera outra escolha além de Start e A.	#183
 Shin Megami Tensei - Devil Summoner - Akuma Zensho (Japan)	NTSC-J	Funciona	JP 1.01		#183
 Shin Seiki Evangelion (Japan)	NTSC-J	Funciona	JP 1.01		#183
-Shin Seiki Evangelion - 2nd Impression (Japan) (Made in U.S.A.)	NTSC-J	Imagem parada	JP 1.01	Imagem igual por 133 s no fim do teste (em geral um menu esperando o jogador).	#183
-Shin Seiki Evangelion - Eva to Yukaina Nakama-tachi (Japan)	NTSC-J	Imagem parada	JP 1.01	Imagem igual por 94 s no fim do teste (em geral um menu esperando o jogador).	#183
+Shin Seiki Evangelion - 2nd Impression (Japan) (Made in U.S.A.)	NTSC-J	Funciona	JP 1.01	No fim do teste estava num menu que espera outra escolha além de Start e A.	#183
+Shin Seiki Evangelion - Eva to Yukaina Nakama-tachi (Japan)	NTSC-J	Funciona	JP 1.01	No fim do teste estava num menu que espera outra escolha além de Start e A.	#183
 Shin Shinobiden (Japan)	NTSC-J	Funciona	JP 1.01		#183
 Shin Theme Park (Japan)	NTSC-J	Funciona	JP 1.01		#183
-Shingata Kururin Pa! (Japan)	NTSC-J	Imagem parada	JP 1.01	Imagem igual por 133 s no fim do teste (em geral um menu esperando o jogador).	#183
+Shingata Kururin Pa! (Japan)	NTSC-J	Funciona	JP 1.01	No fim do teste estava num menu que espera outra escolha além de Start e A.	#183
 Shining Force III (USA)	NTSC-U	Funciona	JP 1.01		#183
 Shining Force III - Scenario 1 - Outo no Kyoshin (Japan)	NTSC-J	Funciona	JP 1.01		#183
 Shining Force III - Scenario 2 - Nerawareta Miko (Japan)	NTSC-J	Funciona	JP 1.01		#183
@@ -764,19 +764,19 @@ Shinouken (Japan)	NTSC-J	Funciona	JP 1.01		#183
 Shinpi no Sekai El-Hazard - El-Hazard - The Magnificent World for Sega Saturn (Japan) (2M)	NTSC-J	Funciona	JP 1.01		#183
 Shinrei Jusatsushi Taroumaru (Japan)	NTSC-J	Funciona	JP 1.01		#183
 Shinsetsu Samurai Spirits - Bushidou Retsuden (Japan)	NTSC-J	Funciona	JP 1.01		#183
-Shinsetsu Yumemi Yakata - Tobira no Oku ni Dareka ga... (Japan) (Rev A) (5M)	NTSC-J	Imagem parada	JP 1.01	Imagem igual por 124 s no fim do teste (em geral um menu esperando o jogador).	#183
+Shinsetsu Yumemi Yakata - Tobira no Oku ni Dareka ga... (Japan) (Rev A) (5M)	NTSC-J	Funciona	JP 1.01	No fim do teste estava num menu que espera outra escolha além de Start e A.	#183
 Shippuu Mahou Daisakusen - Kingdom-Grandprix (Japan)	NTSC-J	Funciona	JP 1.01		#183
 Shockwave Assault (USA)	NTSC-U	Funciona	JP 1.01		#183
 Shougi Matsuri (Japan)	NTSC-J	Funciona	JP 1.01		#183
-Shouryuu Sangoku Engi (Japan)	NTSC-J	Imagem parada	JP 1.01	Imagem igual por 153 s no fim do teste (em geral um menu esperando o jogador).	#183
-Shunsai (Japan)	NTSC-J	Imagem parada	JP 1.01	Imagem igual por 146 s no fim do teste (em geral um menu esperando o jogador).	#183
+Shouryuu Sangoku Engi (Japan)	NTSC-J	Funciona	JP 1.01	No fim do teste estava num menu que espera outra escolha além de Start e A.	#183
+Shunsai (Japan)	NTSC-J	Imagem parada	JP 1.01	Imagem igual por 146 s no fim do teste, sem reagir a nenhum botão.	#183
 Shusse Mahjong Daisettai (Japan)	NTSC-J	Funciona	JP 1.01		#183
 Shutsudou! Miniskirt Police (Japan) (2M)	NTSC-J	Funciona	JP 1.01		#183
-Sid Meier's Civilization - Shin Sekai Shichidai Bunmei (Japan)	NTSC-J	Imagem parada	JP 1.01	Imagem igual por 139 s no fim do teste (em geral um menu esperando o jogador).	#183
+Sid Meier's Civilization - Shin Sekai Shichidai Bunmei (Japan)	NTSC-J	Funciona	JP 1.01	No fim do teste estava num menu que espera outra escolha além de Start e A.	#183
 Side Pocket 2 - Densetsu no Hustler (Japan)	NTSC-J	Funciona	JP 1.01		#183
 Side Pocket 3 (Japan)	NTSC-J	Funciona	JP 1.01		#183
 Silhouette Mirage (Japan)	NTSC-J	Funciona	JP 1.01		#183
-SimCity 2000 (USA)	NTSC-U	Imagem parada	JP 1.01	Imagem igual por 136 s no fim do teste (em geral um menu esperando o jogador).	#183
+SimCity 2000 (USA)	NTSC-U	Funciona	JP 1.01	No fim do teste estava num menu que espera outra escolha além de Start e A.	#183
 Simulation RPG Tkool (Japan)	NTSC-J	Funciona	JP 1.01		#183
 Simulation Zoo (Japan)	NTSC-J	Funciona	JP 1.01		#183
 Skeleton Warriors (USA)	NTSC-U	Funciona	JP 1.01		#183
@@ -807,13 +807,13 @@ Sound Qube (Japan)	NTSC-J	Funciona	JP 1.01		#183
 Soviet Strike (USA)	NTSC-U	Funciona	JP 1.01		#183
 Space Hulk - Vengeance of the Blood Angels (USA)	NTSC-U	Funciona	JP 1.01		#183
 Space Invaders (Japan)	NTSC-J	Funciona	JP 1.01		#183
-Space Jam (USA)	NTSC-U	Imagem parada	JP 1.01	Imagem igual por 102 s no fim do teste (em geral um menu esperando o jogador).	#183
+Space Jam (USA)	NTSC-U	Funciona	JP 1.01	No fim do teste estava num menu que espera outra escolha além de Start e A.	#183
 Spot Goes to Hollywood (USA)	NTSC-U	Funciona	JP 1.01		#183
 Stakes Winner - GI Kanzen Seiha e no Michi (Japan)	NTSC-J	Funciona	JP 1.01		#183
 Stakes Winner 2 - Saikyouba Densetsu (Japan)	NTSC-J	Funciona	JP 1.01		#183
 Standby Say You! (Japan)	NTSC-J	Funciona	JP 1.01		#183
 Star Fighter (USA)	NTSC-U	Funciona	JP 1.01		#183
-StarFighter 3000 (Europe) (En,Fr,De,Es,It)	PAL	Imagem parada	JP 1.01	Imagem igual por 144 s no fim do teste (em geral um menu esperando o jogador).	#183
+StarFighter 3000 (Europe) (En,Fr,De,Es,It)	PAL	Funciona	JP 1.01	No fim do teste estava num menu que espera outra escolha além de Start e A.	#183
 Steam-Heart's (Japan)	NTSC-J	Funciona	JP 1.01		#183
 Steamgear Mash (Japan) (2M)	NTSC-J	Funciona	JP 1.01		#183
 Steep Slope Sliders (USA)	NTSC-U	Funciona	JP 1.01		#183
@@ -833,9 +833,9 @@ Strikers 1945 II (Japan)	NTSC-J	Funciona	JP 1.01		#183
 Sugoventure - Dragon Master Silk Gaiden (Japan)	NTSC-J	Funciona	JP 1.01		#183
 Suiko Enbu (Japan)	NTSC-J	Funciona	JP 1.01		#183
 Suiko Enbu - Fuuun Saiki (Japan)	NTSC-J	Funciona	JP 1.01		#183
-Suikoden - Tendou Hyaku Hachi-sei (Japan)	NTSC-J	Imagem parada	JP 1.01	Imagem igual por 123 s no fim do teste (em geral um menu esperando o jogador).	#183
-Suikoden - Tenmei no Chikai (Japan) (2M)	NTSC-J	Imagem parada	JP 1.01	Imagem igual por 116 s no fim do teste (em geral um menu esperando o jogador).	#183
-Super Casino Special (Japan)	NTSC-J	Imagem parada	JP 1.01	Imagem igual por 133 s no fim do teste (em geral um menu esperando o jogador).	#183
+Suikoden - Tendou Hyaku Hachi-sei (Japan)	NTSC-J	Funciona	JP 1.01	No fim do teste estava num menu que espera outra escolha além de Start e A.	#183
+Suikoden - Tenmei no Chikai (Japan) (2M)	NTSC-J	Funciona	JP 1.01	No fim do teste estava num menu que espera outra escolha além de Start e A.	#183
+Super Casino Special (Japan)	NTSC-J	Funciona	JP 1.01	No fim do teste estava num menu que espera outra escolha além de Start e A.	#183
 Super Puzzle Fighter II Turbo (USA)	NTSC-U	Funciona	JP 1.01		#183
 Super Puzzle Fighter II X (Japan)	NTSC-J	Funciona	JP 1.01		#183
 Super Real Mahjong Graffiti (Japan) (2M)	NTSC-J	Funciona	JP 1.01		#183
@@ -850,18 +850,18 @@ Tactical Fighter (Japan)	NTSC-J	Funciona	JP 1.01		#183
 Tactics Formula (Japan)	NTSC-J	Funciona	JP 1.01		#183
 Tactics Ogre - Let Us Cling Together (Japan)	NTSC-J	Funciona	JP 1.01		#183
 Tadaima Wakusei Kaitaku-chuu! (Japan)	NTSC-J	Funciona	JP 1.01		#183
-Taiheiyou no Arashi 2 - 3D Heiki Data-shuu (Japan)	NTSC-J	Imagem parada	JP 1.01	Imagem igual por 134 s no fim do teste (em geral um menu esperando o jogador).	#183
-Taikou Risshiden II (Japan) (2M)	NTSC-J	Imagem parada	JP 1.01	Imagem igual por 136 s no fim do teste (em geral um menu esperando o jogador).	#183
-Taikyoku Shougi - Kiwame II (Japan)	NTSC-J	Imagem parada	JP 1.01	Imagem igual por 150 s no fim do teste (em geral um menu esperando o jogador).	#183
+Taiheiyou no Arashi 2 - 3D Heiki Data-shuu (Japan)	NTSC-J	Funciona	JP 1.01	No fim do teste estava num menu que espera outra escolha além de Start e A.	#183
+Taikou Risshiden II (Japan) (2M)	NTSC-J	Funciona	JP 1.01	No fim do teste estava num menu que espera outra escolha além de Start e A.	#183
+Taikyoku Shougi - Kiwame II (Japan)	NTSC-J	Funciona	JP 1.01	No fim do teste estava num menu que espera outra escolha além de Start e A.	#183
 Taito Chase H.Q. + S.C.I. (Japan)	NTSC-J	Funciona	JP 1.01		#183
-Taklamakan - Tonkou Denki (Japan)	NTSC-J	Imagem parada	JP 1.01	Imagem igual por 144 s no fim do teste (em geral um menu esperando o jogador).	#183
+Taklamakan - Tonkou Denki (Japan)	NTSC-J	Funciona	JP 1.01	No fim do teste estava num menu que espera outra escolha além de Start e A.	#183
 Tama - Adventurous Ball in Giddy Labyrinth (Japan)	NTSC-J	Funciona	JP 1.01		#183
 Tanjou - Debut S (Japan) (1M)	NTSC-J	Funciona	JP 1.01		#183
 Tantei Jinguuji Saburou - Mikan no Report (Japan)	NTSC-J	Funciona	JP 1.01		#183
 Tantei Jinguuji Saburou - Yume no Owari ni (Japan) (3M)	NTSC-J	Funciona	JP 1.01		#183
 Techno Motor (Japan)	NTSC-J	Funciona	JP 1.01		#183
-Teitoku no Ketsudan II (Japan)	NTSC-J	Imagem parada	JP 1.01	Imagem igual por 119 s no fim do teste (em geral um menu esperando o jogador).	#183
-Teitoku no Ketsudan III (Japan)	NTSC-J	Imagem parada	JP 1.01	Imagem igual por 124 s no fim do teste (em geral um menu esperando o jogador).	#183
+Teitoku no Ketsudan II (Japan)	NTSC-J	Funciona	JP 1.01	No fim do teste estava num menu que espera outra escolha além de Start e A.	#183
+Teitoku no Ketsudan III (Japan)	NTSC-J	Funciona	JP 1.01	No fim do teste estava num menu que espera outra escolha além de Start e A.	#183
 Tekkyuu - True Pinball (Japan)	NTSC-J	Funciona	JP 1.01		#183
 Tempest 2000 (USA)	NTSC-U	Funciona	JP 1.01		#183
 Ten Pin Alley (USA)	NTSC-U	Funciona	JP 1.01		#183
@@ -869,7 +869,7 @@ Tenant Wars (Japan)	NTSC-J	Funciona	JP 1.01		#183
 Tenchi Muyou! Rensa Hitsuyou (Japan)	NTSC-J	Funciona	JP 1.01		#183
 Tenchi Muyou! Ryououki Gokuraku CD-ROM for Sega Saturn (Japan) (1M)	NTSC-J	Funciona	JP 1.01		#183
 Tenchi o Kurau II - Sekiheki no Tatakai (Japan)	NTSC-J	Funciona	JP 1.01		#183
-Tenga Seiha (Japan)	NTSC-J	Imagem parada	JP 1.01	Imagem igual por 89 s no fim do teste (em geral um menu esperando o jogador).	#183
+Tenga Seiha (Japan)	NTSC-J	Funciona	JP 1.01	No fim do teste estava num menu que espera outra escolha além de Start e A.	#183
 Tennis Arena (Japan)	NTSC-J	Funciona	JP 1.01		#183
 Terra Cresta 3D (Japan) (2M)	NTSC-J	Funciona	JP 1.01		#183
 Terra Phantastica (Japan)	NTSC-J	Funciona	JP 1.01		#183
@@ -891,17 +891,17 @@ Titan Wars (Europe)	PAL	Funciona	JP 1.01		#183
 Titan Wars (Japan)	NTSC-J	Funciona	JP 1.01		#183
 TNN Motor Sports HardCore 4X4 (USA)	NTSC-U	Funciona	JP 1.01		#183
 Tokimeki Mahjong Paradise - Koi no Tenpai Beat (Japan)	NTSC-J	Funciona	JP 1.01		#183
-Tokimeki Memorial - Forever with You (Japan) (1M)	NTSC-J	Imagem parada	JP 1.01	Imagem igual por 143 s no fim do teste (em geral um menu esperando o jogador).	#183
+Tokimeki Memorial - Forever with You (Japan) (1M)	NTSC-J	Funciona	JP 1.01	No fim do teste estava num menu que espera outra escolha além de Start e A.	#183
 Tokimeki Memorial Drama Series Vol. 1 - Nijiiro no Seishun (Japan)	NTSC-J	Funciona	JP 1.01		#183
 Tokimeki Memorial Selection - Fujisaki Shiori (Japan)	NTSC-J	Funciona	JP 1.01		#183
 Tokimeki Memorial Taisen Puzzledama (Japan) (1M)	NTSC-J	Funciona	JP 1.01		#183
 Tokuso Kidoutai J-SWAT (Japan)	NTSC-J	Funciona	JP 1.01		#183
-Tomb Raider (USA)	NTSC-U	Imagem parada	JP 1.01	Imagem igual por 92 s no fim do teste (em geral um menu esperando o jogador).	#183
+Tomb Raider (USA)	NTSC-U	Funciona	JP 1.01	No fim do teste estava num menu que espera outra escolha além de Start e A.	#183
 Top Anglers - Super Fishing Big Fight 2 (Japan)	NTSC-J	Funciona	JP 1.01		#183
 Touge King the Spirits (Japan)	NTSC-J	Funciona	JP 1.01		#183
 Touge King the Spirits 2 (Japan)	NTSC-J	Funciona	JP 1.01		#183
 Tour Party - Sotsugyou Ryokou ni Ikou (Japan) (Rev A)	NTSC-J	Funciona	JP 1.01		#183
-Tournament Leader (Japan)	NTSC-J	Imagem parada	JP 1.01	Imagem igual por 139 s no fim do teste (em geral um menu esperando o jogador).	#183
+Tournament Leader (Japan)	NTSC-J	Funciona	JP 1.01	No fim do teste estava num menu que espera outra escolha além de Start e A.	#183
 Touryuu Densetsu Elan Doree (Japan)	NTSC-J	Funciona	JP 1.01		#183
 Toushinden S (Japan)	NTSC-J	Funciona	JP 1.01		#183
 Toushinden URA (Japan)	NTSC-J	Funciona	JP 1.01	O filme de abertura para; apertando Start ele é pulado e o jogo funciona (título, menus e lutas).	#183
@@ -912,20 +912,20 @@ True Pinball (USA)	NTSC-U	Funciona	JP 1.01		#183
 Tryrush Deppy (Japan)	NTSC-J	Funciona	JP 1.01		#183
 Tsuukai!! Slot Shooting (Japan)	NTSC-J	Funciona	JP 1.01		#183
 Tunnel B1 (USA)	NTSC-U	Funciona	JP 1.01		#183
-TurfWind '96 - Take Yutaka Kyousouba Ikusei Game (Japan)	NTSC-J	Imagem parada	JP 1.01	Imagem igual por 134 s no fim do teste (em geral um menu esperando o jogador).	#183
+TurfWind '96 - Take Yutaka Kyousouba Ikusei Game (Japan)	NTSC-J	Funciona	JP 1.01	No fim do teste estava num menu que espera outra escolha além de Start e A.	#183
 UEFA Euro 96 - England (Europe) (En,Fr,De,Es,It,Pt)	PAL	Funciona	JP 1.01		#183
 Ultimate Mortal Kombat 3 (USA)	NTSC-U	Funciona	JP 1.01		#183
 Ultraman - Hikari no Kyojin Densetsu (Japan)	NTSC-J	Precisa de cartucho	JP 1.01	Precisa do cartucho ROM do jogo, que o emulador ainda não tem.	#183
-Ultraman Zukan (Japan)	NTSC-J	Imagem parada	JP 1.01	Imagem igual por 140 s no fim do teste (em geral um menu esperando o jogador).	#183
-Ultraman Zukan 2 (Japan)	NTSC-J	Imagem parada	JP 1.01	Imagem igual por 129 s no fim do teste (em geral um menu esperando o jogador).	#183
-Ultraman Zukan 3 (Japan)	NTSC-J	Imagem parada	JP 1.01	Imagem igual por 129 s no fim do teste (em geral um menu esperando o jogador).	#183
-Umanari 1 Furlong Theater (Japan)	NTSC-J	Imagem parada	JP 1.01	Imagem igual por 149 s no fim do teste (em geral um menu esperando o jogador).	#183
+Ultraman Zukan (Japan)	NTSC-J	Funciona	JP 1.01	No fim do teste estava num menu que espera outra escolha além de Start e A.	#183
+Ultraman Zukan 2 (Japan)	NTSC-J	Funciona	JP 1.01	No fim do teste estava num menu que espera outra escolha além de Start e A.	#183
+Ultraman Zukan 3 (Japan)	NTSC-J	Funciona	JP 1.01	No fim do teste estava num menu que espera outra escolha além de Start e A.	#183
+Umanari 1 Furlong Theater (Japan)	NTSC-J	Funciona	JP 1.01	No fim do teste estava num menu que espera outra escolha além de Start e A.	#183
 Universal Nuts (Japan)	NTSC-J	Funciona	JP 1.01		#183
 Uno DX (Japan)	NTSC-J	Funciona	JP 1.01		#183
 Valora Valley Golf (USA)	NTSC-U	Funciona	JP 1.01		#183
 Vampire Hunter - Darkstalkers' Revenge (Japan) (1M)	NTSC-J	Funciona	JP 1.01		#183
 Vampire Savior (Japan)	NTSC-J	Funciona	JP 1.01		#183
-Vandal Hearts - Ushinawareta Kodai Bunmei (Japan)	NTSC-J	Imagem parada	JP 1.01	Imagem igual por 139 s no fim do teste (em geral um menu esperando o jogador).	#183
+Vandal Hearts - Ushinawareta Kodai Bunmei (Japan)	NTSC-J	Funciona	JP 1.01	No fim do teste estava num menu que espera outra escolha além de Start e A.	#183
 Vatlva (Japan) (Rev A)	NTSC-J	Funciona	JP 1.01		#183
 Victory Boxing (Europe)	PAL	Funciona	JP 1.01		#183
 Victory Goal Worldwide Edition (Japan)	NTSC-J	Funciona	JP 1.01		#183
@@ -938,7 +938,7 @@ Virtua Fighter Remix (USA)	NTSC-U	Funciona	JP 1.01		#183
 Virtua Photo Studio - Cameraman Simulation (Japan) (1M, 2M)	NTSC-J	Funciona	JP 1.01		#183
 Virtua Racing (USA) (15S)	NTSC-U	Funciona	JP 1.01		#183
 Virtual Casino (USA)	NTSC-U	Funciona	JP 1.01		#183
-Virtual Golf (Europe)	PAL	Imagem parada	JP 1.01	Imagem igual por 146 s no fim do teste (em geral um menu esperando o jogador).	#183
+Virtual Golf (Europe)	PAL	Funciona	JP 1.01	No fim do teste estava num menu que espera outra escolha além de Start e A.	#183
 Virtual Hydlide (USA) (P5H)	NTSC-U	Funciona	JP 1.01		#183
 Virtual Kyoutei (Japan)	NTSC-J	Funciona	JP 1.01		#183
 Virtual Kyoutei 2 (Japan) (2M)	NTSC-J	Funciona	JP 1.01		#183
@@ -962,13 +962,13 @@ Welcome House (Japan)	NTSC-J	Funciona	JP 1.01		#183
 Whizz (Europe)	PAL	Funciona	JP 1.01		#183
 Willy Wombat (Japan)	NTSC-J	Funciona	JP 1.01		#183
 Wing Arms (USA) (5S)	NTSC-U	Funciona	JP 1.01		#183
-Winning Post (USA)	NTSC-U	Imagem parada	JP 1.01	Imagem igual por 108 s no fim do teste (em geral um menu esperando o jogador).	#183
-Winning Post 2 (Japan) (2M)	NTSC-J	Imagem parada	JP 1.01	Imagem igual por 124 s no fim do teste (em geral um menu esperando o jogador).	#183
-Winning Post 2 - Final '97 (Japan)	NTSC-J	Imagem parada	JP 1.01	Imagem igual por 119 s no fim do teste (em geral um menu esperando o jogador).	#183
-Winning Post 2 - Program '96 (Japan)	NTSC-J	Imagem parada	JP 1.01	Imagem igual por 124 s no fim do teste (em geral um menu esperando o jogador).	#183
+Winning Post (USA)	NTSC-U	Funciona	JP 1.01	No fim do teste estava num menu que espera outra escolha além de Start e A.	#183
+Winning Post 2 (Japan) (2M)	NTSC-J	Funciona	JP 1.01	No fim do teste estava num menu que espera outra escolha além de Start e A.	#183
+Winning Post 2 - Final '97 (Japan)	NTSC-J	Funciona	JP 1.01	No fim do teste estava num menu que espera outra escolha além de Start e A.	#183
+Winning Post 2 - Program '96 (Japan)	NTSC-J	Funciona	JP 1.01	No fim do teste estava num menu que espera outra escolha além de Start e A.	#183
 Winning Post 3 (Japan) (3M)	NTSC-J	Funciona	JP 1.01		#183
 Winning Post 3 - Program '98 (Japan)	NTSC-J	Funciona	JP 1.01		#183
-Winning Post EX (Japan) (2M)	NTSC-J	Imagem parada	JP 1.01	Imagem igual por 98 s no fim do teste (em geral um menu esperando o jogador).	#183
+Winning Post EX (Japan) (2M)	NTSC-J	Funciona	JP 1.01	No fim do teste estava num menu que espera outra escolha além de Start e A.	#183
 Winter Heat (USA)	NTSC-U	Funciona	JP 1.01		#183
 WipEout (USA)	NTSC-U	Funciona	JP 1.01		#183
 WipEout 2097 (Europe)	PAL	Funciona	JP 1.01		#183
@@ -976,11 +976,11 @@ Wipeout XL (Japan)	NTSC-J	Funciona	JP 1.01		#183
 Wizard's Harmony (Japan)	NTSC-J	Funciona	JP 1.01		#183
 Wizard's Harmony 2 (Japan) (1M)	NTSC-J	Funciona	JP 1.01		#183
 Wizardry - Llylgamyn Saga (Japan)	NTSC-J	Funciona	JP 1.01		#183
-Wizardry VI & VII Complete (Japan) (3M)	NTSC-J	Imagem parada	JP 1.01	Imagem igual por 132 s no fim do teste (em geral um menu esperando o jogador).	#183
+Wizardry VI & VII Complete (Japan) (3M)	NTSC-J	Funciona	JP 1.01	No fim do teste estava num menu que espera outra escolha além de Start e A.	#183
 Wolf Fang SS - Kuuga 2001 (Japan)	NTSC-J	Funciona	JP 1.01		#183
 World Advanced Daisenryaku - Koutetsu no Senpuu (Japan) (Rev A) (10M)	NTSC-J	Funciona	JP 1.01		#183
 World Advanced Daisenryaku - Sakusen File (Japan) (2M)	NTSC-J	Funciona	JP 1.01		#183
-World Cup '98 France - Road to Win (Japan)	NTSC-J	Imagem parada	JP 1.01	Imagem igual por 44 s no fim do teste (em geral um menu esperando o jogador).	#183
+World Cup '98 France - Road to Win (Japan)	NTSC-J	Funciona	JP 1.01	No fim do teste estava num menu que espera outra escolha além de Start e A.	#183
 World Cup Golf - In Hyatt Dorado Beach (Japan) (En,Ja)	PAL	Funciona	JP 1.01		#183
 World Cup Golf - Professional Edition (USA) (RE2)	NTSC-U	Funciona	JP 1.01		#183
 World Heroes Perfect (Japan)	NTSC-J	Funciona	JP 1.01		#183
@@ -998,13 +998,13 @@ X-Men - Children of the Atom (USA)	NTSC-U	Funciona	JP 1.01		#183
 X-Men vs. Street Fighter (Japan) (3M)	NTSC-J	Funciona	JP 1.01		#183
 Xianjian Qixiazhuan (Taiwan)	NTSC-J	Funciona	JP 1.01		#183
 Yakyuuken Special, The - Kon'ya wa 12-kaisen!! (Japan) (1M)	NTSC-J	Funciona	JP 1.01		#183
-Yellow Brick Road (Japan) (3M)	NTSC-J	Imagem parada	JP 1.01	Imagem igual por 139 s no fim do teste (em geral um menu esperando o jogador).	#183
+Yellow Brick Road (Japan) (3M)	NTSC-J	Funciona	JP 1.01	No fim do teste estava num menu que espera outra escolha além de Start e A.	#183
 Yoshimoto Mahjong Club (Japan)	NTSC-J	Funciona	JP 1.01		#183
 Yoshimura Shougi (Japan)	NTSC-J	Funciona	JP 1.01		#183
-Yoshiyuki Sadamoto Illustrations (Japan)	NTSC-J	Imagem parada	JP 1.01	Imagem igual por 113 s no fim do teste (em geral um menu esperando o jogador).	#183
+Yoshiyuki Sadamoto Illustrations (Japan)	NTSC-J	Funciona	JP 1.01	No fim do teste estava num menu que espera outra escolha além de Start e A.	#183
 Yumimi Mix Remix (Japan)	NTSC-J	Funciona	JP 1.01		#183
 Yuukyuu Gensoukyoku (Japan)	NTSC-J	Funciona	JP 1.01		#183
-Yuukyuu Gensoukyoku 2nd Album (Japan)	NTSC-J	Imagem parada	JP 1.01	Imagem igual por 149 s no fim do teste (em geral um menu esperando o jogador).	#183
+Yuukyuu Gensoukyoku 2nd Album (Japan)	NTSC-J	Funciona	JP 1.01	No fim do teste estava num menu que espera outra escolha além de Start e A.	#183
 Yuukyuu Gensoukyoku Ensemble 2 (Japan)	NTSC-J	Funciona	JP 1.01		#183
 Yuukyuu no Kobako Official Collection (Japan)	NTSC-J	Funciona	JP 1.01	O teste automático acaba numa tela escura; título, menus e jogo conferidos à mão.	#183
 Yuushun - Classic Road (Japan)	NTSC-J	Funciona	JP 1.01		#183
@@ -1013,9 +1013,9 @@ Zanma Chou Ougi - Valhollian (Japan)	NTSC-J	Funciona	JP 1.01		#183
 Zap! Snowboarding Trix '98 (Japan)	NTSC-J	Funciona	JP 1.01		#183
 Zap! Snowboarding Trix (Japan)	NTSC-J	Funciona	JP 1.01		#183
 Zen Nihon Pro Wres featuring Virtua (Japan)	NTSC-J	Funciona	JP 1.01		#183
-Zenkoku Seifuku Bishoujo Grand Prix - Find Love (Japan)	NTSC-J	Imagem parada	JP 1.01	Imagem igual por 54 s no fim do teste (em geral um menu esperando o jogador).	#183
+Zenkoku Seifuku Bishoujo Grand Prix - Find Love (Japan)	NTSC-J	Funciona	JP 1.01	No fim do teste estava num menu que espera outra escolha além de Start e A.	#183
 Zero Divide - The Final Conflict (Japan)	NTSC-J	Funciona	JP 1.01		#183
-Zero4 Champ DooZy-J Type-R (Japan)	NTSC-J	Imagem parada	JP 1.01	Imagem igual por 129 s no fim do teste (em geral um menu esperando o jogador).	#183
+Zero4 Champ DooZy-J Type-R (Japan)	NTSC-J	Funciona	JP 1.01	No fim do teste estava num menu que espera outra escolha além de Start e A.	#183
 Zoku Gussun Oyoyo (Japan) (2M)	NTSC-J	Funciona	JP 1.01		#183
 Zoop (Japan)	NTSC-J	Funciona	JP 1.01		#183
-Zork I - The Great Underground Empire (Japan)	NTSC-J	Imagem parada	JP 1.01	Imagem igual por 124 s no fim do teste (em geral um menu esperando o jogador).	#183
+Zork I - The Great Underground Empire (Japan)	NTSC-J	Funciona	JP 1.01	No fim do teste estava num menu que espera outra escolha além de Start e A.	#183
