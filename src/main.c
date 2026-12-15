@@ -1,6 +1,7 @@
 /* Saton: command line front end (headless for now). */
 #include "saturn.h"
 #include "disc.h"
+#include "cdlle.h"
 #include "hal.h"
 #include "sound.h"
 #include "control.h"
@@ -25,6 +26,8 @@ static void usage(void)
         "\n"
         "options:\n"
         "  --disc FILE  disc image to put in the drive (CHD, CUE/BIN or ISO)\n"
+        "  --cd-rom FILE  run the CD block's own firmware (a 64K CD block ROM dump)\n"
+        "               instead of emulating it at the command level\n"
         "  --steps N    master CPU instructions to run (default 1000000)\n"
         "  --frames N   run until video frame N instead of counting instructions\n"
         "  --window     open a window and play (Esc quits)\n"
@@ -207,7 +210,7 @@ int main(int argc, char **argv)
         fprintf(stderr, "this platform cannot run the emulator\n");
         return 1;
     }
-    const char *bios = NULL, *bin = NULL, *ppm = NULL, *disc = NULL, *wav = NULL;
+    const char *bios = NULL, *bin = NULL, *ppm = NULL, *disc = NULL, *wav = NULL, *cd_rom = NULL;
     u64 steps = 1000000, frames = 0, trace_after = 0;
     unsigned region = 0;
     int cart = SAT_CART_RAM4M;
@@ -236,6 +239,7 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "--bios") && i + 1 < argc) bios = argv[++i];
         else if (!strcmp(argv[i], "--bin") && i + 1 < argc)  bin = argv[++i];
         else if (!strcmp(argv[i], "--disc") && i + 1 < argc) disc = argv[++i];
+        else if (!strcmp(argv[i], "--cd-rom") && i + 1 < argc) cd_rom = argv[++i];
         else if (!strcmp(argv[i], "--steps") && i + 1 < argc) steps = strtoull(argv[++i], NULL, 0);
         else if (!strcmp(argv[i], "--frames") && i + 1 < argc) frames = strtoull(argv[++i], NULL, 0);
         else if (!strcmp(argv[i], "--ppm") && i + 1 < argc) ppm = argv[++i];
@@ -310,6 +314,17 @@ int main(int argc, char **argv)
     if (bios && !saturn_load_bios(sat, bios)) {
         fprintf(stderr, "cannot load BIOS %s (need a 512K image)\n", bios);
         return 1;
+    }
+    if (cd_rom) {
+        static u8 rom[0x10000];
+        FILE *f = fopen(cd_rom, "rb");
+        if (!f || fread(rom, 1, sizeof rom, f) != sizeof rom) {
+            fprintf(stderr, "%s: not a 64K CD block ROM\n", cd_rom);
+            return 1;
+        }
+        fclose(f);
+        sat->cdlle = cdlle_create(sat, rom);
+        if (!sat->cdlle) { fputs("out of memory\n", stderr); return 1; }
     }
     saturn_reset(sat);
     if (profile && profile->dma_end_off_blank)

@@ -8,6 +8,7 @@
  * Not yet: subcode, scan, MPEG card, put / copy / move
  * sector, host interrupt, mode 2 file attributes. */
 #include "saturn.h"
+#include "cdlle.h"
 #include "hal.h"
 
 #include <string.h>
@@ -908,6 +909,8 @@ static u8 xfer_byte(cdblock_t *cd)
 
 u32 cdblock_read(saturn_t *sat, u32 addr, unsigned size)
 {
+    if (sat->cdlle)
+        return cdlle_host_read(sat->cdlle, addr, size);
     cdblock_t *cd = &sat->cd;
     u32 a = addr & 0xFFFFF;
 
@@ -937,6 +940,10 @@ u32 cdblock_read(saturn_t *sat, u32 addr, unsigned size)
 
 void cdblock_write(saturn_t *sat, u32 addr, u32 value, unsigned size)
 {
+    if (sat->cdlle) {
+        cdlle_host_write(sat->cdlle, addr, value, size);
+        return;
+    }
     cdblock_t *cd = &sat->cd;
     u32 a = addr & 0xFFFFF;
 
@@ -994,6 +1001,12 @@ void cdblock_tick(saturn_t *sat, int cycles)
         cd->timer -= (s64)(scaled / (u64)per_line);
         cd->clock_frac = (u32)(scaled % (u64)per_line);
     }
+    if (sat->cdlle) {
+        /* only the elapsed time matters here: the next step is a slice away */
+        cdlle_tick(sat->cdlle, (int)(SECTOR_CYCLES - cd->timer));
+        cd->timer = SECTOR_CYCLES;
+        return;
+    }
     if (cd->timer > 0)
         return;
     cd->timer += SECTOR_CYCLES;
@@ -1018,6 +1031,11 @@ void cdblock_reset(saturn_t *sat)
 
     memset(cd, 0, sizeof *cd);
     cd->disc = disc;
+    if (sat->cdlle) {
+        cdlle_reset(sat->cdlle);
+        cd->timer = SECTOR_CYCLES;
+        return;
+    }
     cd->hirq = 0x0BE1;
     cd->hirq_mask = 0xFFFF;
     cd->cr[0] = 0x0043; /* "CDBLOCK" until the first report */

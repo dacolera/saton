@@ -7,7 +7,7 @@ enum {
     REG_D0EN = 0x10 / 4, REG_D0MD = 0x14 / 4,
     REG_PPAF = 0x80 / 4, REG_PPD = 0x84 / 4, REG_PDA = 0x88 / 4, REG_PDD = 0x8C / 4,
     REG_T0C = 0x90 / 4, REG_T1S = 0x94 / 4, REG_T1MD = 0x98 / 4,
-    REG_IMS = 0xA0 / 4, REG_IST = 0xA4 / 4, REG_VER = 0xC8 / 4
+    REG_IMS = 0xA0 / 4, REG_IST = 0xA4 / 4, REG_AIACK = 0xA8 / 4, REG_VER = 0xC8 / 4
 };
 
 static const u8 int_level[14] = { 15, 14, 13, 12, 11, 10, 9, 8, 8, 6, 6, 5, 3, 2 };
@@ -23,6 +23,16 @@ static void update(saturn_t *sat)
         if ((pending >> bit) & 1 && (best < 0 || int_level[bit] > int_level[best]))
             best = bit;
 
+    /* external interrupt 0 from the A-bus (the CD block): level 7, vector
+     * 0x50, masked by IMS bit 15. A-bus interrupts are taken only while
+     * AIACK is 1, and taking one sets it back to 0 (ST-097, AIACK): the
+     * program sets it again for the next. */
+    if (((s->ist >> 16) & 1) && !(s->ims & 0x8000) && (s->reg[REG_AIACK] & 1)
+        && (best < 0 || int_level[best] < 7)) {
+        s->irq_bit = 16;
+        sh2_set_irl(&sat->master, 7, 0x50);
+        return;
+    }
     s->irq_bit = best;
     if (best >= 0)
         sh2_set_irl(&sat->master, int_level[best], 0x40u + (unsigned)best);
@@ -57,6 +67,8 @@ void scu_irq_ack(saturn_t *sat, sh2_t *cpu)
         return; /* levels: they drop when the blank ends */
     if (s->irq_bit >= 0) {
         s->ist &= ~(1u << s->irq_bit);
+        if (s->irq_bit == 16)
+            s->reg[REG_AIACK] &= ~1u;
         update(sat);
     }
 }
@@ -608,6 +620,8 @@ void scu_write(saturn_t *sat, u32 addr, u32 value, unsigned size)
             s->reg[idx] = value;
         if (idx == REG_D0EN || idx == REG_D0EN + 8 || idx == REG_D0EN + 16)
             scu_dma_trigger(sat, SCU_DMA_DIRECT);
+        if (idx == REG_AIACK)
+            update(sat);
         break;
     }
 }
