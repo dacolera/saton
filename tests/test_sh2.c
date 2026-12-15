@@ -3790,6 +3790,18 @@ static void test_sh1(void)
 
 /* a security ring sector: header and subheader in the clear, user data
  * that descrambles to A8 59, and an EDC that checks */
+/* The pickup's travel grows with the radius it crosses: nothing for the
+ * same place, the same both ways, and some 400 ms for a third of a disc */
+static void test_disc_travel(void)
+{
+    CHECK_EQ(disc_travel_us(150, 150), 0);
+    CHECK_EQ(disc_travel_us(150, 111000), disc_travel_us(111000, 150));
+    u32 third = disc_travel_us(150, 111000);
+    CHECK_EQ(third > 300000 && third < 500000, 1);
+    CHECK_EQ(disc_travel_us(150, 160) < 2000, 1);                  /* a few frames: almost nothing */
+    CHECK_EQ(disc_travel_us(200000, 210000) < disc_travel_us(150, 10150), 1); /* outer tracks hold more */
+}
+
 static void test_cdlle_ring(void)
 {
     static u8 raw[DISC_SECTOR_SIZE];
@@ -3846,6 +3858,7 @@ int main(void)
     test_dasm();
     test_sh1();
     test_cdlle_ring();
+    test_disc_travel();
     test_saturn_bus();
     test_save_state();
     test_smpc();

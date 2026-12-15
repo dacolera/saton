@@ -514,7 +514,9 @@ static void drive_command(cdlle_t *c)
         d->state = DS_SEEK;
         d->after_seek = m[0] == 0x06 ? DS_DATA : DS_IDLE;
         d->target = fad >= 4 ? fad - 4 : 0;
-        d->seek_left = SEEK_PERIODS;
+        /* and the way the pickup has to go, in status periods */
+        d->seek_left = SEEK_PERIODS
+            + (int)(disc_travel_us(d->fad, d->target) / (d->speed == 1 ? 13333u : 6667u));
         break;
     case 0x08:
     default:
