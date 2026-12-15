@@ -104,6 +104,8 @@ void saturn_sync(saturn_t *sat)
         if (sat->scu.dsp.ex)
             scu_dsp_run(sat, c);
         cdblock_tick(sat, c);
+        if (sat->cart == SAT_CART_MODEM)
+            modem_tick(sat, c);
         scu_tick(sat, c);
         vdp1_tick(sat, c);
         scsp_tick(sat, c);
@@ -153,6 +155,15 @@ static inline bool is_device(u32 addr)
     return addr >= 0x00100000 && addr < 0x00180000;
 }
 
+/* Whether an access touches a register of the modem. */
+static bool modem_area(const saturn_t *sat, u32 addr, unsigned size)
+{
+    for (unsigned i = 0; i < size; i++)
+        if (modem_owns(sat, addr + i))
+            return true;
+    return false;
+}
+
 u32 saturn_read(saturn_t *sat, u32 addr, unsigned size)
 {
     u32 mask;
@@ -164,6 +175,12 @@ u32 saturn_read(saturn_t *sat, u32 addr, unsigned size)
 
     if (addr >= 0x00100000 && addr < 0x00180000)
         return smpc_read(sat, addr);
+    if (sat->cart == SAT_CART_MODEM && modem_area(sat, addr, size)) {
+        u32 v = 0;
+        for (unsigned i = 0; i < size; i++)
+            v = v << 8 | (modem_owns(sat, addr + i) ? modem_read(sat, addr + i) : 0xFF);
+        return v;
+    }
     if (addr >= 0x05800000 && addr < 0x05900000)
         return cdblock_read(sat, addr, size);
     if (addr >= 0x05B00000 && addr < 0x05C00000)
@@ -222,6 +239,12 @@ void saturn_write(saturn_t *sat, u32 addr, u32 value, unsigned size)
     }
     if (addr >= 0x00100000 && addr < 0x00180000) {
         smpc_write(sat, addr, (u8)value);
+        return;
+    }
+    if (sat->cart == SAT_CART_MODEM && modem_area(sat, addr, size)) {
+        for (unsigned i = 0; i < size; i++)
+            if (modem_owns(sat, addr + i))
+                modem_write(sat, addr + i, (u8)(value >> (8 * (size - 1 - i))));
         return;
     }
     if (addr >= 0x05800000 && addr < 0x05900000) {
@@ -420,6 +443,7 @@ void saturn_reset(saturn_t *sat)
     sh2_reset(&sat->slave);
     smpc_reset(sat);
     scu_reset(sat);
+    modem_reset(sat);
     vdp2_reset(sat);
     vdp1_reset(sat);
     cdblock_reset(sat);

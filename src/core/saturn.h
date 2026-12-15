@@ -226,6 +226,22 @@ typedef struct scsp {
     int  sample_cycles;
 } scsp_t;
 
+/* The modem in the cartridge slot, see modem.c. */
+typedef struct modem {
+    u8   ier, lcr, mcr, fcr, scr, dll, dlm, ctrl;
+    u8   tx[16], tx_len;   /* the transmit FIFO, first character going out */
+    bool thre_irq;         /* the holding register is empty and has not been told */
+    bool echo, verbose, quiet;
+    s32  tx_busy;          /* cycles until the first character in tx is gone */
+    s32  rx_wait;          /* cycles until the next character comes in */
+    s32  dialing;          /* cycles until a call gives up, 0 = no call */
+    u16  out_head, out_len;/* what the modem has to say */
+    u16  rx_ready;         /* of it, what has come in through the line */
+    u8   out[256];
+    char line[64];         /* the command line being typed */
+    u16  line_len;
+} modem_t;
+
 /* The whole machine. */
 typedef struct saturn {
     sh2_t master, slave;
@@ -250,6 +266,7 @@ typedef struct saturn {
     struct cdlle *cdlle;   /* the CD block at the chip level, NULL = the command level model */
     scsp_t scsp;
     m68k_t sound_cpu;
+    modem_t modem;
 
     u8 bios[SAT_BIOS_SIZE];
     u8 wram_lo[SAT_WRAM_SIZE];
@@ -261,8 +278,8 @@ typedef struct saturn {
     u8 vdp2_vram[0x80000];
     u8 vdp2_cram[0x1000];
 
-    /* the cartridge slot: nothing, an extended RAM cartridge, or a game's
-     * ROM cartridge, whose contents are kept in cart_ram */
+    /* the cartridge slot: nothing, an extended RAM cartridge, a game's
+     * ROM cartridge, whose contents are kept in cart_ram, or the modem */
     int cart;                  /* SAT_CART_* */
     u8  cart_ram[0x400000];
 
@@ -271,7 +288,7 @@ typedef struct saturn {
     u32  unmapped_last;    /* address of the last unmapped access */
 } saturn_t;
 
-enum { SAT_CART_NONE, SAT_CART_RAM1M, SAT_CART_RAM4M, SAT_CART_ROM };
+enum { SAT_CART_NONE, SAT_CART_RAM1M, SAT_CART_RAM4M, SAT_CART_ROM, SAT_CART_MODEM };
 
 saturn_t *saturn_create(void);
 /* Puts a cartridge in the slot (before the first reset). */
@@ -316,6 +333,13 @@ void smpc_reset(saturn_t *sat);
 u8   smpc_read(saturn_t *sat, u32 addr);
 void smpc_write(saturn_t *sat, u32 addr, u8 value);
 void smpc_tick(saturn_t *sat, int cycles);
+
+/* modem.c */
+void modem_reset(saturn_t *sat);
+void modem_tick(saturn_t *sat, int cycles);
+bool modem_owns(const saturn_t *sat, u32 addr);
+u8   modem_read(saturn_t *sat, u32 addr);
+void modem_write(saturn_t *sat, u32 addr, u8 value);
 
 /* scu.c */
 void scu_reset(saturn_t *sat);

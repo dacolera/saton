@@ -51,8 +51,9 @@ static void usage(void)
         "  --ppm FILE   save the last complete frame as a PPM image\n"
         "  --state FILE start from a save state (made in control mode with save)\n"
         "  --wav FILE   record the sound output (44.1 kHz, 16 bit, stereo)\n"
-        "  --cart TYPE  what is in the cartridge slot: ram4m (default), ram1m, none\n"
-        "               or rom:PATH, a game's ROM cartridge dump;\n"
+        "  --cart TYPE  what is in the cartridge slot: ram4m (default), ram1m, none,\n"
+        "               modem (the Saturn modem, with no telephone line) or rom:PATH,\n"
+        "               a game's ROM cartridge dump;\n"
         "               the 4M extended RAM cartridge also serves the games made for the 1M one\n"
         "  --region N   SMPC area code: 1 Japan, 4 North America, 12 Europe...\n"
         "               (default: from the disc, North America when it allows it)\n"
@@ -266,6 +267,7 @@ int main(int argc, char **argv)
             if (!strcmp(t, "ram4m"))      cart = SAT_CART_RAM4M;
             else if (!strcmp(t, "ram1m")) cart = SAT_CART_RAM1M;
             else if (!strcmp(t, "none"))  cart = SAT_CART_NONE;
+            else if (!strcmp(t, "modem")) cart = SAT_CART_MODEM;
             else if (!strncmp(t, "rom:", 4) && t[4]) { cart = SAT_CART_ROM; cart_rom = t + 4; }
             else { usage(); return 1; }
         }

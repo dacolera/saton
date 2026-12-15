@@ -33,16 +33,22 @@ static void update(saturn_t *sat)
         if ((pending >> bit) & 1 && (best < 0 || int_level[bit] > int_level[best]))
             best = bit;
 
-    /* external interrupt 0 from the A-bus (the CD block): level 7, vector
-     * 0x50, masked by IMS bit 15. A-bus interrupts are taken only while
-     * AIACK is 1, and taking one sets it back to 0 (ST-097, AIACK): the
-     * program sets it again for the next. */
-    if (((s->ist >> 16) & 1) && !(s->ims & 0x8000) && (s->reg[REG_AIACK] & 1)
-        && (best < 0 || int_level[best] < 7)) {
-        s->irq_bit = 16;
-        s->held = 0;
-        sh2_set_irl(&sat->master, 7, 0x50);
-        return;
+    /* external interrupts from the A-bus: 0 is the CD block, 12 the
+     * modem. Levels 7, 4 and 1 by groups of four (ST-097), all masked by
+     * IMS bit 15, and taken only while AIACK is 1; taking one sets it
+     * back to 0 (ST-097, AIACK): the program sets it again for the next. */
+    static const u8 ext_level[16] = { 7, 7, 7, 7, 4, 4, 4, 4, 1, 1, 1, 1, 1, 1, 1, 1 };
+    if ((s->ist >> 16) && !(s->ims & 0x8000) && (s->reg[REG_AIACK] & 1)) {
+        int ext = -1;
+        for (int n = 0; n < 16; n++)
+            if ((s->ist >> (16 + n)) & 1 && (ext < 0 || ext_level[n] > ext_level[ext]))
+                ext = n;
+        if (ext >= 0 && (best < 0 || int_level[best] < ext_level[ext])) {
+            s->irq_bit = 16 + ext;
+            s->held = 0;
+            sh2_set_irl(&sat->master, ext_level[ext], 0x50u + (unsigned)ext);
+            return;
+        }
     }
     /* only what is on the lines now is held: a request a higher one takes
      * the lines from goes back under the mask and the status. Baku Baku
@@ -85,7 +91,7 @@ void scu_irq_ack(saturn_t *sat, sh2_t *cpu)
     if (s->irq_bit >= 0) {
         s->ist &= ~(1u << s->irq_bit);
         s->held &= ~(1u << s->irq_bit);
-        if (s->irq_bit == 16)
+        if (s->irq_bit >= 16)
             s->reg[REG_AIACK] &= ~1u;
         update(sat);
     }
