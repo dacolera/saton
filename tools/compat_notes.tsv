@@ -7,7 +7,6 @@ Konami Antiques - MSX Collection Ultra Pack (Japan) (2M)	Funciona	Conferido à m
 Jung Rhythm (Japan)		Chega ao jogo e trava no meio da primeira fase.
 Kisuishou Densetsu Astal (Japan) (3A)		Trava na inicialização; a versão americana funciona.
 Photo Genic (Japan)		Tela preta: disputa entre as duas CPUs na inicialização, em análise.
-Pachi-Slot Kanzen Kouryaku Uni-Colle '97 - Universal Collection (Japan)		Tela preta: o jogo espera uma interrupção que ele mesmo desligou; causa em análise.
 Rockman X3 (Japan) (2M)	Funciona	Vídeos sem listras nem imagem duplicada desde o #170. O teste automático acaba na tela de título, que é quase toda escura; título, demonstração e fases conferidos à mão.
 NiGHTS into Dreams... (USA, Brazil)		Vídeos sem listras nem imagem duplicada desde o #170.
 Burning Rangers (USA)		Vídeos sem listras nem imagem duplicada desde o #170.
@@ -35,3 +34,11 @@ Strikers 1945 (Japan)	Funciona	O teste automático vê só tela preta, mas na ja
 Chaos Control Remix (Japan)	Funciona	O teste automático acaba numa tela escura; título, menus e jogo conferidos à mão.
 Aquazone - Desktop Life (Japan)		Tela preta do começo ao fim, conferida à mão.
 Scorcher (USA) (RE)	Trava	Entra na corrida e trava poucos segundos depois (conferido na TV).
+Dragon's Dream (Japan)	Precisa de periférico	Precisa do modem do Saturn (jogo online); para na tela que pede o modem (conferido na TV).
+Habitat II (Japan)	Precisa de periférico	Precisa do modem do Saturn (serviço online); para na tela que pede o modem (conferido na TV).
+Pad Nifty (Japan)	Precisa de periférico	Precisa do modem do Saturn (acesso ao NIFTY-Serve); para na tela que pede o modem (conferido na TV).
+Game Basic for SegaSaturn (Japan)	Precisa de periférico	Interpretador BASIC feito para o teclado do Saturn; abre em Ready e espera digitação (conferido na TV).
+MediaROMancer - DA - Daisuke Asakura (Japan)	Trava	Fica preso no logo da Fun House esperando dados do CD (conferido na TV).
+Ninkuu - Tsuyokina Yatsura no Daigekitotsu! (Japan)	Trava	A primeira luta congela depois de alguns segundos (conferido na TV).
+Pachi-Slot Kanzen Kouryaku Uni-Colle '97 - Universal Collection (Japan)	Tela preta	Tela quase preta: o jogo espera uma interrupção que ele mesmo desligou; causa em análise (conferido na TV).
+Shunsai (Japan)	Trava	A tela de escolha de modo não aceita nenhum botão e não mostra cursor (conferido na TV).

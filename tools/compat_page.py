@@ -20,10 +20,10 @@ STATUS = {
     "frozen": "Imagem parada",
     "black": "Tela preta",
     "anomaly": "Trava",
-    "needs": "Precisa de cartucho",
+    "needs": "Precisa de periférico",
     "crash": "Trava",
 }
-ORDER = ["Funciona", "Imagem parada", "Tela preta", "Trava", "Precisa de cartucho"]
+ORDER = ["Funciona", "Imagem parada", "Tela preta", "Trava", "Precisa de periférico"]
 
 PAL = ("Europe", "France", "Germany", "Spain", "Italy", "UK", "Australia",
        "Netherlands", "Sweden", "En,", "Fr,", "De,")
