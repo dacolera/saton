@@ -164,6 +164,8 @@ typedef struct cdblock {
 
     cd_file_t file[CD_MAX_FILES];
     int  nfiles;
+    u32  dir_fad, dir_size;    /* the current directory's record */
+    u32  first_fid;            /* file id of file[2]: read directory can move it */
 
     s64  timer;            /* drive cycles to the next sector step */
     u32  clock_frac;       /* CPU cycles not yet turned into drive cycles */

@@ -3303,6 +3303,19 @@ static void test_cdblock(void)
     CHECK_EQ(saturn_read(sat, 0x05898000, 4), 169);        /* FAD */
     CHECK_EQ(saturn_read(sat, 0x05898000, 4), 3000);       /* size */
     cd_command(sat, 0x0600, 0, 0, 0);
+
+    /* read directory: the same directory, held from a file id on (the
+     * Preview Sega Saturn demo loader waits for its EFLS) */
+    saturn_write(sat, 0x05890008, 0xFDFF, 2);          /* clear EFLS */
+    cd_command(sat, 0x7100, 0, 0x0000, 3);             /* from file 3: none left */
+    CHECK_EQ(saturn_read(sat, 0x05890008, 2) & 0x200, 0x200);
+    cd_command(sat, 0x7200, 0, 0, 0);
+    CHECK_EQ(saturn_read(sat, 0x0589001C, 2), 0);
+    CHECK_EQ(saturn_read(sat, 0x05890024, 2), 3);
+    cd_command(sat, 0x7100, 0, 0x0000, 2);             /* from file 2 again */
+    cd_command(sat, 0x7200, 0, 0, 0);
+    CHECK_EQ(saturn_read(sat, 0x0589001C, 2), 1);
+    CHECK_EQ(saturn_read(sat, 0x05890024, 2), 2);
     cd_command(sat, 0x7400, 0, 0x0100, 2);             /* read file 2 through filter 1 */
     spin(sat, 179000 * 4);
     CHECK_EQ(sat->cd.part_count[1], 2);                    /* 3000 bytes = 2 sectors */

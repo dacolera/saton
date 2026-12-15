@@ -287,19 +287,27 @@ static u32 le32(const u8 *p)
     return p[0] | ((u32)p[1] << 8) | ((u32)p[2] << 16) | ((u32)p[3] << 24);
 }
 
-static bool read_directory(cdblock_t *cd, u32 fad, u32 size)
+/* Holds the directory's own and parent records, then the records from file
+ * id first on, as many as the table takes (254). */
+static bool read_directory(cdblock_t *cd, u32 fad, u32 size, u32 first)
 {
     u8 sec[DISC_SECTOR_SIZE];
+    u32 id = 0;
 
     cd->nfiles = 0;
+    cd->dir_fad = fad;
+    cd->dir_size = size;
+    cd->first_fid = first;
     for (u32 done = 0; done < size; done += 2048, fad++) {
         if (!disc_read_sector(cd->disc, fad, sec))
             return false;
         const u8 *data = sec + (sec[15] == 2 ? 24 : 16);
-        for (unsigned off = 0; off < 2048 && data[off]; off += data[off]) {
+        for (unsigned off = 0; off < 2048 && data[off]; off += data[off], id++) {
             const u8 *rec = data + off;
             if (off + rec[0] > 2048 || cd->nfiles >= CD_MAX_FILES)
                 break;
+            if (id >= 2 && id < first)
+                continue;
             cd_file_t *f = &cd->file[cd->nfiles++];
             f->fad = le32(rec + 2) + 150;
             f->size = le32(rec + 10);
@@ -310,6 +318,16 @@ static bool read_directory(cdblock_t *cd, u32 fad, u32 size)
         }
     }
     return cd->nfiles > 0;
+}
+
+/* where a file id sits in the table, or -1 when it is not held */
+static int file_index(const cdblock_t *cd, u32 fid)
+{
+    u32 first = cd->first_fid < 2 ? 2 : cd->first_fid;
+    if (fid >= 2 && fid < first)
+        return -1;
+    u32 i = fid < 2 ? fid : fid - first + 2;
+    return i < (u32)cd->nfiles ? (int)i : -1;
 }
 
 static bool change_directory(cdblock_t *cd, u32 fid)
@@ -324,12 +342,13 @@ static bool change_directory(cdblock_t *cd, u32 fid)
         const u8 *pvd = sec + (sec[15] == 2 ? 24 : 16);
         if (pvd[0] != 1 || memcmp(pvd + 1, "CD001", 5))
             return false;
-        return read_directory(cd, le32(pvd + 156 + 2) + 150, le32(pvd + 156 + 10));
+        return read_directory(cd, le32(pvd + 156 + 2) + 150, le32(pvd + 156 + 10), 2);
     }
-    if (fid >= (u32)cd->nfiles || !(cd->file[fid].attr & 2))
+    int i = file_index(cd, fid);
+    if (i < 0 || !(cd->file[i].attr & 2))
         return false;
-    cd_file_t dir = cd->file[fid];
-    return read_directory(cd, dir.fad, dir.size);
+    cd_file_t dir = cd->file[i];
+    return read_directory(cd, dir.fad, dir.size, 2);
 }
 
 static void put_file_info(cdblock_t *cd, u32 fid)
@@ -338,8 +357,9 @@ static void put_file_info(cdblock_t *cd, u32 fid)
     cd_file_t f;
 
     memset(&f, 0, sizeof f);
-    if (fid < (u32)cd->nfiles)
-        f = cd->file[fid];
+    int i = file_index(cd, fid);
+    if (i >= 0)
+        f = cd->file[i];
     be_write(p, f.fad, 4);
     be_write(p + 4, f.size, 4);
     p[8] = f.unit; p[9] = f.gap; p[10] = f.fn; p[11] = f.attr;
@@ -806,11 +826,21 @@ static void execute(saturn_t *sat)
         hirq |= HIRQ_EFLS;
         break;
 
+    case 0x71: { /* read directory: the current one again, held from a file id on */
+        u32 first = ((u32)(c3 & 0xFF) << 16) | c4;
+        if (!cd->nfiles || !read_directory(cd, cd->dir_fad, cd->dir_size, first < 2 ? 2 : first))
+            report(cd, ST_REJECT);
+        else
+            report(cd, cd->status);
+        hirq |= HIRQ_EFLS;
+        break;
+    }
+
     case 0x72: /* get file system scope */
         cd->cr[0] = (u16)(shown_status(cd) << 8);
         cd->cr[1] = (u16)(cd->nfiles > 2 ? cd->nfiles - 2 : 0);
-        cd->cr[2] = 0x0100;
-        cd->cr[3] = 0x0002;
+        cd->cr[2] = (u16)(0x0100 | (cd->first_fid >> 16 & 0xFF));
+        cd->cr[3] = (u16)cd->first_fid;
         hirq |= HIRQ_EFLS;
         break;
 
@@ -819,7 +849,7 @@ static void execute(saturn_t *sat)
         cd->info_len = 0;
         if (fid == 0xFFFFFF) {
             for (u32 i = 2; i < CD_MAX_FILES; i++)
-                put_file_info(cd, i);
+                put_file_info(cd, cd->first_fid + i - 2);
         } else {
             put_file_info(cd, fid);
         }
@@ -833,8 +863,9 @@ static void execute(saturn_t *sat)
 
     case 0x74: { /* read file */
         u32 fid = ((u32)(c3 & 0xFF) << 16) | c4, offset = ((u32)(c1 & 0xFF) << 16) | c2;
-        if (fid >= (u32)cd->nfiles) { report(cd, ST_REJECT); break; }
-        const cd_file_t *f = &cd->file[fid];
+        int fi = file_index(cd, fid);
+        if (fi < 0) { report(cd, ST_REJECT); break; }
+        const cd_file_t *f = &cd->file[fi];
         cd->play_fad = cd->fad = f->fad + offset;
         cd->play_end = f->fad + (f->size + 2047) / 2048;
         cd->cd_conn = (u8)part;
