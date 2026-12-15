@@ -619,6 +619,14 @@ static void test_onchip(void)
     sh2_mem_write(&cpu, 0xFFFFFF14, 0, 4);
     CHECK_EQ(sh2_mem_read(&cpu, 0xFFFFFF14, 4), 0x10000);
     CHECK_EQ(sh2_mem_read(&cpu, 0xFFFFFF08, 4), 0);
+    /* FFFFFF1C reads the quotient; writing it back starts nothing */
+    sh2_mem_write(&cpu, 0xFFFFFF00, 10, 4);
+    sh2_mem_write(&cpu, 0xFFFFFF04, 130, 4);
+    CHECK_EQ(sh2_mem_read(&cpu, 0xFFFFFF1C, 4), 13);
+    sh2_mem_write(&cpu, 0xFFFFFF1C, 13, 4);
+    CHECK_EQ(sh2_mem_read(&cpu, 0xFFFFFF1C, 4), 13);
+    CHECK_EQ(sh2_mem_read(&cpu, 0xFFFFFF14, 4), 13);
+    CHECK_EQ(sh2_mem_read(&cpu, 0xFFFFFF10, 4), 0);
     /* division by zero raises OVF */
     sh2_mem_write(&cpu, 0xFFFFFF00, 0, 4);
     sh2_mem_write(&cpu, 0xFFFFFF04, 5, 4);
