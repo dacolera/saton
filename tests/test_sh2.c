@@ -1,5 +1,6 @@
 /* Tests for the SH-2 core and the Saturn bus. Programs are hand assembled. */
 #include "saturn.h"
+#include "sh1.h"
 #include "codecs.h"
 #include "hal.h"
 #include "gamedb.h"
@@ -3510,6 +3511,112 @@ static void cpu_tests(void)
     test_onchip();
 }
 
+/* The SH-1: memory map, ITU compare match with its interrupt, clocked
+ * synchronous SCI, auto request DMA and an edge triggered IRQ. */
+static u8 sh1_sent[8];
+static int sh1_nsent;
+static u8 sh1_shift(void *ctx, unsigned ch, u8 out)
+{
+    (void)ctx;
+    if (ch == 0 && sh1_nsent < 8)
+        sh1_sent[sh1_nsent++] = out;
+    return (u8)(out ^ 0xFF);
+}
+
+static void test_sh1(void)
+{
+    static u8 rom[0x10000];
+    static sh1_t c;
+    sh1_board_t board = { .sci_shift = sh1_shift };
+    u16 *code = NULL;
+    unsigned pc = 0x400;
+
+    memset(rom, 0, sizeof rom);
+    /* reset vector, stack at the top of on-chip RAM, IMIA0 (80) and IRQ3 (67) */
+    rom[2] = 0x04; rom[4] = 0x0F; rom[6] = 0x10;
+    rom[80 * 4 + 2] = 0x05;
+    rom[67 * 4 + 2] = 0x05; rom[67 * 4 + 3] = 0x40;
+    (void)code;
+#define OP(x) do { rom[pc] = (u8)((x) >> 8); rom[pc + 1] = (u8)(x); pc += 2; } while (0)
+    OP(0xE000);                 /* mov #0,r0 */
+    OP(0x400E);                 /* ldc r0,sr: interrupts open */
+    OP(0xAFFE);                 /* bra . */
+    OP(0x0009);
+    /* IMIA0: count in r8, clear IMFA (TSR0 at 0x5FFFF07), rte */
+    pc = 0x500;
+    OP(0x7801);                 /* add #1,r8 */
+    OP(0xD102);                 /* mov.l @(8,pc),r1 */
+    OP(0xE0F8);                 /* mov #-8,r0 */
+    OP(0x2100);                 /* mov.b r0,@r1 */
+    OP(0x002B);                 /* rte */
+    OP(0x0009);
+    rom[0x50C] = 0x05; rom[0x50D] = 0xFF; rom[0x50E] = 0xFF; rom[0x50F] = 0x07;
+    /* IRQ3: r9 += 1, rte */
+    pc = 0x540;
+    OP(0x7901);
+    OP(0x002B);
+    OP(0x0009);
+#undef OP
+    rom[0x2000] = 0x12; rom[0x2001] = 0x34;
+    sh1_init(&c, &board, rom);
+    sh1_reset(&c);
+    CHECK_EQ(c.cpu.pc, 0x400);
+    CHECK_EQ(c.cpu.r[15], 0x0F001000);
+
+    /* ROM shadows every 64K, RAM every 4K */
+    CHECK_EQ(sh2_mem_read(&c.cpu, 0x00012000, 2), 0x1234);
+    CHECK_EQ(sh2_mem_read(&c.cpu, 0x08002000, 2), 0x1234);
+    sh2_mem_write(&c.cpu, 0x0F000100, 0xCAFEBABE, 4);
+    CHECK_EQ(sh2_mem_read(&c.cpu, 0x0F001100, 4), 0xCAFEBABE);
+
+    /* ITU0 counts every cycle up to GRA = 99 and clears; IMIA0 at level 5 */
+    sh2_mem_write(&c.cpu, 0x05FFFF04, 0x20, 1);    /* TCR0: clear on GRA, clock/1 */
+    sh2_mem_write(&c.cpu, 0x05FFFF0A, 99, 2);      /* GRA0 */
+    sh2_mem_write(&c.cpu, 0x05FFFF06, 0xF9, 1);    /* TIER0: IMIEA */
+    sh2_mem_write(&c.cpu, 0x05FFFF88, 0x0050, 2);  /* IPRC: ITU0 at 5 */
+    sh2_mem_write(&c.cpu, 0x05FFFF00, 0xE1, 1);    /* TSTR: start 0 */
+    sh1_run(&c, 1000);
+    CHECK_EQ(c.cpu.r[8] >= 9 && c.cpu.r[8] <= 10, 1);
+    sh2_mem_write(&c.cpu, 0x05FFFF00, 0xE0, 1);
+
+    /* IRQ3 falling edge, taken once though the pin stays low */
+    sh2_mem_write(&c.cpu, 0x05FFFF8E, 0x0010, 2);  /* ICR: IRQ3 on the edge */
+    sh2_mem_write(&c.cpu, 0x05FFFF84, 0x0004, 2);  /* IPRA: IRQ3 at 4 */
+    sh1_set_irq(&c, 3, true);
+    sh1_run(&c, 200);
+    CHECK_EQ(c.cpu.r[9], 1);
+    sh1_set_irq(&c, 3, false);
+    sh1_set_irq(&c, 3, true);
+    sh1_run(&c, 200);
+    CHECK_EQ(c.cpu.r[9], 2);
+
+    /* SCI0 clocked synchronous on the internal clock: BRR 9 gives 4 x 10
+     * cycles a bit, 320 a byte; what comes back lands in RDR */
+    sh2_mem_write(&c.cpu, 0x05FFFEC0, 0x80, 1);    /* SMR0: clocked synchronous */
+    sh2_mem_write(&c.cpu, 0x05FFFEC1, 9, 1);       /* BRR0 */
+    sh2_mem_write(&c.cpu, 0x05FFFEC2, 0x30, 1);    /* SCR0: TE and RE */
+    CHECK_EQ(sh2_mem_read(&c.cpu, 0x05FFFEC4, 1) & 0x84, 0x84);
+    sh2_mem_write(&c.cpu, 0x05FFFEC3, 0x5A, 1);    /* TDR0 */
+    sh2_mem_write(&c.cpu, 0x05FFFEC4, 0x7F, 1);    /* TDRE written 0 */
+    CHECK_EQ(sh2_mem_read(&c.cpu, 0x05FFFEC4, 1) & 0xC4, 0x80); /* moved to the shifter */
+    sh1_run(&c, 300);
+    CHECK_EQ(sh1_nsent, 0);
+    sh1_run(&c, 40);
+    CHECK_EQ(sh1_nsent, 1);
+    CHECK_EQ(sh1_sent[0], 0x5A);
+    CHECK_EQ(sh2_mem_read(&c.cpu, 0x05FFFEC4, 1) & 0xC4, 0xC4);
+    CHECK_EQ(sh2_mem_read(&c.cpu, 0x05FFFEC5, 1), 0xA5);
+
+    /* DMAC channel 0, auto request, words from ROM to RAM */
+    sh2_mem_write(&c.cpu, 0x05FFFF40, 0x00002000, 4); /* SAR0 */
+    sh2_mem_write(&c.cpu, 0x05FFFF44, 0x0F000200, 4); /* DAR0 */
+    sh2_mem_write(&c.cpu, 0x05FFFF4A, 1, 2);          /* TCR0 */
+    sh2_mem_write(&c.cpu, 0x05FFFF48, 1, 2);          /* DMAOR: DME */
+    sh2_mem_write(&c.cpu, 0x05FFFF4E, 0x5C09, 2);     /* CHCR0: both increment, auto, word, DE */
+    CHECK_EQ(sh2_mem_read(&c.cpu, 0x0F000200, 2), 0x1234);
+    CHECK_EQ(sh2_mem_read(&c.cpu, 0x05FFFF4E, 2) & 2, 2); /* TE */
+}
+
 int main(void)
 {
     cpu_tests();
@@ -3528,6 +3635,7 @@ int main(void)
         puts("no translated code on this platform: those checks were skipped");
     }
     test_dasm();
+    test_sh1();
     test_saturn_bus();
     test_save_state();
     test_smpc();

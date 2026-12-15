@@ -43,6 +43,8 @@ typedef struct sh2 {
 
     bool sleeping;
     bool is_slave;
+    bool sh1;         /* an SH-1 (SH7034): 28 bit addresses, no cache and none of the
+                       * SH7604's on-chip modules, everything goes to the bus */
     bool nmi_pending;
     u8   irl_level;   /* external interrupt request, 0 = none */
     u8   irl_vector;

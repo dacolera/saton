@@ -657,6 +657,10 @@ static void bus_write(sh2_t *s, u32 addr, u32 value, unsigned size)
 u32 sh2_mem_read(sh2_t *s, u32 addr, unsigned size)
 {
     addr &= ~(u32)(size - 1);
+    if (s->sh1) {
+        s->idle.tracking = false;
+        return s->bus.read(s->bus.ctx, addr & 0x0FFFFFFF, size);
+    }
     switch (addr >> 29) {
     case 0: case 1: { /* cached and cache-through views of the same bus */
         const u8 *page = s->bus.rpage[(addr >> 19) & 0xFF];
@@ -710,6 +714,10 @@ void sh2_mem_write(sh2_t *s, u32 addr, u32 value, unsigned size)
 {
     addr &= ~(u32)(size - 1);
     s->idle.tracking = false;
+    if (s->sh1) {
+        s->bus.write(s->bus.ctx, addr & 0x0FFFFFFF, value, size);
+        return;
+    }
     switch (addr >> 29) {
     case 0: case 1: {
         u8 *page = s->bus.wpage[(addr >> 19) & 0xFF];
@@ -755,6 +763,8 @@ void sh2_mem_write(sh2_t *s, u32 addr, u32 value, unsigned size)
 /* Instruction fetch: the same read, kept out of the wait loop bookkeeping. */
 static inline u32 fetch16(sh2_t *s, u32 pc)
 {
+    if (s->sh1)
+        return s->bus.read(s->bus.ctx, pc & 0x0FFFFFFE, 2);
     const u8 *page = pc < 0x40000000u ? s->bus.rpage[(pc >> 19) & 0xFF] : NULL;
 
     if (page) {
