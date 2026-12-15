@@ -3488,6 +3488,16 @@ static void test_cd_audio(void)
         cdblock_tick(sat, 200000);
     CHECK_EQ(sat->cd.status & 0x0F, 0x01);
 
+    /* a play from where the drive stopped seeks back there first, even
+     * with bit 7 of the play mode set; one while it plays goes on */
+    cd_command(sat, 0x10FF, 0xFFFF, 0xFFFF, 0xFFFF);
+    CHECK_EQ(sat->cd.status & 0x0F, 0x04);
+    for (int i = 0; i < 3; i++)
+        cdblock_tick(sat, 200000);
+    CHECK_EQ(sat->cd.status & 0x0F, 0x03);
+    cd_command(sat, 0x10FF, 0xFFFF, 0xFFFF, 0xFFFF);
+    CHECK_EQ(sat->cd.status & 0x0F, 0x03);
+
     saturn_destroy(sat);
     remove(bin);
     remove(cue);
