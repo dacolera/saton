@@ -12,11 +12,21 @@ enum {
 
 static const u8 int_level[14] = { 15, 14, 13, 12, 11, 10, 9, 8, 8, 6, 6, 5, 3, 2 };
 
-/* Puts the highest priority pending, unmasked source on the master's IRL. */
+/* Puts the highest priority pending, unmasked source on the master's IRL.
+ * A source that has been put there stays pending until the master takes
+ * it: masking it afterwards, or writing 0 to its status bit, clears the
+ * status but not the request already handed over, which only the
+ * acknowledge (or a reset) drops. Programs rely on it: the BIOS mask
+ * change (SYS_CHGSCUIMSK) writes IST at the end of a long VBlank-IN
+ * handler, after VBlank-OUT came in with the CPU still masked, and
+ * Shunsai's frame change, which its VBlank-OUT handler does, would be
+ * lost; the file system library of Pachi-Slot Kanzen Kouryaku Uni-Colle
+ * '97 masks VBlank-OUT in the same line it comes in, and Photo Genic and
+ * the Japanese Astal stop on the same kind of turn. */
 static void update(saturn_t *sat)
 {
     scu_t *s = &sat->scu;
-    u32 pending = s->ist & ~s->ims & 0x3FFF;
+    u32 pending = (s->ist & ~s->ims & 0x3FFF) | s->held;
     int best = -1;
 
     for (int bit = 0; bit < 14; bit++)
@@ -34,6 +44,8 @@ static void update(saturn_t *sat)
         return;
     }
     s->irq_bit = best;
+    if (best >= 0)
+        s->held |= 1u << best;
     if (best >= 0)
         sh2_set_irl(&sat->master, int_level[best], 0x40u + (unsigned)best);
     else
@@ -67,6 +79,7 @@ void scu_irq_ack(saturn_t *sat, sh2_t *cpu)
         return; /* levels: they drop when the blank ends */
     if (s->irq_bit >= 0) {
         s->ist &= ~(1u << s->irq_bit);
+        s->held &= ~(1u << s->irq_bit);
         if (s->irq_bit == 16)
             s->reg[REG_AIACK] &= ~1u;
         update(sat);

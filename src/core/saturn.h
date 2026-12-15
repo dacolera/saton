@@ -65,6 +65,7 @@ typedef struct scu {
     scu_dsp_t dsp;
     u32 reg[0x34];         /* 0x00-0xCC, one entry per 32-bit register */
     u32 ims, ist;
+    u32 held;              /* sources handed to the master, pending until it takes them */
     int irq_bit;           /* source currently on the master's IRL lines, -1 = none */
     s32 dma_end[3];        /* master cycles until each level's end interrupt, 0 = none */
     s32 t1_left;           /* cycles until timer 1 reaches 0, 0 = not counting */
