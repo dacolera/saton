@@ -1187,6 +1187,32 @@ static void test_smpc(void)
     sat->smpc.dev[1] = SMPC_DEV_NONE;
     sat->smpc.pad1 = sat->smpc.pad2 = 0xFFFF;
 
+    /* the Saturn keyboard on port 2 (ST-TECH-45): ID 34, the pad buttons on
+     * their keys, then Make or Break and the key code, one change a read */
+    sat->smpc.dev[1] = SMPC_DEV_KEYBOARD;
+    sat->smpc.kb[0x1C >> 3] |= 1u << (0x1C & 7);       /* A, which is X too */
+    sat->smpc.kb[0x58 >> 3] |= 1u << (0x58 & 7);       /* Caps Lock */
+    static const u8 kb_want[3][6] = {
+        { 0xF1, 0x34, 0xFF, 0xB8, 0x0E, 0x1C },        /* A down */
+        { 0xF1, 0x34, 0xFF, 0xB8, 0x4E, 0x58 },        /* Caps down, locked */
+        { 0xF1, 0x34, 0xFF, 0xF8, 0x47, 0x1C },        /* A up */
+    };
+    for (int r = 0; r < 3; r++) {
+        if (r == 2)
+            memset(sat->smpc.kb, 0, sizeof sat->smpc.kb);
+        saturn_write(sat, 0x00100063, 1, 1);
+        saturn_write(sat, 0x00100001, 0, 1);
+        saturn_write(sat, 0x00100003, 0x0A, 1);
+        saturn_write(sat, 0x0010001F, 0x10, 1);
+        spin(sat, 5000);
+        while (saturn_read(sat, 0x00100063, 1))
+            spin(sat, 1000);
+        for (unsigned i = 0; i < 6; i++)
+            CHECK_EQ(saturn_read(sat, 0x00100021 + 2 * (4 + i), 1), kb_want[r][i]);
+    }
+    sat->smpc.dev[1] = SMPC_DEV_NONE;
+    memset(sat->smpc.kb, 0, sizeof sat->smpc.kb);
+
     /* peripheral data alone asked for at once as the blanking starts: with
      * the acquisition time optimized (OPE 0) the reply waits for
      * VBlank-OUT, without it (OPE 1) it comes in the same blanking */
