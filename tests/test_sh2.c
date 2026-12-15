@@ -1285,6 +1285,18 @@ static void test_scu_held_interrupt(void)
     saturn_write(sat, 0x25FE00A0, 0xBFFD, 4);
     CHECK_EQ(sat->master.irl_level, 0);
 
+    /* a higher request takes the lines: the one it took them from goes
+     * back under the mask, and once masked it is gone */
+    saturn_write(sat, 0x25FE00A0, 0xBFF6, 4);  /* VBlank-IN and timer 0 open */
+    scu_raise(sat, SCU_INT_TIMER0);
+    CHECK_EQ(sat->master.irl_level, 12);
+    scu_raise(sat, SCU_INT_VBLANK_IN);
+    CHECK_EQ(sat->master.irl_level, 15);
+    saturn_write(sat, 0x25FE00A0, 0xBFFE, 4);  /* timer 0 masked */
+    scu_irq_ack(sat, &sat->master);
+    CHECK_EQ(sat->master.irl_level, 0);
+    saturn_write(sat, 0x25FE00A4, 0, 4);
+
     saturn_destroy(sat);
 }
 

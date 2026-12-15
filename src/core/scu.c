@@ -40,12 +40,17 @@ static void update(saturn_t *sat)
     if (((s->ist >> 16) & 1) && !(s->ims & 0x8000) && (s->reg[REG_AIACK] & 1)
         && (best < 0 || int_level[best] < 7)) {
         s->irq_bit = 16;
+        s->held = 0;
         sh2_set_irl(&sat->master, 7, 0x50);
         return;
     }
+    /* only what is on the lines now is held: a request a higher one takes
+     * the lines from goes back under the mask and the status. Baku Baku
+     * Animal masks timer 0, whose handler it then drops, while VBlank-IN
+     * is being answered; holding timer 0 on, the CPU took it inside the
+     * VBlank-IN handler and returned into the BIOS. */
     s->irq_bit = best;
-    if (best >= 0)
-        s->held |= 1u << best;
+    s->held = best >= 0 ? 1u << best : 0;
     if (best >= 0)
         sh2_set_irl(&sat->master, int_level[best], 0x40u + (unsigned)best);
     else
