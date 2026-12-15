@@ -150,6 +150,10 @@ typedef struct cdblock {
     bool file_play, buffer_full, host_busy, hold_report;
     u8   cd_conn, last_buffer, auth;
     u8   busy_steps;       /* drive steps left reporting busy after a seek */
+    u8   pend_steps;       /* drive steps left before a finished play raises PEND */
+    bool pend_efls;        /* and EFLS with it: the play was a file read */
+    bool seek_reading;     /* the seek is over, the first sector not read yet: still answering seek */
+    s32  seek_hold;        /* master cycles still answering seek after that sector */
     u8   seek_steps;       /* drive steps left seeking before a play starts */
     int  get_size;                         /* bytes handed out per sector */
     int  put_size;                         /* bytes taken per sector written in */

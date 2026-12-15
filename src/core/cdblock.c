@@ -27,6 +27,12 @@ enum { XFER_NONE = 0, XFER_INFO, XFER_SECTORS, XFER_PUT };
  * of the 352 dot modes there are more CPU cycles to a sector, and
  * cdblock_tick scales them down to this clock first. */
 #define SECTOR_CYCLES 179000
+/* Steps from the last sector of a play to PEND: the CD block's own firmware
+ * pauses first and raises PEND some 14 ms after the sector. */
+#define PEND_STEPS 2
+/* Master cycles the block goes on answering seek after the first sector of
+ * a play is in the buffer (about 2 ms). */
+#define SEEK_HOLD_CYCLES 57000
 #define CLOCK_320     1708   /* CPU cycles per video line with the 320 dot clock */
 
 /* ---- drive state ---------------------------------------------------------- */
@@ -76,6 +82,8 @@ static void report(cdblock_t *cd, unsigned status)
 {
     if (cd->busy_steps && status != ST_REJECT && !(status & ST_PERIODIC))
         status &= ~0x0Fu; /* ST_BUSY, flags kept */
+    else if ((cd->seek_reading || cd->seek_hold > 0) && (status & 0x0F) == ST_PLAY)
+        status = (status & ~0x0Fu) | ST_SEEK; /* still seeking, to the host */
     cd->cr[0] = (u16)((status << 8) | ((cd->options & 0xF) << 4) | (cd->repcnt & 0xF));
     cd->cr[1] = (u16)((cd->ctrladdr << 8) | cd->track);
     cd->cr[2] = (u16)((cd->index << 8) | ((cd->fad >> 16) & 0xFF));
@@ -282,10 +290,12 @@ static void play_sector(saturn_t *sat)
             cd->repcnt++;
         cd->fad = cd->play_fad;
     } else if (cd->fad >= cd->play_end) {
-        cd->status = ST_PAUSE;
-        cd->hirq |= HIRQ_PEND;
-        if (cd->file_play)
-            cd->hirq |= HIRQ_EFLS;
+        /* the block reports the pause a step later and PEND a step after
+         * that (some 14 ms past the last sector). Hop Step Idol's file
+         * library, reading a one sector file, takes the read as still going
+         * while the block answers seek, and reads the file's header then. */
+        cd->pend_steps = PEND_STEPS;
+        cd->pend_efls = cd->file_play;
     }
     cdblock_update_irq(sat);
 }
@@ -460,6 +470,9 @@ static void execute(saturn_t *sat)
     }
 
     case 0x04: /* initialize CD system */
+        cd->pend_steps = 0;
+        cd->seek_reading = false;
+        cd->seek_hold = 0;
         if (c1 & 0x01) {
             /* software reset: the buffer, the filters and the connections
              * go back to how they were at power on. A program that left a
@@ -518,6 +531,9 @@ static void execute(saturn_t *sat)
         break;
 
     case 0x10: { /* play disc */
+        cd->pend_steps = 0;
+        cd->seek_reading = false;
+        cd->seek_hold = 0;
         u32 start = ((u32)(c1 & 0xFF) << 16) | c2, end = ((u32)(c3 & 0xFF) << 16) | c4;
         if (!cd->disc) { report(cd, ST_REJECT); break; }
 
@@ -549,6 +565,9 @@ static void execute(saturn_t *sat)
     }
 
     case 0x11: { /* seek disc */
+        cd->pend_steps = 0;
+        cd->seek_reading = false;
+        cd->seek_hold = 0;
         u32 pos = ((u32)(c1 & 0xFF) << 16) | c2;
         if (pos == 0xFFFFFF) {
             cd->status = ST_PAUSE;
@@ -872,6 +891,9 @@ static void execute(saturn_t *sat)
     }
 
     case 0x74: { /* read file */
+        cd->pend_steps = 0;
+        cd->seek_reading = false;
+        cd->seek_hold = 0;
         u32 fid = ((u32)(c3 & 0xFF) << 16) | c4, offset = ((u32)(c1 & 0xFF) << 16) | c2;
         int fi = file_index(cd, fid);
         if (fi < 0) { report(cd, ST_REJECT); break; }
@@ -1049,16 +1071,31 @@ void cdblock_tick(saturn_t *sat, int cycles)
         cd->timer = SECTOR_CYCLES;
         return;
     }
+    if (cd->seek_hold > 0)
+        cd->seek_hold -= cycles;
     if (cd->timer > 0)
         return;
     cd->timer += SECTOR_CYCLES;
     if (cd->busy_steps)
         cd->busy_steps--;
 
-    if (cd->status == ST_SEEK && cd->seek_steps && !--cd->seek_steps)
+    if (cd->pend_steps) {
+        cd->status = ST_PAUSE;
+        cd->seek_reading = false;
+        cd->seek_hold = 0;
+        if (!--cd->pend_steps)
+            cd->hirq |= cd->pend_efls ? HIRQ_PEND | HIRQ_EFLS : HIRQ_PEND;
+    } else if (cd->status == ST_SEEK && cd->seek_steps && !--cd->seek_steps) {
         cd->status = ST_PLAY;
-    else if (cd->status == ST_PLAY)
+        /* the block goes on answering seek through the first sector */
+        cd->seek_reading = true;
+    } else if (cd->status == ST_PLAY) {
         play_sector(sat);
+        if (cd->seek_reading) {
+            cd->seek_reading = false;
+            cd->seek_hold = SEEK_HOLD_CYCLES;
+        }
+    }
     if (cd->hold_report)
         cd->hold_report = false;
     else if (!cd->host_busy)
