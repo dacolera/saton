@@ -35,6 +35,7 @@ make -C "$root" -s deck
 ssh "$deck" 'mkdir -p ~/saton/library ~/saton/logs'
 scp -q "$root/build/deck/saton" "$root/tools/deck/saton.sh" "$deck:saton/"
 scp -q "$bios" "$deck:saton/bios.bin"
+ssh "$deck" 'chmod +x ~/saton/saton ~/saton/saton.sh'
 echo "Saton is in ~/saton on $deck; the command for a disc is ~/saton/saton.sh DISC"
 
 [ -n "$library" ] || exit 0
