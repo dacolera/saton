@@ -79,6 +79,8 @@ typedef struct sh2 {
     u16 frc, ocra, ocrb, ficr;                     /* FRT */
     u32 frt_acc;
     u8  ftcsr_read;            /* FTCSR flags read as 1: only those can be cleared */
+    u64 dmac_end[2];           /* DMAC: cycle at which each channel's transfer ends, 0 = none running */
+    u64 dmac_next;             /* the first of them, or ~0 */
     u8  chcr_te_read;          /* DMAC channels whose TE was read as 1: only those can
                                 * clear it */
     u8  frt_temp;              /* the FRT's byte buffer for its 16 bit registers */

@@ -704,6 +704,7 @@ static void test_onchip(void)
     sh2_mem_write(&cpu, 0xFFFFFF88, 1, 4);                   /* TCR0 */
     sh2_mem_write(&cpu, 0xFFFFFF8C, 0x5601, 4);              /* words, auto */
     CHECK_EQ(be_read(ram + 0x3000, 2), 0x1122);
+    cpu.cycles += 100;                                        /* let it end */
     sh2_mem_write(&cpu, 0xFFFFFF80, 0x2002, 4);
     sh2_mem_write(&cpu, 0xFFFFFF84, 0x3002, 4);
     sh2_mem_write(&cpu, 0xFFFFFF88, 3, 4);
@@ -713,6 +714,7 @@ static void test_onchip(void)
     sh2_mem_write(&cpu, 0xFFFFFF8C, 0x5601, 4);              /* now it goes */
     CHECK_EQ(be_read(ram + 0x3002, 4), 0x33445566);
     CHECK_EQ(be_read(ram + 0x3006, 2), 0x7788);
+    cpu.cycles += 100;
     sh2_mem_read(&cpu, 0xFFFFFF8C, 4);
     sh2_mem_write(&cpu, 0xFFFFFF8C, 0, 4);
     CHECK_EQ(sh2_mem_read(&cpu, 0xFFFFFF8C, 4), 0);
@@ -3284,6 +3286,10 @@ static void test_dmac(void)
     CHECK_EQ(be_read(&ram[0x3000], 4), 0x10111213);
     CHECK_EQ(be_read(&ram[0x3004], 4), 0x14151617);
     CHECK_EQ(ram[0x3008], 0);
+    /* TE comes when the bus cycles of the transfer are over (SH7604 9.3.5):
+     * eight bytes, each one read and one write */
+    CHECK_EQ(sh2_mem_read(&cpu, 0xFFFFFF8C, 4) & 3, 1);
+    cpu.cycles += 100;
     CHECK_EQ(sh2_mem_read(&cpu, 0xFFFFFF8C, 4) & 3, 3);   /* TE set */
     CHECK_EQ(sh2_mem_read(&cpu, 0xFFFFFF88, 4), 0);
     CHECK_EQ(sh2_mem_read(&cpu, 0xFFFFFF84, 4), 0x3008);
@@ -3298,6 +3304,8 @@ static void test_dmac(void)
     sh2_mem_write(&cpu, 0xFFFFFF88, 1, 4);
     sh2_mem_write(&cpu, 0xFFFFFFB0, 1, 4);
     sh2_mem_write(&cpu, 0xFFFFFF8C, 0x5205, 4);  /* same, with interrupt enable */
+    cpu.cycles += 100;
+    sh2_mem_read(&cpu, 0xFFFFFF8C, 4);           /* the CPU sees the end */
     step(1); CHECK_EQ(cpu.pc, 0x1600); CHECK_EQ((cpu.sr >> 4) & 0xF, 3);
 }
 

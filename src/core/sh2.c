@@ -11,6 +11,7 @@
 #define SR_M SH2_SR_M
 
 static int exec(sh2_t *s, u16 op);
+static inline void dmac_tick(sh2_t *s);
 
 /* ------------------------------------------------------------------------
  * On-chip peripherals (0xFFFFFE00-0xFFFFFFFF)
@@ -131,6 +132,7 @@ static u8 onchip_read8(sh2_t *s, unsigned off)
         return s->io[off];
     case IO_DMAC + 0x0F:
     case IO_DMAC + 0x1F:
+        dmac_tick(s);
         if (s->io[off] & 2)
             s->chcr_te_read |= (u8)(1u << ((off - IO_DMAC) >> 4));
         return s->io[off];
@@ -293,8 +295,45 @@ static u32 onchip_read(sh2_t *s, unsigned off, unsigned size)
     return v;
 }
 
-/* DMAC: two channels. Transfers run to completion at once, whatever the
- * request source is (auto request or the external DREQ lines). */
+/* DMAC: two channels. The data is moved at once, whatever the request
+ * source is (auto request or the external DREQ lines), but the transfer
+ * ends, with TE and its interrupt, only after the time the bus cycles it
+ * is made of take. The DMAC's bus cycles wait as the CPU's do (SH7604
+ * hardware manual, 9.3.5), and in dual address mode every unit is a read
+ * and a write. The SGL's master sends each command to the slave's queue
+ * through channel 0 and waits for TE before the next one; ended at once,
+ * the master filled the queue faster than the slave could empty it when a
+ * long load had left it frames behind, overwrote commands the slave had
+ * not read yet, and Ryouko no Oshaberi Room's gallery broke the slave's
+ * polygon lists and then all of high work RAM. */
+static inline unsigned dmac_access(const sh2_t *s, u32 addr, unsigned size, bool write)
+{
+    unsigned page = (addr >> 19) & 0xFF, k = (size > 4 ? 4 : size) >> 1; /* 1, 2, 4 -> 0, 1, 2 */
+    return 1u + (write ? s->bus.wcost[k][page] : s->bus.rcost[k][page]);
+}
+
+static void dmac_settle(sh2_t *s)
+{
+    s->dmac_next = ~0ull;
+    for (unsigned ch = 0; ch < 2; ch++) {
+        if (!s->dmac_end[ch])
+            continue;
+        if (s->cycles >= s->dmac_end[ch]) {
+            s->dmac_end[ch] = 0;
+            s->io[IO_DMAC + ch * 0x10 + 15] |= 2; /* TE: transfer ended */
+            s->irq_stale = true;
+        } else if (s->dmac_end[ch] < s->dmac_next) {
+            s->dmac_next = s->dmac_end[ch];
+        }
+    }
+}
+
+static inline void dmac_tick(sh2_t *s)
+{
+    if (s->cycles >= s->dmac_next)
+        dmac_settle(s);
+}
+
 static void dmac_run(sh2_t *s)
 {
     static const u8 unit[4] = { 1, 2, 4, 4 };
@@ -305,17 +344,19 @@ static void dmac_run(sh2_t *s)
     for (unsigned ch = 0; ch < 2; ch++) {
         u8 *r = &s->io[IO_DMAC + ch * 0x10];
         u32 chcr = be_read(r + 12, 4);
-        if ((chcr & 3) != 1) /* DE set and TE clear */
+        if ((chcr & 3) != 1 || s->dmac_end[ch]) /* DE set and TE clear, not already running */
             continue;
 
         u32 src = be_read(r, 4), dst = be_read(r + 4, 4);
         u32 count = be_read(r + 8, 4) & 0xFFFFFF;
         unsigned size = unit[(chcr >> 10) & 3];
         unsigned sm = (chcr >> 12) & 3, dm = (chcr >> 14) & 3;
+        u64 time = 0;
 
         if (count == 0)
             count = 0x1000000;
         while (count--) {
+            time += dmac_access(s, src, size, false) + dmac_access(s, dst, size, true);
             bus_write(s, dst, bus_read(s, src, size), size);
             if (sm == 1) src += size; else if (sm == 2) src -= size;
             if (dm == 1) dst += size; else if (dm == 2) dst -= size;
@@ -323,7 +364,9 @@ static void dmac_run(sh2_t *s)
         be_write(r, src, 4);
         be_write(r + 4, dst, 4);
         be_write(r + 8, 0, 4);
-        be_write(r + 12, chcr | 2, 4); /* TE: transfer ended */
+        s->dmac_end[ch] = s->cycles + (time ? time : 1);
+        if (s->dmac_end[ch] < s->dmac_next)
+            s->dmac_next = s->dmac_end[ch];
     }
 }
 
@@ -930,6 +973,8 @@ static void standby_exit(sh2_t *s)
     memset(&s->io[IO_DMAC + 0x1C], 0, 4); /* CHCR1 */
     memset(&s->io[IO_DMAOR], 0, 4);
     s->chcr_te_read = 0;
+    s->dmac_end[0] = s->dmac_end[1] = 0;
+    s->dmac_next = ~0ull;
     s->irq_stale = true;
 }
 
@@ -1449,6 +1494,8 @@ void sh2_reset(sh2_t *s)
     s->irl_level = s->irl_vector = 0;
     s->dvsr = s->dvdnt = s->dvcr = s->vcrdiv = s->dvdnth = s->dvdntl = 0;
     s->divu_done = 0;
+    s->dmac_end[0] = s->dmac_end[1] = 0;
+    s->dmac_next = ~0ull;
     s->irq_stale = true;
     s->io[IO_BRR] = s->io[IO_TDR] = 0xFF;
     s->io[IO_SSR] = SSR_TDRE | SSR_TEND;
@@ -1613,6 +1660,19 @@ int sh2_idle_check(sh2_t *s)
 
 unsigned sh2_idle_limit(const sh2_t *s)
 {
+    /* a loop waiting for a DMAC transfer to end is not skipped past it */
+    if (s->dmac_next != ~0ull) {
+        u64 left = s->dmac_next > s->cycles ? s->dmac_next - s->cycles : 0;
+        unsigned turn = s->sleeping ? 1u : (unsigned)s->idle.cycles;
+        u64 turns = turn ? left / turn + 1 : 1;
+        unsigned lim = turns < 0xFFFFFFFFull ? (unsigned)turns : 0xFFFFFFFFu;
+        if (!s->sleeping && s->idle.counting && s->idle.countdown >= 0) {
+            u32 r = s->r[s->idle.countdown];
+            u32 c = r > 1 ? r - 1 : 0;
+            return c < lim ? c : lim;
+        }
+        return lim;
+    }
     if (s->sleeping || !s->idle.counting || s->idle.countdown < 0)
         return 0xFFFFFFFFu;
     u32 left = s->r[s->idle.countdown];
@@ -1629,6 +1689,7 @@ void sh2_idle_skip(sh2_t *s, unsigned turns)
     frt_tick(s, cyc);
     wdt_tick(s, cyc);
     s->cycles += cyc;
+    dmac_tick(s);
 }
 
 static inline int step(sh2_t *s)
@@ -1641,6 +1702,7 @@ static inline int step(sh2_t *s)
         frt_tick(s, (unsigned)cyc);
         wdt_tick(s, (unsigned)cyc);
         s->cycles += (u64)cyc;
+        dmac_tick(s);
         return cyc;
     }
     s->bus_touched = false;
@@ -1674,6 +1736,7 @@ static inline int step(sh2_t *s)
     frt_tick(s, (unsigned)cyc);
     wdt_tick(s, (unsigned)cyc);
     s->cycles += (u64)cyc;
+    dmac_tick(s);
     s->executed++;
     /* An SCU transfer holds the bus: what runs from the cache goes on,
      * the first access past it waits for the rest of the transfer. The
