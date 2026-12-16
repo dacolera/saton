@@ -44,7 +44,7 @@ Ninkuu - Tsuyokina Yatsura no Daigekitotsu! (Japan)	Funciona	O congelamento da l
 King of Fighters '95, The (Europe)	Funciona	O cartucho ROM do jogo entrou no #194 e o ruído no áudio das lutas foi corrigido no #195; conferido na TV. Precisa do despejo mpr-18811-mx.ic1 ao lado da BIOS.
 Ultraman - Hikari no Kyojin Densetsu (Japan)	Funciona	O cartucho ROM do jogo entrou no #194; conferido na TV. Precisa do despejo mpr-19367-mx.ic1 ao lado da BIOS e da RAM de backup formatada.
 Deroon Dero Dero (Japan) (1M)	Funciona	Tela preta desde o #198 (corrida na fila de comandos entre as CPUs); resolvido no #210, conferido na TV.
-Ryouko no Oshaberi Room (Japan)	Funciona	Tela preta desde o #198; resolvido no #208.
+Ryouko no Oshaberi Room (Japan)	Funciona	Tela preta desde o #198; resolvido no #208. A galeria Roommate travava ao escolher um item; resolvido no #217. Sair da galeria pelo EXIT ainda deixa a tela preta.
 Destruction Derby (Europe)	Funciona	Corrida travava desde o #202 (escravo preso no VBlank); resolvido no #208, conferido na TV.
 PGA Tour 97 (USA)	Funciona	No fim do teste estava no menu de configurações, que espera outra escolha além de Start e A.
 Lunar - Silver Star Story Complete (Japan)	Precisa de periférico	O jogo pede o cartão de vídeo (Movie Card) ou um Hi-Saturn e não passa dessa mensagem sem ele.
