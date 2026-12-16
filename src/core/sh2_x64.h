@@ -180,6 +180,11 @@ static int jit_budget(const sh2_t *s)
         if (f < left)
             left = f < 0 ? 0 : f;
     }
+    if (s->dmac_next != ~0ull) { /* up to the end of a DMAC transfer */
+        s64 d = s->dmac_next > s->cycles ? (s64)(s->dmac_next - s->cycles) : 0;
+        if (d < left)
+            left = d;
+    }
     if (s->wdt_div) { /* up to the watchdog's next wrap around */
         s64 w = (s64)(0xFF - s->io[IO_WTCNT]) * s->wdt_div + ((s64)s->wdt_div - (s64)s->wdt_acc);
         if (w < left)
@@ -200,6 +205,7 @@ static void jit_commit(sh2_t *s)
             frt_count(s); /* plain counts, or the event the budget ended at */
     }
     wdt_tick(s, used);
+    dmac_tick(s);
     s->jit_start = s->jit_left;
 }
 
