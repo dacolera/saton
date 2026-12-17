@@ -26,6 +26,11 @@ hal_file_t *hal_file_open(const char *path, char *err, size_t errcap);
 int64_t hal_file_size(hal_file_t *f);
 /* Reads exactly len bytes at offset; false when that is not possible. */
 bool hal_file_read(hal_file_t *f, uint64_t offset, void *buf, size_t len);
+/* Reads the whole file into memory now, so that later reads never wait on
+ * the drive (a disc image on a spinning disk can take 100 ms a seek, more
+ * over a network share). False when it could not: reads then go to the
+ * file as before. */
+bool hal_file_preload(hal_file_t *f);
 void hal_file_close(hal_file_t *f);
 
 /* Diagnostics for whoever is running the emulator; one line per call. */
