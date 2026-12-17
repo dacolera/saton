@@ -6,6 +6,7 @@
 #include "sound.h"
 #include "control.h"
 #include "gamedb.h"
+#include "osd.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -32,6 +33,8 @@ static void usage(void)
         "  --frames N   run until video frame N instead of counting instructions\n"
         "  --window     open a window and play (Esc quits)\n"
         "               arrows, Enter = Start, Z X C = A B C, A S D = X Y Z, Q W = L R\n"
+        "               save states: F2 save, F4 load, F6 and F7 the slot (1 to 9) down\n"
+        "               and up; on a controller Select with R, L, right and left\n"
         "  --fullscreen like --window, covering the whole screen\n"
         "  --aspect A   4:3 (default, bars at the sides of a wider screen) or fill\n"
         "               (stretched over the whole screen)\n"
@@ -232,6 +235,63 @@ static void preload_disc(disc_t *d)
     if (n > 0)
         fprintf(stderr, "disc: %lld MB read into memory in %.1f s\n", (long long)(n >> 20),
                 (double)(b.tv_sec - a.tv_sec) + (double)(b.tv_nsec - a.tv_nsec) / 1e9);
+}
+
+/* Save states of play: a file a slot for each disc, in the user's data
+ * directory next to the backup RAM ("Name (USA).state1"). */
+#define STATE_SLOTS 9
+
+static bool play_state_path(const char *disc, int slot, char *out, size_t cap)
+{
+    const char *base = disc ? strrchr(disc, '/') : NULL;
+    base = base ? base + 1 : disc ? disc : "bios";
+    const char *dot = strrchr(base, '.');
+    int len = dot && dot != base ? (int)(dot - base) : (int)strlen(base);
+    char name[512];
+    snprintf(name, sizeof name, "%.*s.state%d", len, base, slot);
+    return hal_data_path(name, out, cap);
+}
+
+/* Does what the player asked for (HAL_ACTION_*) and says so on the screen.
+ * Returns true when a state was loaded. Loading keeps the backup RAM as it
+ * is now: a game saved after the state was made stays saved. */
+static bool play_state_actions(saturn_t *sat, const char *disc, unsigned actions,
+                               int *slot, osd_t *osd)
+{
+    char msg[32], path[1024], err[256] = "";
+    bool loaded = false;
+    if (actions & HAL_ACTION_NEXT_SLOT)
+        *slot = *slot % STATE_SLOTS + 1;
+    if (actions & HAL_ACTION_PREV_SLOT)
+        *slot = (*slot + STATE_SLOTS - 2) % STATE_SLOTS + 1;
+    snprintf(msg, sizeof msg, "SLOT %d", *slot);
+    if (!(actions & (HAL_ACTION_SAVE_STATE | HAL_ACTION_LOAD_STATE))) {
+        osd_show(osd, msg, 120);
+        return false;
+    }
+    if (!play_state_path(disc, *slot, path, sizeof path)) {
+        fprintf(stderr, "state: no data directory to keep it in\n");
+        snprintf(msg, sizeof msg, "STATE %d FAILED", *slot);
+    } else if (actions & HAL_ACTION_SAVE_STATE) {
+        bool ok = saturn_state_save(sat, path, err, sizeof err);
+        fprintf(stderr, "state: %s\n", ok ? path : err);
+        snprintf(msg, sizeof msg, "STATE %d %s", *slot, ok ? "SAVED" : "FAILED");
+    } else {
+        hal_file_t *f = hal_file_open(path, err, sizeof err);
+        if (!f) {
+            snprintf(msg, sizeof msg, "STATE %d EMPTY", *slot);
+        } else {
+            hal_file_close(f);
+            static u8 backup[sizeof sat->backup];
+            memcpy(backup, sat->backup, sizeof backup);
+            loaded = saturn_state_load(sat, path, err, sizeof err);
+            memcpy(sat->backup, backup, sizeof backup);
+            fprintf(stderr, "state: %s\n", loaded ? path : err);
+            snprintf(msg, sizeof msg, "STATE %d %s", *slot, loaded ? "LOADED" : "FAILED");
+        }
+    }
+    osd_show(osd, msg, 120);
+    return loaded;
 }
 
 int main(int argc, char **argv)
@@ -548,6 +608,9 @@ int main(int argc, char **argv)
         wav_header(wav_file, 0);
     }
 
+    static osd_t osd;
+    int state_slot = 1;
+
     clock_t t0 = clock();
     u64 cycles = 0;
     u64 executed = 0;
@@ -601,9 +664,18 @@ int main(int argc, char **argv)
         hal_input_t in = { .keys = 0xFFFF, .all = 0xFFFF, .pad = { 0xFFFF, 0xFFFF },
                            .analog = { { 128, 128, 0, 0 }, { 128, 128, 0, 0 } } };
         if (win) {
-            hal_video_present(win, sat->vdp2.out, VDP2_MAX_W, sat->vdp2.out_w, sat->vdp2.out_h);
+            hal_video_present(win, osd_frame(&osd, sat->vdp2.out, VDP2_MAX_W, sat->vdp2.out_w,
+                                             sat->vdp2.out_h),
+                              VDP2_MAX_W, sat->vdp2.out_w, sat->vdp2.out_h);
             if (!hal_input_poll(win, &in))
                 break;
+            /* in control mode the states are the controller's business */
+            if (in.actions && !ctl && play_state_actions(sat, disc, in.actions, &state_slot, &osd)) {
+                /* the state brought its own frame count back */
+                shown = sat->vdp2.frame;
+                if (stall_since > shown)
+                    stall_since = shown;
+            }
         }
         /* with something on port 2 the controllers split between the ports,
          * otherwise they all play on port 1 with the keyboard; with the
@@ -686,6 +758,7 @@ window_closed:
     }
     control_close(ctl);
     hal_video_close(win);
+    osd_free(&osd);
     if (*backup_path && memcmp(sat->backup, backup_saved, sizeof backup_saved) &&
         !hal_file_save(backup_path, sat->backup, sizeof sat->backup))
         fprintf(stderr, "backup RAM: cannot write %s\n", backup_path);
