@@ -9,10 +9,13 @@
  *   Start                              Start
  *   d-pad or left stick                directions
  *   Select and Start held for a second  quit (the Saturn has no Select)
+ *   Select with R, L, right, left      save state, load state, next and
+ *                                      previous slot (see pad_state_shift)
  */
 #define _DEFAULT_SOURCE
 
 #include "gamepad.h"
+#include "hal.h"
 
 #include <dirent.h>
 #include <errno.h>
@@ -54,6 +57,7 @@ struct gamepads {
     int nknown;
     double combo_since;          /* Select and Start held since then, 0 = not */
     bool quit;
+    unsigned actions;            /* HAL_ACTION_* not yet handed over */
 };
 
 static bool key(const pad_state_t *s, int code)
@@ -102,6 +106,25 @@ static bool trigger(const pad_state_t *s, int i)
     if (!s->has_abs[i] || s->max[i] <= s->rest[i])
         return false;
     return s->value[i] - s->rest[i] > (s->max[i] - s->rest[i]) / 2;
+}
+
+unsigned pad_state_shift(pad_state_t *s, u16 *bits)
+{
+    u16 down = (u16)~*bits;
+    if (!key(s, BTN_SELECT)) {
+        s->shifted &= down;
+        *bits |= s->shifted;
+        return 0;
+    }
+    u16 fresh = (u16)(down & ~s->shifted);
+    s->shifted = down;
+    *bits = 0xFFFF;
+    unsigned a = 0;
+    if (fresh & 0x0080) a |= HAL_ACTION_SAVE_STATE; /* R */
+    if (fresh & 0x0008) a |= HAL_ACTION_LOAD_STATE; /* L */
+    if (fresh & 0x8000) a |= HAL_ACTION_NEXT_SLOT;  /* right */
+    if (fresh & 0x4000) a |= HAL_ACTION_PREV_SLOT;  /* left */
+    return a;
 }
 
 u16 pad_state_bits(const pad_state_t *s)
@@ -389,6 +412,7 @@ int gamepads_poll(gamepads_t *g, u16 *all, u16 pad[2], u8 analog[2][4])
             continue;
         }
         u16 bits = pad_state_bits(&d->s);
+        g->actions |= pad_state_shift(&d->s, &bits);
         *all &= bits;
         if (i < 2) {
             pad[i] = bits;
@@ -413,4 +437,13 @@ int gamepads_poll(gamepads_t *g, u16 *all, u16 pad[2], u8 analog[2][4])
 bool gamepads_quit(const gamepads_t *g)
 {
     return g && g->quit;
+}
+
+unsigned gamepads_actions(gamepads_t *g)
+{
+    if (!g)
+        return 0;
+    unsigned a = g->actions;
+    g->actions = 0;
+    return a;
 }

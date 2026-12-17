@@ -20,7 +20,7 @@ PLATFORM_OBJ := $(SYS_OBJ) $(B)/src/platform/$(PLATFORM)/x11.o \
                 $(B)/src/platform/$(PLATFORM)/gamepad.o $(B)/src/platform/$(PLATFORM)/ctl.o
 
 # What every front end shares; no operating system calls either.
-FRONT_OBJ := $(B)/src/front/sound.o $(B)/src/front/png.o $(B)/src/front/control.o
+FRONT_OBJ := $(B)/src/front/sound.o $(B)/src/front/png.o $(B)/src/front/control.o $(B)/src/front/osd.o
 
 HEADERS := $(wildcard src/core/*.h src/hal/*.h src/front/*.h src/platform/$(PLATFORM)/*.h)
 

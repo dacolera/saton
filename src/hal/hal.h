@@ -123,7 +123,16 @@ typedef struct hal_input {
     uint8_t  kb[32];        /* keys held on the keyboard, one bit each by the
                              * Saturn keyboard's key code (ST-TECH-45): bit
                              * code & 7 of byte code >> 3 */
+    unsigned actions;       /* HAL_ACTION_* asked for since the last poll */
 } hal_input_t;
+
+/* What the player asks of the emulator rather than of the game: F2 save,
+ * F4 load, F6 and F7 the slot down and up on the keyboard; on a controller
+ * Select held with R, L, right and left (the Saturn has no Select). */
+#define HAL_ACTION_SAVE_STATE 0x1
+#define HAL_ACTION_LOAD_STATE 0x2
+#define HAL_ACTION_NEXT_SLOT  0x4
+#define HAL_ACTION_PREV_SLOT  0x8
 
 /* Handles pending events, fills in the input and returns false once the
  * user asked to quit. */

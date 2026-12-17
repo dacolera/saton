@@ -1,5 +1,6 @@
 /* Tests of the controller layout: kernel events in, Saturn pad bits out. */
 #include "../src/platform/linux/gamepad.h"
+#include "hal.h"
 
 #include <linux/input.h>
 #include <stdio.h>
@@ -136,6 +137,51 @@ int main(void)
     s.value[0] = 0;
     press(&s, BTN_TL2, 1);
     CHECK_ANALOG(128, 128, 0, 255);
+
+
+    /* Select is a shift: R, L, right and left ask for the save state
+     * actions and do not reach the game, then or later while held */
+    {
+        pad_state_t p;
+        make(&p, true);
+        u16 bits;
+        unsigned a;
+#define SHIFT(want_bits, want_actions) do { \
+            bits = pad_state_bits(&p); a = pad_state_shift(&p, &bits); checks++; \
+            if (bits != (u16)(want_bits) || a != (unsigned)(want_actions)) { failures++; \
+                printf("FAIL %s:%d: shift %04X %X, expected %04X %X\n", __FILE__, __LINE__, \
+                       bits, a, (u16)(want_bits), (unsigned)(want_actions)); } \
+        } while (0)
+        press(&p, BTN_TR2, 1);
+        SHIFT(~(1 << 7), 0);                     /* R alone is the game's */
+        press(&p, BTN_TR2, 0);
+        press(&p, BTN_SELECT, 1);
+        SHIFT(0xFFFF, 0);
+        press(&p, BTN_TR2, 1);
+        SHIFT(0xFFFF, HAL_ACTION_SAVE_STATE);    /* once, when pressed */
+        SHIFT(0xFFFF, 0);
+        press(&p, BTN_TL2, 1);
+        SHIFT(0xFFFF, HAL_ACTION_LOAD_STATE);
+        press(&p, BTN_DPAD_RIGHT, 1);
+        SHIFT(0xFFFF, HAL_ACTION_NEXT_SLOT);
+        press(&p, BTN_DPAD_RIGHT, 0);
+        press(&p, BTN_DPAD_LEFT, 1);
+        SHIFT(0xFFFF, HAL_ACTION_PREV_SLOT);
+        press(&p, BTN_DPAD_LEFT, 0);
+        press(&p, BTN_TL2, 0);
+        press(&p, BTN_START, 1);
+        SHIFT(0xFFFF, 0);                        /* Start with Select: quitting */
+        press(&p, BTN_START, 0);
+        press(&p, BTN_SELECT, 0);
+        SHIFT(0xFFFF, 0);                        /* R still held: kept from the game */
+        press(&p, BTN_A, 1);
+        SHIFT((u16)~(1 << 8), 0);                /* what is pressed now is the game's */
+        press(&p, BTN_TR2, 0);
+        SHIFT((u16)~(1 << 8), 0);
+        press(&p, BTN_TR2, 1);
+        SHIFT((u16)~((1 << 8) | (1 << 7)), 0);   /* R again, let go in between */
+#undef SHIFT
+    }
 
     printf("%d checks, %d failures\n", checks, failures);
     return failures != 0;

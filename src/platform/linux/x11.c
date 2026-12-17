@@ -37,6 +37,10 @@ enum { ATOM_ATOM = 4, ATOM_STRING = 31, ATOM_WM_NAME = 39 };
 #define KEYSYM_DOWN   0xFF54
 #define KEYSYM_RETURN 0xFF0D
 #define KEYSYM_ESCAPE 0xFF1B
+#define KEYSYM_F2     0xFFBF
+#define KEYSYM_F4     0xFFC1
+#define KEYSYM_F6     0xFFC3
+#define KEYSYM_F7     0xFFC4
 
 struct hal_video {
     int  fd;
@@ -58,6 +62,7 @@ struct hal_video {
     u8   kb[32];            /* keys held, by Saturn keyboard code */
     bool kb_whole;          /* the keyboard is the game's: Esc does not quit */
     bool quit;
+    unsigned actions;       /* HAL_ACTION_* from the keyboard, not yet handed over */
     u8   in[4096];          /* bytes read ahead of the event parser */
     int  in_len;
     struct timespec next_frame;
@@ -179,6 +184,11 @@ static void set_button(hal_video_t *w, u32 keysym, bool down)
     case 'd':           bit = 0x0010; break; /* Z */
     case 'q':           bit = 0x0008; break; /* L */
     case KEYSYM_ESCAPE: if (down && !w->kb_whole) w->quit = true; return;
+    /* with the Saturn keyboard on a port these keys are the game's */
+    case KEYSYM_F2: if (down && !w->kb_whole) w->actions |= HAL_ACTION_SAVE_STATE; return;
+    case KEYSYM_F4: if (down && !w->kb_whole) w->actions |= HAL_ACTION_LOAD_STATE; return;
+    case KEYSYM_F6: if (down && !w->kb_whole) w->actions |= HAL_ACTION_PREV_SLOT; return;
+    case KEYSYM_F7: if (down && !w->kb_whole) w->actions |= HAL_ACTION_NEXT_SLOT; return;
     default:            return;
     }
     if (down) w->pad &= (u16)~bit;
@@ -640,6 +650,8 @@ bool hal_input_poll(hal_video_t *w, hal_input_t *in)
     in->keys = w->pad;
     memcpy(in->kb, w->kb, sizeof in->kb);
     in->count = gamepads_poll(w->pads, &in->all, in->pad, in->analog);
+    in->actions = w->actions | gamepads_actions(w->pads);
+    w->actions = 0;
     if (gamepads_quit(w->pads))
         w->quit = true;
     return !w->quit;
