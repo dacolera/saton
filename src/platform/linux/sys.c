@@ -10,6 +10,7 @@
 #include <sched.h>
 #include <semaphore.h>
 #include <signal.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -23,6 +24,7 @@
 struct hal_file {
     FILE *f;
     int64_t size;
+    uint8_t *mem;           /* the whole file, once preloaded */
 };
 
 hal_file_t *hal_file_open(const char *path, char *err, size_t errcap)
@@ -48,9 +50,39 @@ int64_t hal_file_size(hal_file_t *f)
 
 bool hal_file_read(hal_file_t *f, uint64_t offset, void *buf, size_t len)
 {
+    if (f->mem) {
+        if (offset > (uint64_t)f->size || len > (uint64_t)f->size - offset)
+            return false;
+        memcpy(buf, f->mem + offset, len);
+        return true;
+    }
     if (fseeko(f->f, (off_t)offset, SEEK_SET) != 0)
         return false;
     return fread(buf, 1, len, f->f) == len;
+}
+
+bool hal_file_preload(hal_file_t *f)
+{
+    if (!f || f->mem || f->size <= 0 || (uint64_t)f->size > SIZE_MAX)
+        return false;
+    uint8_t *m = malloc((size_t)f->size);
+    if (!m)
+        return false;
+    int fd = fileno(f->f);
+    posix_fadvise(fd, 0, 0, POSIX_FADV_SEQUENTIAL);
+    int64_t at = 0;
+    while (at < f->size) {
+        ssize_t n = pread(fd, m + at, (size_t)(f->size - at), (off_t)at);
+        if (n < 0 && errno == EINTR)
+            continue;
+        if (n <= 0) {
+            free(m);
+            return false;
+        }
+        at += n;
+    }
+    f->mem = m;
+    return true;
 }
 
 void hal_file_close(hal_file_t *f)
@@ -58,6 +90,7 @@ void hal_file_close(hal_file_t *f)
     if (!f)
         return;
     fclose(f->f);
+    free(f->mem);
     free(f);
 }
 

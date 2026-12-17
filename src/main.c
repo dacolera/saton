@@ -217,6 +217,23 @@ static int do_send(const char *dir, int n, char **cmds)
     return code;
 }
 
+/* For play: the disc image goes into memory before the console runs on,
+ * so that a seek of the drive never holds up a frame. Runs without a
+ * window still read on demand, so a sweep of many games at once does not
+ * hold every image whole. */
+static void preload_disc(disc_t *d)
+{
+    if (!d)
+        return;
+    struct timespec a, b;
+    timespec_get(&a, TIME_UTC);
+    s64 n = disc_preload(d);
+    timespec_get(&b, TIME_UTC);
+    if (n > 0)
+        fprintf(stderr, "disc: %lld MB read into memory in %.1f s\n", (long long)(n >> 20),
+                (double)(b.tv_sec - a.tv_sec) + (double)(b.tv_nsec - a.tv_nsec) / 1e9);
+}
+
 int main(int argc, char **argv)
 {
     if (!hal_platform_init()) { /* before anything else: see hal.h */
@@ -474,6 +491,7 @@ int main(int argc, char **argv)
             return 1;
         }
         hal_video_view(win, fill, sharp);
+        preload_disc(sat->cd.disc);
         if (!frames && steps == 1000000)
             steps = UINT64_MAX; /* run until the window is closed */
         if (port_dev[0] == SMPC_DEV_KEYBOARD || port_dev[1] == SMPC_DEV_KEYBOARD)

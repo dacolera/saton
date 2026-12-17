@@ -25,6 +25,17 @@ struct disc {
     u32    leadout;
 };
 
+s64 disc_preload(disc_t *d)
+{
+    if (!d)
+        return 0;
+    s64 n = chd_preload(d->chd);
+    for (int i = 0; i < d->nfiles; i++)
+        if (hal_file_preload(d->files[i]))
+            n += hal_file_size(d->files[i]);
+    return n;
+}
+
 int disc_track_count(const disc_t *d) { return d->ntracks; }
 u32 disc_leadout_fad(const disc_t *d) { return d->leadout; }
 

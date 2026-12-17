@@ -461,6 +461,11 @@ bool chd_metadata(chd_t *c, const char *tag, int index, char *out, size_t cap)
 
 /* ---- open / close ----------------------------------------------------------- */
 
+s64 chd_preload(chd_t *c)
+{
+    return c && hal_file_preload(c->f) ? hal_file_size(c->f) : 0;
+}
+
 void chd_close(chd_t *c)
 {
     if (!c)

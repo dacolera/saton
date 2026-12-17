@@ -20,6 +20,10 @@ typedef struct disc disc_t;
 
 disc_t *disc_open(const char *path, char *err, size_t errcap);
 void disc_close(disc_t *d);
+/* Reads the whole image into memory (see hal_file_preload): for play,
+ * where waiting on the drive in the middle of a frame would be felt.
+ * Returns the bytes now held in memory. */
+s64  disc_preload(disc_t *d);
 int  disc_track_count(const disc_t *d);
 const disc_track_t *disc_track(const disc_t *d, int index);
 u32  disc_leadout_fad(const disc_t *d);
@@ -41,6 +45,7 @@ typedef struct chd chd_t;
 
 chd_t *chd_open(const char *path, char *err, size_t errcap);
 void chd_close(chd_t *c);
+s64  chd_preload(chd_t *c);
 bool chd_read_frame(chd_t *c, u32 frame, u8 *out); /* 2352 bytes */
 /* Copies the index-th metadata entry with this tag as a string. */
 bool chd_metadata(chd_t *c, const char *tag, int index, char *out, size_t cap);
